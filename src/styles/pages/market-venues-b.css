@@ -67,7 +67,7 @@
 
 /* ---------- Predict.fun crypto up / down chart ---------- */
 .rx-mk .mkb-cu{display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0}
-@container mk (min-width:760px){
+@container mk (min-width:700px){
   .rx-mk .mkb-cu{flex:1 1 auto}
 }
 .rx-mk .mkb-cu__stats{display:flex;flex-wrap:wrap;gap:8px 0;margin:0}

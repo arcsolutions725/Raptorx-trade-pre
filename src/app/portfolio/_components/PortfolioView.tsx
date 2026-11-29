@@ -4,12 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowRight, Check, ChevronDown, ChevronRight, Plus, Share, Wallet } from "lucide-react";
-import RexHeader from "@/components/ui/layout/Header";
-import Footer from "@/components/ui/layout/Footer";
-import { AskClawFab } from "@/components/ui/AskClawFab";
+import { ArrowRight, Check, ChevronDown, Plus, Share, Wallet } from "lucide-react";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
+import { ACCOUNT_HUB } from "@/lib/appRoutes";
+import { HubShell, HubSignedOut } from "./HubShell";
 import { NATIVE_TOKEN_KEY, type PortfolioRange } from "@/lib/portfolio/types";
 import { PortfolioChart } from "./PortfolioChart";
 import { PnlShareDialog } from "./PnlShareDialog";
@@ -34,7 +33,6 @@ import {
   usePortfolioWallets,
   type PfWallet,
 } from "./usePortfolioData";
-import "@/styles/pages/portfolio.css";
 
 const RANGES: PortfolioRange[] = ["24H", "7D", "30D", "90D", "ALL"];
 const COLORS = ["#FFC23D", "#5B8CFF", "#45E3A3", "#F5F3F0", "#B48CFF", "#FF8A5C", "#3DD6F5", "#FF7A7A", "#8A8988"];
@@ -225,19 +223,23 @@ export default function PortfolioView() {
   );
 
   return (
-    <div className="rx-pf-shell relative flex h-screen w-full flex-col overflow-hidden">
-      <div className="shrink-0">
-        <RexHeader />
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <main className="rx-pf pf-page" id="main" aria-busy={loadingAll || undefined}>
-          <nav className="crumbs" aria-label="Breadcrumb">
-            <Link href="/base">RexScreener</Link>
-            <ChevronRight className="size-3" aria-hidden="true" />
-            <span aria-current="page">Portfolio</span>
-          </nav>
-
+    <HubShell
+      active="portfolio"
+      crumb={{ href: "/base", label: "RexScreener" }}
+      current="Portfolio"
+      busy={loadingAll}
+      overlay={
+        <PnlShareDialog
+          open={share != null}
+          initialScope={share ?? "ALL"}
+          onClose={() => setShare(null)}
+          rows={rows}
+          totals={totals}
+          scopeLabel={scopeLabel}
+          user={user}
+        />
+      }
+    >
           <div className="page-head">
             <div className="page-head__title">
               <span className="rx-eyebrow">Account</span>
@@ -317,16 +319,14 @@ export default function PortfolioView() {
           </div>
 
           {signedOut ? (
-            <section className="rx-raised pf-empty" aria-labelledby="pfSignedOut">
-              <Wallet className="size-7 text-rx-gold" aria-hidden="true" />
-              <h2 className="pf-h2" id="pfSignedOut">
-                Log in to see your portfolio
-              </h2>
-              <p>Your RaptorX Base wallet and connected wallets, with live value and profit and loss.</p>
-              <button className="rx-btn rx-btn--primary" type="button" onClick={() => requestShellAction("account")}>
-                Log in
-              </button>
-            </section>
+            <HubSignedOut
+              id="pfSignedOut"
+              icon={<Wallet className="size-7 text-rx-gold" aria-hidden="true" />}
+              title="Log in to see your portfolio"
+              onLogin={() => requestShellAction("account")}
+            >
+              Your RaptorX Base wallet and connected wallets, with live value and profit and loss.
+            </HubSignedOut>
           ) : noWallet ? (
             <section className="rx-raised pf-empty" aria-labelledby="pfNoWallet">
               <Wallet className="size-7 text-rx-gold" aria-hidden="true" />
@@ -579,8 +579,8 @@ export default function PortfolioView() {
                 )}
               </section>
 
-              {/* My orders needs the Rex Predictions trading context: the Header opens it there from this URL */}
-              <Link className="rx-raised pf-pm" href="/rexmarkets?openPolymarketModal=true&ordersTab=positions">
+              {/* design: "Prediction positions" → orders.html (My orders and positions tab) */}
+              <Link className="rx-raised pf-pm" href={ACCOUNT_HUB.orders}>
                 <span className="pf-pm__logos">
                   <Image src="/images/brands/kalshi.webp" alt="" width={28} height={28} />
                   <Image src="/images/brands/polymarket.webp" alt="" width={28} height={28} />
@@ -596,21 +596,6 @@ export default function PortfolioView() {
               </Link>
             </>
           )}
-        </main>
-        <Footer />
-      </div>
-
-      <AskClawFab />
-
-      <PnlShareDialog
-        open={share != null}
-        initialScope={share ?? "ALL"}
-        onClose={() => setShare(null)}
-        rows={rows}
-        totals={totals}
-        scopeLabel={scopeLabel}
-        user={user}
-      />
-    </div>
+    </HubShell>
   );
 }

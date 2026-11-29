@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { REX_SCREENER_EXCHANGE_HREF } from "@/components/ui/layout/shellActions";
+import { hrefForExchange } from "@/lib/appRoutes";
 import { ArrowIcon } from "./icons";
 import { prefersReducedMotion } from "./motion";
 
@@ -142,7 +142,7 @@ export default function ClawChat() {
             <span className="mk-ghost">Deep analysis</span>
             {/* the prototype opens its Exchange page with VVV preselected (exchange.html?to=VVV); the app's
                 exchange is a panel inside RexScreener, opened by `?exchange=1` (no token preselect) */}
-            <Link className="mk-cta" href={REX_SCREENER_EXCHANGE_HREF}>
+            <Link className="mk-cta" href={hrefForExchange()}>
               Trade on RaptorX
               <ArrowIcon size={14} strokeWidth={2.4} ariaHidden={false} />
             </Link>

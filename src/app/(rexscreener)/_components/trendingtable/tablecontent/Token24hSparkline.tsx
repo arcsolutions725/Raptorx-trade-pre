@@ -1,26 +1,8 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
-
-function syntheticNormalizedSeries(pct: number | undefined, n = 24): number[] {
-  if (pct == null || !Number.isFinite(pct) || Math.abs(pct) < 0.0001) {
-    return Array.from({ length: n }, () => 0.5);
-  }
-  const up = pct > 0;
-  const strength = Math.min(Math.abs(pct) / 40, 1);
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const trend = up
-      ? 0.72 - t * 0.44 * strength
-      : 0.28 + t * 0.44 * strength;
-    const wobble =
-      Math.sin(t * Math.PI * 5 + (up ? 0.3 : 2.1)) * 0.07 * strength;
-    out.push(Math.max(0.06, Math.min(0.94, trend + wobble)));
-  }
-  return out;
-}
+import { LiveText, syncEndlessAnimations, type LiveTone } from "./liveTone";
 
 type Tone = "up" | "down" | "flat" | "none";
 
@@ -28,14 +10,6 @@ function toneOf(changePct: number | undefined): Tone {
   if (changePct == null || !Number.isFinite(changePct)) return "none";
   if (Math.abs(changePct) < 0.005) return "flat";
   return changePct > 0 ? "up" : "down";
-}
-
-/** RaptorX signal colours (--rx-up / --rx-down), neutral for flat or missing. */
-function strokeColor(changePct: number | undefined): string {
-  const tone = toneOf(changePct);
-  if (tone === "up") return "#45E3A3";
-  if (tone === "down") return "#FF7A7A";
-  return "#8A8988";
 }
 
 function format24hLabel(changePct: number | undefined): {
@@ -77,112 +51,264 @@ function format24hLabel(changePct: number | undefined): {
   return { text: display, title: fullTitle, tone };
 }
 
-/** 24h price change as an up / down badge (RexScreener "24h" column). */
+/** The change badge's text ("▲ 3.32%"), for comparing refreshes. */
+export function change24hText(changePct: number | undefined): string {
+  return format24hLabel(changePct).text;
+}
+
+/**
+ * Price change as a badge (RexScreener change column). Without `live` it's coloured by the sign;
+ * with `live` (the list, which refreshes) the ▲ / ▼ stays but the colour follows the refresh: up
+ * green, down red, unchanged dark gold with the shine.
+ */
 export function Token24hChangeBadge({
   changePct24h,
+  live,
 }: {
   changePct24h: number | undefined;
+  live?: { tone: LiveTone; n: number; phase: number; col: number };
 }) {
   const label = format24hLabel(changePct24h);
   if (label.tone === "none") {
     return <span className="text-rx-text-3">—</span>;
   }
+  const badgeTone = live ? live.tone : label.tone;
   return (
     <span
       title={label.title || undefined}
       className={clsx(
         "rx-badge max-w-full overflow-hidden text-ellipsis tabular-nums",
-        label.tone === "up"
+        badgeTone === "up"
           ? "rx-badge--up"
-          : label.tone === "down"
+          : badgeTone === "down"
             ? "rx-badge--down"
-            : "rx-badge--neutral",
+            : live
+              ? "rx-badge--gold rx-live-badge"
+              : "rx-badge--neutral",
       )}
     >
-      {label.text}
+      {live ? (
+        <LiveText
+          tone={live.tone}
+          n={live.n}
+          phase={live.phase}
+          col={live.col}
+          className="rx-live--badge"
+        >
+          {label.text}
+        </LiveText>
+      ) : (
+        label.text
+      )}
     </span>
   );
 }
 
+/* ---------------------------------- trend line ---------------------------------- */
+
+type LineTone = "up" | "down" | "flat";
+
+/** Line colours: RaptorX up / down, dark gold when the line hasn't moved. */
+const LINE: Record<LineTone, string> = {
+  up: "#45E3A3",
+  down: "#FF7A7A",
+  flat: "#C9A04E",
+};
+
+/** Moves smaller than this (fraction of the price) read as "unchanged". */
+const FLAT_REL = 0.0005;
+/** Spans smaller than this (fraction of the price) are drawn at this height, so tiny wiggles look flat. */
+const MIN_SPAN_REL = 0.003;
+
+const PAD_X = 1.5;
+/** Live lines leave room for the head dot at the right end. */
+const PAD_R_LIVE = 4;
+const PAD_Y = 3.5;
+
+function lineShape(points: number[] | undefined, w: number, h: number, padR: number) {
+  if (!points || points.length < 2 || points.some((p) => !Number.isFinite(p))) return null;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const rel = first > 0 ? last / first - 1 : 0;
+  const tone: LineTone = Math.abs(rel) < FLAT_REL ? "flat" : rel > 0 ? "up" : "down";
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  for (const p of points) {
+    if (p < min) min = p;
+    if (p > max) max = p;
+    sum += p;
+  }
+  const mean = sum / points.length;
+  const span = Math.max(max - min, Math.abs(mean) * MIN_SPAN_REL, 1e-12);
+  const mid = (max + min) / 2;
+  const step = (w - PAD_X - padR) / (points.length - 1);
+  const xy = points.map((p, i) => {
+    const yn = 0.5 + (p - mid) / span;
+    return [PAD_X + i * step, PAD_Y + (1 - yn) * (h - 2 * PAD_Y)] as const;
+  });
+  const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+  const [lx, ly] = xy[xy.length - 1];
+  return { d, tone, step, lx, ly, rel };
+}
+
+const reducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 type Props = {
-  changePct24h: number | undefined;
-  /** Normalized 0–1 series (older → newer). Empty = use synthetic from % */
-  seriesY: number[] | undefined;
+  /** The line, oldest first (any unit; liveSeries.ts). Missing: a dash. */
+  points: number[] | undefined;
+  /** Live ticks appended so far: each new one slides the line left by one step. */
+  version?: number;
+  /** History still loading: a skeleton instead of the dash. */
   isFetching?: boolean;
   /** `area`: full-width line with a soft fill under it (Golden / Pump report cards). */
   variant?: "row" | "area";
+  /** The list (refreshing): live head dot + the light running along the line. */
+  live?: boolean;
+  /** Stable per token, staggers the running light between rows. */
+  phase?: number;
 };
 
-/** 24h trend line (hourly from Birdeye; falls back to a shape drawn from the 24h %). */
+/**
+ * Trend line (owner request: drawn live, left to right): draws in from the left, a light runs along it
+ * left to right, and with each market refresh the new price arrives at the right while the line slides
+ * left. Green going up, red going down, dark gold when unchanged.
+ */
 export function Token24hSparkline({
-  changePct24h,
-  seriesY,
+  points,
+  version = 0,
   isFetching,
   variant = "row",
+  live = false,
+  phase = 0,
 }: Props) {
   const area = variant === "area";
-  const fillId = `rx-spark-${useId().replace(/:/g, "")}`;
-  const points = useMemo(() => {
-    if (seriesY && seriesY.length >= 2) return seriesY;
-    return syntheticNormalizedSeries(changePct24h);
-  }, [seriesY, changePct24h]);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [areaW, setAreaW] = useState(320);
 
-  const color = strokeColor(changePct24h);
-  const waiting = Boolean(isFetching && (!seriesY || seriesY.length < 2));
+  // Cards: draw at the real width (no stretched strokes, exact running light).
+  useLayoutEffect(() => {
+    if (!area) return;
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const cw = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (cw > 40) setAreaW(cw);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [area]);
 
-  const w = area ? 320 : 80;
+  const w = area ? areaW : 80;
   const h = area ? 56 : 28;
-  const padX = 1;
-  const padY = 3;
+  const padR = live ? PAD_R_LIVE : PAD_X;
+  const shape = useMemo(() => lineShape(points, w, h, padR), [points, w, h, padR]);
+  const has = shape != null;
 
-  const pathD = useMemo(() => {
-    if (points.length < 2) return "";
-    return points
-      .map((y, i) => {
-        const x = padX + (i / (points.length - 1)) * (w - 2 * padX);
-        const yy = padY + (1 - y) * (h - 2 * padY);
-        return `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${yy.toFixed(1)}`;
-      })
-      .join("");
-  }, [points, w, h]);
+  // A new live point: start one step to the right and slide into place (the outer <svg> moves, a
+  // composited transform; the cell clips it).
+  const shownVersion = useRef(version);
+  useLayoutEffect(() => {
+    if (version === shownVersion.current) return;
+    shownVersion.current = version;
+    const el = svgRef.current;
+    if (!el || !shape || reducedMotion() || typeof el.animate !== "function") return;
+    el.animate(
+      [{ transform: `translateX(${shape.step.toFixed(2)}px)` }, { transform: "translateX(0)" }],
+      { duration: 1100, easing: "cubic-bezier(.22,.7,.2,1)" },
+    );
+  }, [version, shape]);
+
+  useLayoutEffect(() => {
+    syncEndlessAnimations(wrapRef.current);
+  }, [has, live, shape?.tone]);
+
+  const fillId = `rx-spark-${useId().replace(/:/g, "")}`;
+  const color = shape ? LINE[shape.tone] : "";
 
   return (
-    <div className={clsx("relative shrink-0", area ? "h-14 w-full" : "h-7 w-20")}>
-      {waiting ? (
-        <span
-          className="rx-skel absolute inset-x-2 top-1/2 h-1 -translate-y-1/2"
-          aria-hidden="true"
-        />
-      ) : null}
-      <svg
-        viewBox={`0 0 ${w} ${h}`}
-        width={w}
-        height={h}
-        className={clsx("block h-full w-full", waiting && "opacity-30")}
-        preserveAspectRatio="none"
-        aria-hidden
-      >
-        {area && pathD ? (
-          <>
+    <div
+      ref={wrapRef}
+      className={clsx(
+        "rx-spark relative shrink-0 overflow-hidden",
+        area ? "h-14 w-full" : "h-7 w-20",
+        live && "is-live",
+      )}
+      data-tone={shape?.tone ?? "none"}
+      style={{ "--rx-spark-delay": `${-(phase * 5.4).toFixed(2)}s` } as CSSProperties}
+    >
+      {!has ? (
+        isFetching ? (
+          <span className="rx-skel absolute inset-x-2 top-1/2 h-1 -translate-y-1/2" aria-hidden="true" />
+        ) : (
+          <span className="flex h-full items-center justify-end text-rx-text-3" aria-hidden="true">
+            —
+          </span>
+        )
+      ) : (
+        // keyed by "has a line": the draw-in runs when the line first appears
+        <svg
+          ref={svgRef}
+          key="line"
+          viewBox={`0 0 ${w} ${h}`}
+          width={w}
+          height={h}
+          className="rx-spark__svg block h-full w-full"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          {area ? (
             <defs>
               <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" stopColor={color} stopOpacity="0.28" />
                 <stop offset="1" stopColor={color} stopOpacity="0" />
               </linearGradient>
             </defs>
-            <path d={`${pathD}L${w - padX} ${h}L${padX} ${h}Z`} fill={`url(#${fillId})`} />
-          </>
-        ) : null}
-        <path
-          d={pathD}
-          fill="none"
-          stroke={color}
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
+          ) : null}
+          <g className="rx-spark__plot">
+            {area ? (
+              <path
+                d={`${shape.d}L${(w - padR).toFixed(1)} ${h}L${PAD_X} ${h}Z`}
+                fill={`url(#${fillId})`}
+              />
+            ) : null}
+            <path
+              d={shape.d}
+              fill="none"
+              stroke={color}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {live ? (
+              <>
+                <path
+                  className="rx-spark__glint"
+                  d={shape.d}
+                  pathLength={100}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx={shape.lx} cy={shape.ly} r="2" fill={color} />
+              </>
+            ) : null}
+          </g>
+        </svg>
+      )}
+      {has && live ? (
+        // the newest point breathing: an HTML ring, so the pulse stays on the compositor
+        <span
+          className="rx-spark__ring"
+          style={{ left: shape.lx, top: shape.ly, color } as CSSProperties}
+          aria-hidden="true"
         />
-      </svg>
+      ) : null}
     </div>
   );
 }

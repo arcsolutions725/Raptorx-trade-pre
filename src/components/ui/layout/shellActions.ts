@@ -1,9 +1,9 @@
 import { REX_SCREENER_ALL_HREF } from "@/lib/rexscreenerRoutes";
 
 /**
- * The phone tab bar lives in the Footer, but Account and Exchange belong to the Header
- * (it owns the login / account modals and the page's Exchange handler). The Footer asks
- * the Header through this window event; the Header marks the request as handled.
+ * The phone tab bar lives in the Footer, but Account belongs to the Header (it owns the login /
+ * account modals); so do the page's swap panel handler and the Exchange page navigation. Other
+ * components ask the Header through this window event; the Header marks the request as handled.
  */
 export const RX_SHELL_ACTION_EVENT = "rx:shell-action";
 
@@ -25,9 +25,19 @@ export type RxShellActionDetail = {
   action: RxShellAction;
   /** Set to true by the listener that took care of it. */
   handled: boolean;
+  /** "exchange": the token to buy (contract address) and its chain, when the caller has one.
+   *  With a token the Header opens the Exchange page on it (`/exchange?to=…`). */
+  to?: string | null;
+  chain?: string | null;
 };
 
-/** RexScreener opens its Exchange panel when it loads with `?exchange=1`. */
+export type RxShellActionOptions = Pick<RxShellActionDetail, "to" | "chain">;
+
+/**
+ * RexScreener opens its side Exchange panel when it loads with `?exchange=1`. The header's
+ * "Enter the Exchange", the phone tab bar and "Full Exchange" links go to the Exchange page
+ * instead (`hrefForExchange` in lib/appRoutes, design exchange.html).
+ */
 export const REX_SCREENER_EXCHANGE_PARAM = "exchange";
 export const REX_SCREENER_EXCHANGE_HREF = `${REX_SCREENER_ALL_HREF}?${REX_SCREENER_EXCHANGE_PARAM}=1`;
 
@@ -64,10 +74,19 @@ export function requestScreenerReports(type: ScreenerReportsType): boolean {
   return !window.dispatchEvent(ev);
 }
 
-/** Ask the mounted Header to run a shell action. Returns false when nothing handled it. */
-export function requestShellAction(action: RxShellAction): boolean {
+/**
+ * Ask the mounted Header to run a shell action. Returns false when nothing handled it.
+ * "exchange": without a token, a page with its own swap panel (RexScreener's token view) opens
+ * that panel; otherwise, or with `opts.to`, the Header goes to the Exchange page.
+ */
+export function requestShellAction(action: RxShellAction, opts?: RxShellActionOptions): boolean {
   if (typeof window === "undefined") return false;
-  const detail: RxShellActionDetail = { action, handled: false };
+  const detail: RxShellActionDetail = {
+    action,
+    handled: false,
+    ...(opts?.to ? { to: opts.to } : {}),
+    ...(opts?.chain ? { chain: opts.chain } : {}),
+  };
   window.dispatchEvent(
     new CustomEvent<RxShellActionDetail>(RX_SHELL_ACTION_EVENT, { detail }),
   );

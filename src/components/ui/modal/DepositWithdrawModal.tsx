@@ -9,11 +9,15 @@ import {
   type ReactNode,
 } from "react";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Compass, RefreshCw, CircleAlert, Wallet } from "lucide-react";
 import copy from "copy-to-clipboard";
+import "@/styles/pages/wallet.css";
 import { AcctModal, AcctModalHead } from "@/components/ui/modal/accountUi";
+import { CryptoWalletPanel, DwHubLinks } from "@/components/ui/modal/cryptoWalletPanel";
+import { useCryptoWallets } from "@/components/ui/modal/cryptoWalletData";
 import { useWallet } from "@/contexts/WalletContext";
 import useSafeDeployment from "@/hooks/useSafeDeployment";
 import { usePolymarketDepositAddresses } from "@/hooks/usePolymarketDepositAddresses";
@@ -66,7 +70,14 @@ const SOLANA_RPC =
 const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SOLANA_USDC_DECIMALS = 6;
 
-type PlatformTab = "kalshi" | "polymarket" | "limitless" | "myriad" | "predictfun";
+/** "crypto": the user's RaptorX Base wallet (design: first tab, "Crypto wallet"); the rest are market venues. */
+export type PlatformTab =
+  | "crypto"
+  | "kalshi"
+  | "polymarket"
+  | "limitless"
+  | "myriad"
+  | "predictfun";
 type KalshiWithdrawAsset = "SOL" | "USDC";
 type MyriadWithdrawAsset = "BNB" | "USD1" | "USDT";
 
@@ -77,6 +88,9 @@ type DepositWithdrawModalProps = {
   defaultPlatform?: PlatformTab;
 };
 
+/** Clicks inside Privy's own windows (transaction confirmation, key export) must not close the popup. */
+const PRIVY_UI = '#privy-dialog, #privy-modal-content, [id^="privy-"]';
+
 const truncateAddress = (address: string) => {
   if (!address || address.length <= 10) return address;
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
@@ -85,9 +99,16 @@ const truncateAddress = (address: string) => {
 export default function DepositWithdrawModal({
   isOpen,
   onClose,
-  defaultPlatform = "polymarket",
+  defaultPlatform = "crypto",
 }: DepositWithdrawModalProps) {
-  const [platformTab, setPlatformTab] = useState<PlatformTab>(defaultPlatform);
+  // The header passes "polymarket" as its fallback on every page outside the market venues; there the
+  // popup opens on the Crypto wallet, as in the design.
+  const pathname = usePathname();
+  const initialPlatform: PlatformTab =
+    defaultPlatform === "polymarket" && !pathname?.startsWith("/rexmarkets")
+      ? "crypto"
+      : defaultPlatform;
+  const [platformTab, setPlatformTab] = useState<PlatformTab>(initialPlatform);
   const [activeTab, setActiveTab] = useState<"deposit" | "withdraw">("deposit");
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("");
@@ -129,8 +150,20 @@ export default function DepositWithdrawModal({
 
   // Check Privy wallet status (Ethereum)
   const { wallets, ready: walletsReady } = useWallets();
-  const { ready: privyReady, user: privyUser } = usePrivy();
+  const {
+    ready: privyReady,
+    user: privyUser,
+    isModalOpen: isPrivyModalOpen,
+  } = usePrivy();
   const isWalletsLoading = !privyReady || !walletsReady;
+
+  // Crypto wallet tab: the RaptorX Base wallet (Privy embedded wallet)
+  const cryptoWallets = useCryptoWallets();
+  const [cryptoBusy, setCryptoBusy] = useState(false);
+  const [cryptoFootSlot, setCryptoFootSlot] = useState<HTMLDivElement | null>(null);
+  // read by the outside-click / Esc handlers: never close mid-withdrawal or under Privy's own window
+  const keepOpenRef = useRef(false);
+  keepOpenRef.current = cryptoBusy || isPrivyModalOpen;
 
   // Safely get trading context (may be null if TradingProvider is not available)
   const tradingContext = useContext(TradingContext);
@@ -217,7 +250,8 @@ export default function DepositWithdrawModal({
 
   useEffect(() => {
     if (isOpen) {
-      setPlatformTab(defaultPlatform);
+      setPlatformTab(initialPlatform);
+      setActiveTab("deposit");
       setRecipient("");
       setAmount("");
       setShowSuccess(false);
@@ -231,7 +265,7 @@ export default function DepositWithdrawModal({
       setLastWithdrawnAmount(null);
       setLastWithdrawnAsset(null);
     }
-  }, [isOpen, defaultPlatform]);
+  }, [isOpen, defaultPlatform, initialPlatform]);
 
   useEffect(() => {
     if (platformTab === "predictfun" && myriadWithdrawAsset === "USD1") {
@@ -272,9 +306,11 @@ export default function DepositWithdrawModal({
   // Handle click outside
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-        onClose();
-      }
+      const target = e.target as Node | null;
+      if (!modalRef.current || (target && modalRef.current.contains(target))) return;
+      if (keepOpenRef.current) return;
+      if (target instanceof Element && target.closest(PRIVY_UI)) return;
+      onClose();
     };
     if (isOpen) {
       document.addEventListener("mousedown", onDocClick);
@@ -285,7 +321,7 @@ export default function DepositWithdrawModal({
   // Handle escape key
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      if (e.key === "Escape" && isOpen && !keepOpenRef.current) onClose();
     };
     if (isOpen) {
       document.addEventListener("keydown", onEsc);
@@ -1659,76 +1695,81 @@ export default function DepositWithdrawModal({
             ? polymarketDeposit
             : polymarketWithdraw;
 
+  const kinds = (
+    <DwKindTabs
+      active={platformTab}
+      onChange={(key) => {
+        if (key === platformTab) return;
+        setPlatformTab(key);
+        // design: switching account starts on Deposit with an empty form
+        setActiveTab("deposit");
+        setAmount("");
+        setRecipient("");
+        setShowSuccess(false);
+        if (key === "predictfun") setMyriadWithdrawAsset("USDT");
+      }}
+    />
+  );
+  const hubLinks = <DwHubLinks onNavigate={onClose} />;
+
   return (
     <AcctModal labelledBy="dw-title" variant="plain" modalRef={modalRef}>
       <AcctModalHead
         id="dw-title"
         title="Deposit and withdraw"
-        description="Fund your prediction market accounts"
+        description="Fund your crypto wallet and prediction market accounts"
         onClose={onClose}
         closeLabel="Close deposit and withdraw"
       />
 
-      <div className="acct-modal__body">
-        {/* venue: five equal columns, logo over the name */}
-        <div className="rx-seg dw-kinds" role="tablist" aria-label="Account">
-          {DW_VENUES.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              role="tab"
-              aria-selected={platformTab === v.key}
-              className={clsx(
-                "rx-seg__item",
-                platformTab === v.key && "is-active",
-              )}
-              onClick={() => {
-                setPlatformTab(v.key);
-                if (v.key === "predictfun") setMyriadWithdrawAsset("USDT");
-              }}
-            >
-              <Image
-                className="dw-ico"
-                src={v.icon}
-                alt=""
-                width={18}
-                height={18}
-              />
-              {v.short ? (
-                <>
-                  <span className="sm:hidden">{v.short}</span>
-                  <span className="max-sm:hidden">{v.label}</span>
-                </>
-              ) : (
-                v.label
-              )}
-            </button>
-          ))}
-        </div>
+      <div className="acct-modal__body rx-dw">
+        {kinds}
 
-        <div className="rx-seg dw-modes" role="group" aria-label="Deposit or withdraw">
-          {(
-            [
-              ["deposit", "Deposit"],
-              ["withdraw", "Withdraw"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={activeTab === key}
-              className={clsx("rx-seg__item", activeTab === key && "is-active")}
-              onClick={() => setActiveTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {platformTab === "crypto" ? (
+          <CryptoWalletPanel
+            wallets={cryptoWallets.wallets}
+            ready={cryptoWallets.ready}
+            privyAuth={cryptoWallets.privyAuth}
+            footSlot={cryptoFootSlot}
+            onClose={onClose}
+            onBusyChange={setCryptoBusy}
+          />
+        ) : (
+          <>
+            <div className="rx-seg dw-modes" role="group" aria-label="Deposit or withdraw">
+              {(
+                [
+                  ["deposit", "Deposit"],
+                  ["withdraw", "Withdraw"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={activeTab === key}
+                  className={clsx("rx-seg__item", activeTab === key && "is-active")}
+                  onClick={() => setActiveTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-        {body}
+            {body}
+          </>
+        )}
+
+        {hubLinks}
       </div>
 
-      <div className="acct-modal__foot acct-modal__foot--stack">{foot}</div>
+      <div className="acct-modal__foot acct-modal__foot--stack">
+        {platformTab === "crypto" ? (
+          // the Crypto wallet view renders its buttons here
+          <div className="cw-foot" ref={setCryptoFootSlot} />
+        ) : (
+          foot
+        )}
+      </div>
     </AcctModal>
   );
 }
@@ -1738,20 +1779,42 @@ export default function DepositWithdrawModal({
 const DW_VENUES: {
   key: PlatformTab;
   label: string;
-  short?: string;
   icon: string;
 }[] = [
+  { key: "crypto", label: "Crypto wallet", icon: "/images/brands/base.webp" },
   { key: "kalshi", label: "Kalshi", icon: "/images/brands/kalshi.webp" },
   { key: "polymarket", label: "Polymarket", icon: "/images/brands/polymarket.webp" },
   { key: "limitless", label: "Limitless", icon: "/images/brands/limitless.webp" },
   { key: "myriad", label: "Myriad", icon: "/images/brands/myriad.webp" },
-  {
-    key: "predictfun",
-    label: "Predict.fun",
-    short: "Predict",
-    icon: "/images/brands/predictfun.webp",
-  },
+  { key: "predictfun", label: "Predict.fun", icon: "/images/brands/predictfun.webp" },
 ];
+
+/** Account tabs: Crypto wallet, then the market venues — three per row, logo beside the name. */
+export function DwKindTabs({
+  active,
+  onChange,
+}: {
+  active: PlatformTab;
+  onChange: (key: PlatformTab) => void;
+}) {
+  return (
+    <div className="rx-seg dw-kinds" role="tablist" aria-label="Account">
+      {DW_VENUES.map((v) => (
+        <button
+          key={v.key}
+          type="button"
+          role="tab"
+          aria-selected={active === v.key}
+          className={clsx("rx-seg__item", active === v.key && "is-active")}
+          onClick={() => onChange(v.key)}
+        >
+          <Image className="dw-ico" src={v.icon} alt="" width={18} height={18} />
+          <span>{v.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** Read-only deposit address: label, the full address (wraps), and Copy. */
 function DwAddressField({

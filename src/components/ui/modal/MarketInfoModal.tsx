@@ -115,13 +115,52 @@ const SOLANA_RPC =
 
 /** View tabs. "open" (open orders) exists for Polymarket only: it is the one venue with both an
  *  open-orders feed (useActiveOrders) and a cancel call (useClobOrder.cancelOrder). */
-type OrdersView = "open" | "positions" | "trades";
+export type OrdersView = "open" | "positions" | "trades";
 
 interface MarketInfoModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** Tab to show when the dialog opens (account links: "My orders and positions", "Trade history"). */
   initialTab?: OrdersView;
+}
+
+type OrdersPanelProps = MarketInfoModalProps & {
+  /** "modal": the My orders popup (Header). "page": the My orders and positions page
+   *  (/portfolio/orders, design/orders.html): summary strip, then the board with the view tabs
+   *  and venue picker. Same hooks, lists and actions either way. */
+  layout: "modal" | "page";
+  /** Page only: venue shown first (default Polymarket). */
+  initialVenue?: OrdersVenue;
+};
+
+/** The My orders popup (Header's "My orders", Rex Predictions). */
+export default function MarketInfoModal(props: MarketInfoModalProps) {
+  return <OrdersPanel {...props} layout="modal" />;
+}
+
+const noop = () => {};
+
+/**
+ * My orders and positions as a page section (/portfolio/orders): the popup's data, lists and
+ * actions without the dialog frame. Needs WalletProvider + TradingProvider above it for
+ * Polymarket (the route's layout mounts them, as Rex Predictions does).
+ */
+export function OrdersPagePanel({
+  initialTab,
+  initialVenue,
+}: {
+  initialTab?: OrdersView;
+  initialVenue?: OrdersVenue;
+}) {
+  return (
+    <OrdersPanel
+      isOpen
+      onClose={noop}
+      layout="page"
+      initialTab={initialTab}
+      initialVenue={initialVenue}
+    />
+  );
 }
 
 const formatDate = (timestamp: number | string) => {
@@ -195,11 +234,14 @@ const formatOrderAge = (createdAt: number | undefined): string => {
 const openOrderValue = (o: PolymarketOrder): number =>
   Math.max(0, toNum(o.original_size) - toNum(o.size_matched)) * toNum(o.price);
 
-export default function MarketInfoModal({
+function OrdersPanel({
   isOpen,
   onClose,
   initialTab,
-}: MarketInfoModalProps) {
+  layout,
+  initialVenue,
+}: OrdersPanelProps) {
+  const isPage = layout === "page";
   const modalRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const tradingContext = useContext(TradingContext);
@@ -239,12 +281,19 @@ export default function MarketInfoModal({
   const [loadingMarketId, setLoadingMarketId] = useState<string | null>(null);
   const [platformTab, setPlatformTab] = useState<
     "polymarket" | "kalshi" | "limitless" | "myriad" | "predictfun"
-  >("polymarket");
-  const [activeTab, setActiveTab] = useState<OrdersView>("trades");
-  // Opened from an account link: start on the tab it names.
+  >(() => (isPage && initialVenue ? initialVenue : "polymarket"));
+  // Popup: Trades first. Page (design/orders.html): Open orders first, or the tab the link names
+  // (open orders exist for Polymarket only, so other venues fall back to Positions).
+  const [activeTab, setActiveTab] = useState<OrdersView>(() => {
+    if (!isPage) return "trades";
+    const venue = initialVenue ?? "polymarket";
+    const want = initialTab ?? "open";
+    return want === "open" && venue !== "polymarket" ? "positions" : want;
+  });
+  // Popup opened from an account link: start on the tab it names.
   useEffect(() => {
-    if (isOpen && initialTab) setActiveTab(initialTab);
-  }, [isOpen, initialTab]);
+    if (!isPage && isOpen && initialTab) setActiveTab(initialTab);
+  }, [isPage, isOpen, initialTab]);
   /** Open orders: the row waiting for "Confirm cancel", the one being canceled, and the ones
    *  canceled this session (hidden right away, before the next poll drops them). */
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
@@ -1366,37 +1415,40 @@ export default function MarketInfoModal({
     activeTab,
   ]);
 
-  // Handle click outside
+  // Handle click outside (popup only)
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
         onClose();
       }
     };
-    if (isOpen) {
+    if (isOpen && !isPage) {
       document.addEventListener("mousedown", onDocClick);
       return () => document.removeEventListener("mousedown", onDocClick);
     }
-  }, [isOpen, onClose]);
+  }, [isOpen, isPage, onClose]);
 
-  // Handle escape key
+  // Handle escape key (popup only)
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
     };
-    if (isOpen) {
+    if (isOpen && !isPage) {
       document.addEventListener("keydown", onEsc);
       return () => document.removeEventListener("keydown", onEsc);
     }
-  }, [isOpen, onClose]);
+  }, [isOpen, isPage, onClose]);
 
   if (!isOpen) return null;
 
-  /** Venue picker: same switching as before (every venue but Polymarket opens on Trades). */
+  /** Venue picker. Popup: same switching as before (every venue but Polymarket opens on Trades).
+   *  Page: keeps the view, except Open orders (Polymarket only) → Positions. */
   const selectVenue = (venue: OrdersVenue) => {
     setPlatformTab(venue);
     setConfirmCancelId(null);
-    if (venue !== "polymarket") setActiveTab("trades");
+    if (isPage) {
+      if (venue !== "polymarket" && activeTab === "open") setActiveTab("positions");
+    } else if (venue !== "polymarket") setActiveTab("trades");
   };
   const selectView = (view: OrdersView) => {
     setActiveTab(view);
@@ -1465,10 +1517,14 @@ export default function MarketInfoModal({
     ],
     [
       "trades",
-      <>
-        <span className="o-tab-long">Trade history</span>
-        <span className="o-tab-short">History</span>
-      </>,
+      isPage ? (
+        "History"
+      ) : (
+        <>
+          <span className="o-tab-long">Trade history</span>
+          <span className="o-tab-short">History</span>
+        </>
+      ),
     ],
   ];
 
@@ -1606,42 +1662,30 @@ export default function MarketInfoModal({
     </OrdersState>
   );
 
-  return (
-    <OrdersBrowseProvider
-      value={{ href: "/rexmarkets", onNavigate: () => openMarket("/rexmarkets") }}
-    >
-    <AcctModal labelledBy="orders-title" variant="orders" modalRef={modalRef}>
-      <OrdersHead
-        id="orders-title"
-        eyebrow="Account"
-        title="My orders and positions"
-        description="Your open orders, positions and trade history on Polymarket, Kalshi, Limitless, Myriad and Predict.fun."
-        tools={<DepositButton onClick={openDeposit} />}
-        onClose={onClose}
+  /* View tabs left, venue picker right (phones: venue picker on top) */
+  const ordersBar = (
+    <div className="o-bar">
+      <AcctTabs
+        idPrefix="orders"
+        label="View"
+        tabs={viewTabs}
+        active={activeTab}
+        onChange={selectView}
       />
+      <VenueSeg value={platformTab} onChange={selectVenue} />
+    </div>
+  );
+  const summary = (
+    <OrdersSummary
+      items={summaryItems}
+      label={`${ORDERS_VENUES.find((v) => v.key === platformTab)?.label ?? "Venue"} summary`}
+    />
+  );
+  const browse = { href: "/rexmarkets", onNavigate: () => openMarket("/rexmarkets") };
 
-      {/* View tabs left, venue picker right (phones: venue picker on top) */}
-      <div className="o-bar">
-        <AcctTabs
-          idPrefix="orders"
-          label="View"
-          tabs={viewTabs}
-          active={activeTab}
-          onChange={selectView}
-        />
-        <VenueSeg value={platformTab} onChange={selectVenue} />
-      </div>
-
-      <div
-        className="acct-modal__body"
-        role="tabpanel"
-        aria-labelledby={`orders-tab-${activeTab}`}
-      >
-        <OrdersSummary
-          items={summaryItems}
-          label={`${ORDERS_VENUES.find((v) => v.key === platformTab)?.label ?? "Venue"} summary`}
-        />
-        {platformTab === "kalshi" ? (
+  /* The selected venue's list for the selected view (popup body and page board alike). */
+  const venueContent =
+        platformTab === "kalshi" ? (
           <>
             {/* Kalshi Trades: user's fill history (PortfolioApi.getFills) */}
             {activeTab === "trades" &&
@@ -2565,7 +2609,50 @@ export default function MarketInfoModal({
               </>
             )}
           </>
-        )}
+        );
+
+  if (isPage) {
+    // design/orders.html: summary strip, then the board (view tabs + venue picker, then the list)
+    return (
+      <OrdersBrowseProvider value={browse}>
+        <div className="rx-acct rx-acct--page">
+          {summary}
+          <section className="o-board" aria-label="Orders and positions">
+            {ordersBar}
+            <div
+              className="o-panel"
+              role="tabpanel"
+              aria-labelledby={`orders-tab-${activeTab}`}
+            >
+              {venueContent}
+            </div>
+          </section>
+        </div>
+      </OrdersBrowseProvider>
+    );
+  }
+
+  return (
+    <OrdersBrowseProvider value={browse}>
+    <AcctModal labelledBy="orders-title" variant="orders" modalRef={modalRef}>
+      <OrdersHead
+        id="orders-title"
+        eyebrow="Account"
+        title="My orders and positions"
+        description="Your open orders, positions and trade history on Polymarket, Kalshi, Limitless, Myriad and Predict.fun."
+        tools={<DepositButton onClick={openDeposit} />}
+        onClose={onClose}
+      />
+
+      {ordersBar}
+
+      <div
+        className="acct-modal__body"
+        role="tabpanel"
+        aria-labelledby={`orders-tab-${activeTab}`}
+      >
+        {summary}
+        {venueContent}
       </div>
     </AcctModal>
     </OrdersBrowseProvider>

@@ -11,20 +11,24 @@ import {
 } from "@/lib/screenerFrames";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import { formatUsd } from "@/utils/format";
-import type { Report } from "@/hooks/useGenerateRexReport";
 import { usePrivy } from "@privy-io/react-auth";
 import copy from "copy-to-clipboard";
 import { Copy, Check, ExternalLink } from "lucide-react";
-import { useReportGenStatus, reportGenStore } from "@/lib/storage/reportGenStore";
-import { PaywallModal } from "@/components/ui/modal/PaywallModal";
 import {
   WhatsNewModal,
   type WhatsNewResult,
 } from "@/components/ui/modal/WhatsNewModal";
-import { Token24hChangeBadge, Token24hSparkline } from "./Token24hSparkline";
+import {
+  Token24hChangeBadge,
+  Token24hSparkline,
+  change24hText,
+} from "./Token24hSparkline";
+import { LiveText, livePhase, useLiveTone, type LiveTicks } from "./liveTone";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
+import { chainFromToken } from "@/lib/rexscreenerRoutes";
+import { hrefForExchange, hrefForTokenReport } from "@/lib/appRoutes";
 import {
   SCREENER_GRID_COLS,
   SCREENER_ORDER,
@@ -66,6 +70,22 @@ function ReportIcon() {
   );
 }
 
+/** "Opens in a new tab" mark after Full Report (design: i-ext). */
+function ExtIcon() {
+  return (
+    <svg className="rx-ext" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M7 17L17 7M9 7h8v8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /** What's New: the 3D lightning bolt. */
 function NewsIcon() {
   return (
@@ -83,20 +103,24 @@ function NewsIcon() {
 type Props = {
   token?: TrendingToken;
   rank: number | string;
-  generateFromToken: (t: TrendingToken) => Promise<Report | undefined>;
-  adminGenerateAndStoreFromToken: (
-    t: TrendingToken,
-    opts?: { confirmOverwrite?: (msg: string) => Promise<boolean> | boolean }
-  ) => Promise<Report | undefined>;
   onOpenChart?: (token: TrendingToken) => void;
   currentUserId: string;
   isAdmin: boolean;
   index?: number;
   /** Mixed lists (All chains, Golden, Pump). Every row now shows its chain on the avatar badge. */
   showChainBadge?: boolean;
-  /** Normalized 0–1 series for 24h sparkline (Birdeye hourly); falls back to synthetic path */
-  sparklineY?: number[];
+  /** Trend line points, oldest first (liveSeries.ts: 24h history, then the live refreshes). */
+  sparkPoints?: number[];
+  /** Live points appended so far (the line slides left as each arrives). */
+  sparkVersion?: number;
   sparklinesFetching?: boolean;
+  /**
+   * The list's refresh counters: the figures turn green / red / dark gold at each refresh and the
+   * trend line runs live. Not set in the Golden / Pump views (they don't refresh).
+   */
+  liveTicks?: LiveTicks;
+  /** The flowing list's copy of this row (ListFlow): out of the tab order, same clicks. */
+  clone?: boolean;
   /** Golden program token (registry) or Golden Reports filter — golden generate artwork */
   useGoldenGenerateArt?: boolean;
   /** Pump program token (registry) or Pump Reports filter — pump generate artwork (ignored if golden) */
@@ -161,14 +185,15 @@ const ICO_DROP = "M12 3.5c3 3.6 6 7 6 10.2a6 6 0 0 1-12 0c0-3.2 3-6.6 6-10.2z";
 export function TableRow({
   token,
   rank,
-  generateFromToken,
-  adminGenerateAndStoreFromToken,
   onOpenChart,
   currentUserId,
   isAdmin: _isAdmin,
   showChainBadge: _showChainBadge = false,
-  sparklineY,
+  sparkPoints,
+  sparkVersion = 0,
   sparklinesFetching = false,
+  liveTicks,
+  clone = false,
   useGoldenGenerateArt: _useGoldenGenerateArt = false,
   usePumpGenerateArt: _usePumpGenerateArt = false,
   ageLoading = false,
@@ -178,10 +203,8 @@ export function TableRow({
   cardKind = "golden",
   showTrade = false,
 }: Props) {
-  const { isGenerating, startedAt } = useReportGenStatus(token?.tokenAddress);
-  const [countdown, setCountdown] = useState<number | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [showPaywall, setShowPaywall] = useState(false);
+  /** The flowing list's copy: its controls stay clickable but out of the tab order. */
+  const tab = clone ? -1 : undefined;
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewLoading, setWhatsNewLoading] = useState(false);
   const [whatsNewError, setWhatsNewError] = useState<string | null>(null);
@@ -191,53 +214,6 @@ export function TableRow({
   const whatsNewInFlightRef = useRef(false);
 
   const { authenticated, ready, login } = usePrivy();
-
-  // Initialize countdown when generation starts
-  useEffect(() => {
-    if (isGenerating && countdown === null) {
-      if (startedAt) {
-        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-        const remaining = 100 - (elapsed % 100);
-        setCountdown(Math.max(1, remaining));
-      } else {
-        setCountdown(100);
-      }
-    } else if (!isGenerating && countdown !== null) {
-      setCountdown(null);
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
-  }, [isGenerating, startedAt, countdown]);
-
-  // Countdown timer interval
-  useEffect(() => {
-    // Clear any existing interval first
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-
-    // Start interval if countdown is set and we're generating
-    if (countdown !== null && countdown > 0 && isGenerating && token?.tokenAddress) {
-      intervalRef.current = setInterval(() => {
-        setCountdown((prev) => {
-          if (prev === null) return null;
-          // Check store directly to avoid stale closure
-          const stillGenerating = reportGenStore.getStartedAt(token.tokenAddress) > 0;
-          if (prev <= 1) return stillGenerating ? 100 : null;
-          return prev - 1;
-        });
-      }, 1000);
-      return () => {
-        if (intervalRef.current) {
-          clearInterval(intervalRef.current);
-          intervalRef.current = null;
-        }
-      };
-    }
-  }, [countdown, isGenerating, token?.tokenAddress]);
 
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -275,6 +251,47 @@ export function TableRow({
   /** Table row: change and volume for the list's timeframe (lib/screenerFrames.ts). */
   const frameChg = token ? frameChange(token, frame) : undefined;
   const frameVol = token ? frameVolume(token, frame) : undefined;
+
+  /* Live colours (list only). Each figure is compared at its own source's refresh: Mcap / Price come
+     with the market overlay; Liquidity, and the 24h change / volume, with the list (/api/trending);
+     the 5m / 1h / 6h change / volume with the overlay (the pair's windows). */
+  const live = layout === "row" && liveTicks != null;
+  const fromList24h = (listValue: unknown) =>
+    frame === "24h" && typeof listValue === "number" && Number.isFinite(listValue);
+  const chgTick = !live
+    ? undefined
+    : fromList24h(token?.pricePercentChange?.["24h"])
+      ? liveTicks.list
+      : liveTicks.market;
+  const volTick = !live
+    ? undefined
+    : fromList24h(pickVolume24h(token?.totalVolume))
+      ? liveTicks.list
+      : liveTicks.market;
+  const mcapText = formatUsd(mcap);
+  const priceText = formatUsd(price);
+  const volText = formatUsd(frameVol);
+  const liqText = formatUsd(liq);
+  const mcapTone = useLiveTone(mcap, mcapText, live ? liveTicks.market : undefined);
+  const chgTone = useLiveTone(frameChg, change24hText(frameChg), chgTick, frame);
+  const priceTone = useLiveTone(price, priceText, live ? liveTicks.market : undefined);
+  const volTone = useLiveTone(frameVol, volText, volTick, frame);
+  const liqTone = useLiveTone(liq, liqText, live ? liveTicks.list : undefined);
+  const phase = livePhase(token?.tokenAddress ?? token?.symbol);
+  /** A live figure, or the plain text where nothing refreshes (the dash stays plain). */
+  const liveNum = (
+    t: { tone: "up" | "down" | "flat"; n: number },
+    text: string,
+    col: number,
+    value: number | undefined,
+  ) =>
+    live && value != null && Number.isFinite(value) ? (
+      <LiveText tone={t.tone} n={t.n} phase={phase} col={col}>
+        {text}
+      </LiveText>
+    ) : (
+      text
+    );
 
   const lowerChainId = token?.chainId?.toLowerCase();
   const isBnbChain = lowerChainId === "bsc" || token?.chainId === "56";
@@ -342,23 +359,6 @@ export function TableRow({
     }
   };
 
-  const onGenerateClick = async () => {
-    if (!token) return;
-    openChart();
-    try {
-      await generateFromToken(token);
-    } catch (err: any) {
-      if (err?.status === 402) {
-        setShowPaywall(true);
-      }
-      setCountdown(null);
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
-  };
-
   const onWhatsNewClick = async () => {
     if (!token?.symbol) return;
     if (whatsNewInFlightRef.current) return;
@@ -409,22 +409,6 @@ export function TableRow({
     }
   };
 
-  const onAdminGenerateAndStoreClick = async () => {
-    if (!token) return;
-    openChart();
-    try {
-      await adminGenerateAndStoreFromToken(token, {
-        confirmOverwrite: async (msg) => window.confirm(msg),
-      });
-    } catch {
-      setCountdown(null);
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
-  };
-
   const handleSignIn = async () => {
     if (!ready) return;
     await login();
@@ -451,12 +435,6 @@ export function TableRow({
 
   const modals = (
     <>
-      <PaywallModal
-        open={showPaywall}
-        onClose={() => setShowPaywall(false)}
-        context="rexscreener"
-        paymentMetadata={currentUserId ? { userId: currentUserId } : undefined}
-      />
       <WhatsNewModal
         open={whatsNewOpen}
         onClose={() => {
@@ -499,58 +477,50 @@ export function TableRow({
     </>
   );
 
-  /** Trade: chart this token, then open the panel's Exchange on it (same as What's New's Trade). */
-  const onTradeClick = () => {
-    if (!token?.tokenAddress) return;
-    openChart();
-    requestShellAction("exchange");
-  };
+  /* Designer's flow (design/js/app.js, pages.js): Full Report opens the token's Full Report page in a
+     new tab; Trade opens the Exchange page on this token. */
+  const chainSeg = chainFromToken(token);
+  const reportHref = token.tokenAddress
+    ? hrefForTokenReport(chainSeg, token.tokenAddress)
+    : null;
+  const tradeHref = token.tokenAddress
+    ? hrefForExchange({ to: token.tokenAddress, chain: chainSeg })
+    : null;
 
-  /** Full Report (or the generation countdown) + What's New: same controls in rows and cards.
+  /** Full Report + What's New: same controls in rows and cards.
    *  Pump Reports: Full Report + Trade, What's New as a compact bolt button. */
   const reportButtons = (
     <>
-      {isGenerating && countdown !== null ? (
-        <span
-          role="status"
-          aria-live="polite"
-          aria-label={`Generating report, ${countdown} seconds left`}
-          className={clsx(
-            FULL_REPORT_BTN,
-            "pointer-events-none min-w-[100px] tabular-nums",
-          )}
-        >
-          <span className="rx-spin size-3 border-[1.5px]" aria-hidden />
-          {countdown}s
-        </span>
-      ) : (
-        <button
-          type="button"
+      {reportHref ? (
+        <a
+          href={reportHref}
+          target="_blank"
+          rel="noopener"
+          tabIndex={tab}
           className={FULL_REPORT_BTN}
-          onClick={!authenticated ? handleSignIn : onGenerateClick}
-          disabled={isGenerating || !ready || whatsNewLoading}
-          aria-label={`Full Report for ${displayName}`}
-          title="Full Report"
+          aria-label={`Full Report for ${displayName}, opens in a new tab`}
+          title="Full Report (opens in a new tab)"
         >
           <ReportIcon />
           Full Report
-        </button>
-      )}
-      {showTrade ? (
-        <button
-          type="button"
+          <ExtIcon />
+        </a>
+      ) : null}
+      {showTrade && tradeHref ? (
+        <a
+          href={tradeHref}
+          tabIndex={tab}
           className={TRADE_BTN}
-          onClick={onTradeClick}
-          disabled={!token?.tokenAddress}
           aria-label={`Trade ${displaySymbol || displayName} on the Exchange`}
           title="Trade on the Exchange"
         >
           <SwapIcon />
           Trade
-        </button>
+        </a>
       ) : null}
       <button
         type="button"
+        tabIndex={tab}
         className={clsx(
           WHATS_NEW_BTN,
           showTrade && "rx-rp-btn-icon",
@@ -573,12 +543,30 @@ export function TableRow({
   /* ---------- Golden / Pump Reports card (design/reports.html .rp-card) ---------- */
   if (layout === "card") {
     const pump = cardKind === "pump";
-    const chgTone =
+    const moveTone =
       priceChange24h == null || priceChange24h === 0
         ? null
         : priceChange24h > 0
           ? "up"
           : "down";
+    /** The 24h move as the big coloured row ("▼ 3.32%  in 24h"): Pump cards, and Golden cards too
+     *  (owner request: Golden shows it like Pump). */
+    const moveRow = (
+      <div className="rx-rp-move">
+        <span
+          className={clsx(
+            "rx-rp-move__val",
+            moveTone === "down" && "is-down",
+            !moveTone && "is-flat",
+          )}
+        >
+          {priceChange24h == null
+            ? "—"
+            : `${moveTone === "up" ? "▲ " : moveTone === "down" ? "▼ " : ""}${Math.abs(priceChange24h).toFixed(2)}%`}
+        </span>
+        <span className="rx-rp-move__in">in 24h</span>
+      </div>
+    );
     return (
       <li className="rx-rp-item">
         <article
@@ -590,6 +578,7 @@ export function TableRow({
               <button
                 type="button"
                 onClick={openChart}
+                tabIndex={tab}
                 onKeyDown={keyOpenChart}
                 className="rx-avatar rx-avatar--token size-11 cursor-pointer overflow-hidden transition-transform hover:scale-[1.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
                 style={{
@@ -643,6 +632,7 @@ export function TableRow({
                 <button
                   type="button"
                   onClick={openChart}
+                  tabIndex={tab}
                   disabled={!token?.tokenAddress}
                   className="rx-rp-card__sym"
                   aria-label={`Open chart for ${displayName}`}
@@ -653,6 +643,7 @@ export function TableRow({
                 <button
                   type="button"
                   onClick={handleCopyAddress}
+                  tabIndex={tab}
                   disabled={!token?.tokenAddress}
                   className={ICON_BTN}
                   title={token?.tokenAddress ? "Copy contract address" : "No address"}
@@ -671,6 +662,7 @@ export function TableRow({
                 {token?.tokenAddress ? (
                   <a
                     href={explorerUrl}
+                    tabIndex={tab}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={ICON_BTN}
@@ -715,22 +707,10 @@ export function TableRow({
             </div>
           </dl>
 
+          {moveRow}
+
           {pump ? (
             <>
-              <div className="rx-rp-move">
-                <span
-                  className={clsx(
-                    "rx-rp-move__val",
-                    chgTone === "down" && "is-down",
-                    !chgTone && "is-flat",
-                  )}
-                >
-                  {priceChange24h == null
-                    ? "—"
-                    : `${chgTone === "up" ? "▲ " : chgTone === "down" ? "▼ " : ""}${Math.abs(priceChange24h).toFixed(2)}%`}
-                </span>
-                <span className="rx-rp-move__in">in 24h</span>
-              </div>
               <dl className="rx-rp-stats">
                 <div>
                   <dt title="24h volume change">Vol chg</dt>
@@ -780,7 +760,6 @@ export function TableRow({
                   `${age} old`
                 )}
               </span>
-              <Token24hChangeBadge changePct24h={priceChange24h} />
             </div>
           )}
 
@@ -788,10 +767,11 @@ export function TableRow({
 
           <div className="rx-rp-card__chart">
             <Token24hSparkline
-              changePct24h={priceChange24h}
-              seriesY={sparklineY}
+              points={sparkPoints}
+              version={sparkVersion}
               isFetching={sparklinesFetching}
               variant="area"
+              phase={phase}
             />
           </div>
         </article>
@@ -804,7 +784,8 @@ export function TableRow({
     <>
       <div
         className={clsx(
-          "group grid items-center border-b border-[rgba(36,36,36,0.7)] text-[13px] text-rx-text transition-colors duration-150 hover:bg-[rgba(255,184,0,0.035)] sm:text-sm",
+          // rx-row: ListFlow runs the live shine only on rows in view
+          "rx-row group grid items-center border-b border-[rgba(36,36,36,0.7)] text-[13px] text-rx-text transition-colors duration-150 hover:bg-[rgba(255,184,0,0.035)] sm:text-sm",
           SCREENER_GRID_COLS,
           SCREENER_ROW_MIN_W,
         )}
@@ -834,6 +815,7 @@ export function TableRow({
             <button
               type="button"
               onClick={openChart}
+              tabIndex={tab}
               onKeyDown={keyOpenChart}
               className="rx-avatar rx-avatar--token size-7 cursor-pointer overflow-hidden transition-transform md:size-9 hover:scale-[1.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
               style={{
@@ -888,6 +870,7 @@ export function TableRow({
               <button
                 type="button"
                 onClick={openChart}
+                tabIndex={tab}
                 disabled={!token?.tokenAddress}
                 className="min-w-0 cursor-pointer truncate rounded text-left text-sm font-semibold text-rx-text transition-colors hover:text-rx-gold-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
                 aria-label={`Open chart for ${displayName}`}
@@ -903,6 +886,7 @@ export function TableRow({
               <button
                 type="button"
                 onClick={handleCopyAddress}
+                tabIndex={tab}
                 disabled={!token?.tokenAddress}
                 className={clsx(ICON_BTN, "ml-0.5 max-md:hidden")}
                 title={token?.tokenAddress ? "Copy contract address" : "No address"}
@@ -921,6 +905,7 @@ export function TableRow({
               {token?.tokenAddress ? (
                 <a
                   href={explorerUrl}
+                  tabIndex={tab}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={clsx(ICON_BTN, "max-md:hidden")}
@@ -951,21 +936,26 @@ export function TableRow({
               aria-label="Loading market cap"
             />
           ) : (
-            formatUsd(mcap)
+            liveNum(mcapTone, mcapText, 0, mcap)
           )}
         </div>
 
-        {/* Price change over the list's timeframe */}
+        {/* Price change over the list's timeframe (live: ▲ / ▼ kept, coloured by the refresh) */}
         <div className={clsx(SCREENER_ORDER.chg, CELL, "rx-num flex min-w-0 justify-end")}>
-          <Token24hChangeBadge changePct24h={frameChg} />
+          <Token24hChangeBadge
+            changePct24h={frameChg}
+            live={live ? { ...chgTone, phase, col: 1 } : undefined}
+          />
         </div>
 
-        {/* 24h trend */}
+        {/* 24h trend, then live */}
         <div className={clsx(SCREENER_ORDER.trend, CELL, "flex justify-end")}>
           <Token24hSparkline
-            changePct24h={priceChange24h}
-            seriesY={sparklineY}
+            points={sparkPoints}
+            version={sparkVersion}
             isFetching={sparklinesFetching}
+            live={live}
+            phase={phase}
           />
         </div>
 
@@ -978,20 +968,20 @@ export function TableRow({
               aria-label="Loading price"
             />
           ) : (
-            <div className="truncate" title={formatUsd(price)}>
-              {formatUsd(price)}
+            <div className="truncate" title={priceText}>
+              {liveNum(priceTone, priceText, 2, price)}
             </div>
           )}
         </div>
 
         {/* Volume over the list's timeframe (design: the figure only) */}
         <div className={clsx(SCREENER_ORDER.volume, CELL, "rx-num text-right")}>
-          {formatUsd(frameVol)}
+          {liveNum(volTone, volText, 3, frameVol)}
         </div>
 
         {/* Liquidity */}
         <div className={clsx(SCREENER_ORDER.liquidity, CELL, "rx-num text-right text-rx-text-2")}>
-          {formatUsd(liq)}
+          {liveNum(liqTone, liqText, 4, liq)}
         </div>
 
         {/* Age */}

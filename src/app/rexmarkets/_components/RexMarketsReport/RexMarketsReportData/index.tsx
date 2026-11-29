@@ -294,11 +294,9 @@ export default function RexMarketsReportData({
     selectedMarketTicker || undefined,
   );
 
-  // Market detail routes pass a ticker once details load; show Rex Pilot + News Intelligence stacked like the design.
-  useEffect(() => {
-    if (!selectedMarketTicker?.trim()) return;
-    setAiReportMinimized(false);
-  }, [selectedMarketTicker]);
+  // A market opens with Claw AI 5.0 expanded and the News intelligence report collapsed to its bar
+  // (owner's request: the trader opens the news report if they want it). It expands on its own only when
+  // a report is generating, generated or picked from history (effects above and below).
 
   useEffect(() => {
     if (!marketReportGenActive || !selectedMarketTicker?.trim()) return;
@@ -355,7 +353,7 @@ export default function RexMarketsReportData({
 
       <div className="sb-panes" data-state={paneState} ref={panesRef} style={splitStyle}>
         {/* ---------- Rex Pilot ---------- */}
-        <section className="sb-pane sb-pane--pilot" aria-label="Rex Pilot" ref={pilotPaneRef}>
+        <section className="sb-pane sb-pane--pilot" aria-label="Claw AI 5.0" ref={pilotPaneRef}>
           {marketsDataMinimized ? (
             <div className="sb-min">
               {onClose ? (
@@ -363,7 +361,7 @@ export default function RexMarketsReportData({
                   type="button"
                   className="rx-icon-btn panel-ctl"
                   onClick={onClose}
-                  aria-label="Close Rex Pilot panel"
+                  aria-label="Close Claw AI 5.0 panel"
                   title="Close"
                 >
                   <IconX />
@@ -373,11 +371,11 @@ export default function RexMarketsReportData({
                 type="button"
                 className="sb-bar"
                 onClick={handleExpandMarketsData}
-                aria-label="Expand Rex Pilot"
+                aria-label="Expand Claw AI 5.0"
               >
                 <ClawMark size={16} />
                 <span>
-                  Expand <b>Rex Pilot</b>
+                  Expand <b>Claw AI 5.0</b>
                 </span>
                 <IconExpand />
               </button>
@@ -390,7 +388,7 @@ export default function RexMarketsReportData({
                     type="button"
                     className="rx-icon-btn panel-ctl"
                     onClick={onClose}
-                    aria-label="Close Rex Pilot panel"
+                    aria-label="Close Claw AI 5.0 panel"
                     title="Close"
                   >
                     <IconX />
@@ -399,17 +397,17 @@ export default function RexMarketsReportData({
                 <ClawMark size={17} />
                 <div className="panel__title">
                   <b>
-                    <span className="t">Rex Pilot</span>
+                    <span className="t">Claw AI 5.0</span>
                     {pilotPlatform ? <VenueBadge venue={pilotPlatform} /> : null}
                   </b>
-                  <span className="panel__sub">Your AI pilot for everything crypto</span>
+                  <span className="panel__sub">Your AI Pilot for Internet Markets</span>
                 </div>
                 <button
                   type="button"
                   className="rx-icon-btn panel-ctl"
                   onClick={handleMinimizeMarketsData}
                   aria-expanded="true"
-                  aria-label="Minimize Rex Pilot"
+                  aria-label="Minimize Claw AI 5.0"
                   title="Minimize"
                 >
                   <IconMin />
@@ -457,7 +455,7 @@ export default function RexMarketsReportData({
             role="separator"
             tabIndex={0}
             aria-orientation="horizontal"
-            aria-label="Resize Rex Pilot and news report"
+            aria-label="Resize Claw AI 5.0 and news report"
             aria-valuenow={pilotH != null ? clampPilotH(pilotH) : undefined}
             title="Drag to resize · double-click to reset"
             onPointerDown={onSplitPointerDown}

@@ -7,11 +7,15 @@
  * was last generated, with Open / Regenerate / Delete. Narrow drawer: record cards. Wide
  * drawer (the 700px desktop panel): table rows. Styles: styles/pages/reports.css (.rx-rh).
  * State and data live in ChatSidebar.tsx; this file only renders what it is given.
+ * The Report history page (/portfolio/history) shares the row model (buildReportHistoryItem,
+ * with `href`), the icon and the date formats.
  */
 
 import { useEffect, useId, useState } from "react";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { normalizeSwapChain, type SwapChain } from "@/lib/swapChain";
+import { hrefForTokenReport } from "@/lib/appRoutes";
+import { REX_SCREENER_ALL_HREF } from "@/lib/rexscreenerRoutes";
 import "@/styles/pages/reports.css";
 
 export type ReportKind = "token" | "market";
@@ -38,6 +42,9 @@ export type ReportHistoryItem = {
   updatedAt: string | Date;
   /** Lower-cased text the search box matches against. */
   search: string;
+  /** Where the report lives as a page: the token's Full Report (/report/<chain>/<address>) or the
+   *  prediction market's page (/rexmarkets/<venue>/<ticker>). The Report history page opens it. */
+  href: string;
 };
 
 const CHAINS: Record<SwapChain, ChainMeta> = {
@@ -55,6 +62,15 @@ const VENUES: Record<ReportVenue, { label: string; logo: string }> = {
   limitless: { label: "Limitless", logo: "/images/brands/limitless.webp" },
   myriad: { label: "Myriad", logo: "/images/brands/myriad.webp" },
   predictfun: { label: "Predict.fun", logo: "/images/brands/predictfun.webp" },
+};
+
+/** Market page route segment per venue (app/rexmarkets/<segment>/[event]). */
+const VENUE_ROUTES: Record<ReportVenue, string> = {
+  kalshi: "kalshi",
+  polymarket: "polymarket",
+  limitless: "limitless",
+  myriad: "myriad",
+  predictfun: "predict-fun",
 };
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +144,8 @@ export function buildReportHistoryItem(report: AnyRecord, cached: AnyRecord | nu
     const title = projectName || ticker || "Prediction market";
     const source = venue ? VENUES[venue].label : "Rex Predictions";
     const img = isRecord(md) ? str(md.symbol_image_url) || str(md.image) || str(md.icon) : "";
+    // a market report is saved under the event ticker / slug / id its market page is routed by
+    const routeKey = ticker || address;
     return {
       id,
       kind: "market",
@@ -137,6 +155,7 @@ export function buildReportHistoryItem(report: AnyRecord, cached: AnyRecord | nu
       icon: venue ? { type: "venue", venue } : img ? { type: "image", src: img, fallback: title } : { type: "none" },
       updatedAt,
       search: [title, ticker, address, source].join(" ").toLowerCase(),
+      href: venue && routeKey ? `/rexmarkets/${VENUE_ROUTES[venue]}/${encodeURIComponent(routeKey)}` : "/rexmarkets",
     };
   }
 
@@ -164,6 +183,8 @@ export function buildReportHistoryItem(report: AnyRecord, cached: AnyRecord | nu
     },
     updatedAt,
     search: [ticker, address, projectName, source].join(" ").toLowerCase(),
+    // chain unknown for an 0x address (no DexScreener pair saved): Base, the screener's home chain
+    href: address ? hrefForTokenReport(chain ?? (isEvmAddress(address) ? "base" : "solana"), address) : REX_SCREENER_ALL_HREF,
   };
 }
 
@@ -174,9 +195,9 @@ export function buildReportHistoryItem(report: AnyRecord, cached: AnyRecord | nu
 const toDate = (v: string | Date) => (v instanceof Date ? v : new Date(v));
 const timeOf = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
 /** 11/17/2026 09:12 AM (table) */
-const longDate = (d: Date) => `${d.toLocaleDateString("en-US")} ${timeOf(d)}`;
+export const longDate = (d: Date) => `${d.toLocaleDateString("en-US")} ${timeOf(d)}`;
 /** 11/17 09:12 AM (cards) */
-const shortDate = (d: Date) => `${d.getMonth() + 1}/${d.getDate()} ${timeOf(d)}`;
+export const shortDate = (d: Date) => `${d.getMonth() + 1}/${d.getDate()} ${timeOf(d)}`;
 
 export function formatRelativeTime(v: string | Date): string {
   const d = toDate(v);
@@ -277,7 +298,7 @@ function MarketImage({ src, fallback }: { src: string; fallback: string }) {
   );
 }
 
-function ReportIcon({ icon }: { icon: ReportHistoryIcon }) {
+export function ReportIcon({ icon }: { icon: ReportHistoryIcon }) {
   if (icon.type === "token") return <TokenLogo icon={icon} />;
   if (icon.type === "venue") {
     return (

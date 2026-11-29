@@ -40,6 +40,9 @@ const CRYPTO_CHAIN_LABEL: Record<CryptoChain, string> = {
   monad: "Monad",
 };
 
+/** Chains offered under Crypto in the picker: Base only. */
+const MENU_CRYPTO_CHAINS: CryptoChain[] = ["base"];
+
 export type PredictionSubmode =
   | "polymarket"
   | "kalshi"
@@ -197,7 +200,7 @@ export default function ChatInput({
 
   const isInputDisabled = isLoading || disabledProp;
   const [selectedCryptoChain, setSelectedCryptoChain] =
-    useState<CryptoChain>("solana");
+    useState<CryptoChain>("base");
   const [selectedPredictionSubmode, setSelectedPredictionSubmode] =
     useState<PredictionSubmode>("polymarket");
   const [cryptoDisplayLevel, setCryptoDisplayLevel] = useState<
@@ -327,8 +330,6 @@ export default function ChatInput({
 
   const internetSelected =
     marketMode === "Markets" && !isMarketsModeProvider(selectedPredictionSubmode);
-  const cryptoCategorySelected =
-    marketMode === "Crypto" && cryptoDisplayLevel === "category";
   const predictionCategorySelected =
     (marketMode === "Polymarket" ||
       marketMode === "Kalshi" ||
@@ -465,30 +466,8 @@ export default function ChatInput({
                         <span className="rx-eyebrow menu__group block px-2.5 pt-1.5 pb-1">
                           Crypto
                         </span>
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={cryptoCategorySelected}
-                          onClick={() => {
-                            setMarketMode("Crypto");
-                            setCryptoDisplayLevel("category");
-                            setDropdownOpen(false);
-                          }}
-                          className="menu__item menu__item--group"
-                        >
-                          <SourceLogo kind="crypto" />
-                          All crypto
-                          {cryptoCategorySelected && checkMark}
-                        </button>
-                        {(
-                          [
-                            "solana",
-                            "ethereum",
-                            "monad",
-                            "base",
-                            "bnb",
-                          ] as CryptoChain[]
-                        ).map((key) => {
+                        {/* Base only (no "All crypto" or other chains) */}
+                        {MENU_CRYPTO_CHAINS.map((key) => {
                           const selected =
                             marketMode === "Crypto" &&
                             selectedCryptoChain === key &&

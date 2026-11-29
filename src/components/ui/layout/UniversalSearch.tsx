@@ -36,8 +36,8 @@ import {
   REX_SCREENER_ALL_HREF,
 } from "@/lib/rexscreenerRoutes";
 import { getRexmarketsDetailHref } from "@/lib/rexmarkets/marketRoutes";
+import { ACCOUNT_HUB, hrefForExchange } from "@/lib/appRoutes";
 import {
-  REX_SCREENER_EXCHANGE_HREF,
   requestScreenerReports,
   screenerReportsHref,
   type ScreenerReportsType,
@@ -162,7 +162,8 @@ const SCREENER_CHAINS: {
   { chain: "monad", label: "Monad", aliases: ["monad"] },
 ];
 
-const ORDERS_HREF = "/rexmarkets?openPolymarketModal=true&ordersTab=positions";
+/** The account section's orders page (Portfolio · My orders & positions · Report history). */
+const ORDERS_HREF = `${ACCOUNT_HUB.orders}?view=positions`;
 
 function buildPages(screenerHref: string): PageDef[] {
   const page = (p: Omit<PageDef, "haystack">): PageDef => ({
@@ -184,8 +185,9 @@ function buildPages(screenerHref: string): PageDef[] {
     page({ key: "golden", title: "Golden Reports", sub: "AI reports", href: screenerReportsHref("golden"), icon: "doc", reports: "golden" }),
     page({ key: "pump", title: "Pump Reports", sub: "AI reports", href: screenerReportsHref("pump"), icon: "trend", reports: "pump" }),
     page({ key: "claw", title: "Claw AI 5.0", sub: "Chat with Claw", href: "/claw-v5", icon: "claw", action: "claw" }),
-    page({ key: "exchange", title: "Enter the Exchange", sub: "Swap tokens", href: REX_SCREENER_EXCHANGE_HREF, icon: "swap", action: "exchange" }),
+    page({ key: "exchange", title: "Enter the Exchange", sub: "Swap tokens", href: hrefForExchange(), icon: "swap", action: "exchange" }),
     page({ key: "orders", title: "My orders and positions", sub: "Kalshi and Polymarket", href: ORDERS_HREF, icon: "list", action: "orders" }),
+    page({ key: "history", title: "Report history", sub: "Token and prediction reports", href: ACCOUNT_HUB.history, icon: "doc" }),
     page({ key: "library", title: "Claw chats and Library", sub: "Claw AI 5.0", href: "/claw-v5/library", icon: "book" }),
     page({ key: "portfolio", title: "Portfolio and PNL", sub: "Holdings and profit and loss", href: "/portfolio", icon: "wallet" }),
   ];

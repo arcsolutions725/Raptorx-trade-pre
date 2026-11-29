@@ -39,9 +39,9 @@ export function useReports(userId?: string, reportType: "crypto" | "market" | "a
     queryKey: ["reports", userId, reportType],
     enabled,
     queryFn: async () => {
-      const url = reportType === "all" 
-        ? "/api/reports"
-        : `/api/reports?reportType=${reportType}`;
+      // Always send the type: without it /api/reports defaults to "crypto", so "all" returned token
+      // reports only (and cached them as if they were all reports).
+      const url = `/api/reports?reportType=${reportType}`;
       const data = await fetchJSON(url, {
         headers: { "x-user-id": userId! },
       });

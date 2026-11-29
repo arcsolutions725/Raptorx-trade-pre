@@ -61,7 +61,8 @@ interface AccountModalProps {
   isLoadingUser: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
-  /** "My orders and positions" / "Trade history": open My orders on that tab. The links are hidden without it. */
+  /** No longer used by the popup: its "My orders and positions" / "Trade history" links now go to
+   *  the account pages (/portfolio/orders). Kept so existing callers (Header) still type-check. */
   onOpenOrders?: (tab: OrdersTabKey) => void;
   /** Tab shown each time the popup opens (default Profile), e.g. Referrals from the missions popup's "Get link" */
   initialTab?: "profile" | "goldenReport" | "referral";
@@ -96,7 +97,6 @@ export default function AccountModal({
   isLoadingUser,
   isLoggingOut,
   onLogout,
-  onOpenOrders,
   initialTab = "profile",
 }: AccountModalProps) {
   const [activeTab, setActiveTab] = useState<
@@ -408,7 +408,8 @@ export default function AccountModal({
             <AcctLoading label="Loading your account" />
           ) : currentUser ? (
             <>
-              {/* Profile: hero, links to Portfolio and My orders, and the one Base wallet */}
+              {/* Profile: hero, links to the account pages (Portfolio, My orders and positions,
+                  Trade history, Report history: one tabbed section), and the one Base wallet */}
               {activeTab === "profile" && (
                 <>
                   <ProfileHero
@@ -418,7 +419,7 @@ export default function AccountModal({
                   />
                   <TierClimb points={currentUser.points} />
                   <PortfolioLink onNavigate={onClose} />
-                  {onOpenOrders ? <ProfileLinks onOpen={onOpenOrders} /> : null}
+                  <ProfileLinks onNavigate={onClose} />
                   <ProfileDetails
                     username={currentUser.username}
                     baseWallet={currentUser.ethereumWallet}

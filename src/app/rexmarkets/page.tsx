@@ -226,7 +226,7 @@ export default function RexMarketsPage() {
       </div>
 
       {/* Floating Ask Claw, bottom right (design/predictions.html via js/universal.js); tablet + desktop */}
-      {!showReportSidebar && <AskClawFab />}
+      {!showReportSidebar && <AskClawFab context="predictions" />}
     </div>
   );
 }

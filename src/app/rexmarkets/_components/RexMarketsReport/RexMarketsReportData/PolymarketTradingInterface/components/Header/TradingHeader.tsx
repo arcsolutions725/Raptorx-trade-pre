@@ -218,7 +218,7 @@ export default function TradingHeader({
               onClick={onPilotToggle}
               aria-expanded={!!pilotOpen}
               aria-controls={pilotControlsId}
-              title={pilotOpen ? "Close Rex Pilot" : "Open Rex Pilot"}
+              title={pilotOpen ? "Close Claw AI 5.0" : "Open Claw AI 5.0"}
             >
               <Image
                 src="/images/claw-logo-96.webp"

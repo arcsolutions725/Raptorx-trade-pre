@@ -180,7 +180,7 @@ export function PilotSidebarLayout({
           role="dialog"
           id={PILOT_SIDEBAR_ID}
           aria-modal="true"
-          aria-label="Rex Pilot and news intelligence"
+          aria-label="Claw AI 5.0 and news intelligence"
           aria-hidden={!open}
           inert={!open}
           style={{
@@ -197,7 +197,7 @@ export function PilotSidebarLayout({
               role="separator"
               tabIndex={0}
               aria-orientation="vertical"
-              aria-label="Resize Rex Pilot panel width"
+              aria-label="Resize Claw AI 5.0 panel width"
               aria-valuemin={SB_MIN}
               title="Drag to resize · double-click to reset"
               onPointerDown={onEdgePointerDown}
@@ -235,10 +235,10 @@ export function PilotSidebarLayout({
               type="button"
               className="rail-tab"
               onClick={() => restore("pilot")}
-              title="Open Rex Pilot"
+              title="Open Claw AI 5.0"
             >
               <ClawIco size={15} />
-              Rex Pilot
+              Claw AI 5.0
             </button>
             <button
               type="button"

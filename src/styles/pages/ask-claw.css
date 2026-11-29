@@ -12,15 +12,22 @@
   to { --rx-claw-sweep: 360deg; }
 }
 
+/* Where the pill sits; pages leave this much room after their last item so it scrolls clear of the
+   pill (screener.css .rx-list-fab-room). */
+:root {
+  --rx-claw-fab-bottom: 114px;
+  --rx-claw-fab-h: 52px;
+}
+
 .rx-ask-claw {
   position: fixed;
   right: 20px;
-  bottom: 114px; /* clear of the list pager and the footer */
+  bottom: var(--rx-claw-fab-bottom);
   z-index: 40;
   display: none;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: var(--rx-claw-fab-h);
   padding: 0 20px 0 14px;
   border: 0;
   border-radius: 999px;
@@ -55,7 +62,117 @@
   animation: rx-claw-sweep 5s linear infinite;
 }
 
+.rx-ask-claw.is-open { transform: scale(0.94); }
+
+/* ---- The pop-up (design .cf-panel): sits above the pill, same right edge ---- */
+.rx-cf {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--rx-claw-fab-bottom) + var(--rx-claw-fab-h) + 12px);
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  /* below the header: the pill's room plus ~120px of header */
+  height: min(520px, calc(100vh - var(--rx-claw-fab-bottom) - var(--rx-claw-fab-h) - 132px));
+  min-height: 300px;
+  border-radius: 22px;
+  overflow: hidden;
+  transform-origin: 100% 100%;
+  background: linear-gradient(180deg, rgba(var(--rx-pop-rgb-a), 0.97), rgba(var(--rx-pop-rgb-b), 0.98));
+  border: 1px solid rgba(var(--rx-hair), 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 184, 0, 0.04);
+  color: var(--rx-text);
+  font-family: var(--rx-ui);
+  animation: rx-cf-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@media (min-width: 768px) {
+  .rx-cf:not([hidden]) { display: flex; }
+}
+@keyframes rx-cf-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes rx-cf-pop { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes rx-cf-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 106, 19, 0.5); } 80%, 100% { box-shadow: 0 0 0 10px rgba(255, 106, 19, 0); } }
+@keyframes rx-cf-dot { 0%, 100% { opacity: 0.25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+@keyframes rx-cf-shine { from { background-position: 120% 0; } to { background-position: -130% 0; } }
+
+.rx-cf .cf-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 12px 16px; border-bottom: 1px solid rgba(var(--rx-hair), 0.07); }
+.rx-cf .cf-mark { width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 184, 0, 0.1); position: relative; }
+.rx-cf .cf-mark--pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; animation: rx-cf-ring 1.6s ease-out infinite; }
+.rx-cf .cf-title { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.rx-cf .cf-title b { font-size: 14px; }
+.rx-cf .cf-title span { font-size: 12px; color: var(--rx-text-3); }
+.rx-cf .cf-ctl { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
+
+.rx-cf .cf-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.rx-cf .cf-intro { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.rx-cf .cf-chip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left;
+  padding: 11px 14px; border-radius: 14px; cursor: pointer; font: 500 13px/1.4 var(--rx-ui); color: var(--rx-text-2);
+  background: rgba(var(--rx-hair), 0.035); border: 1px solid rgba(var(--rx-hair), 0.08);
+  transition: background 0.25s, color 0.25s, border-color 0.25s, transform 0.25s;
+}
+.rx-cf .cf-chip svg { flex-shrink: 0; opacity: 0.5; transition: transform 0.25s, opacity 0.25s; }
+.rx-cf .cf-chip:hover { background: rgba(255, 184, 0, 0.08); border-color: rgba(255, 184, 0, 0.25); color: var(--rx-text); transform: translateX(2px); }
+.rx-cf .cf-chip:hover svg { opacity: 1; transform: translateX(2px); color: var(--rx-gold-hi); }
+
+.rx-cf .cf-turn { display: flex; flex-direction: column; gap: 14px; }
+.rx-cf .cf-user {
+  align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 16px 16px 6px 16px;
+  background: var(--rx-surface-3); border: 1px solid var(--rx-line-strong); font-size: 14px; line-height: 1.45;
+  overflow-wrap: anywhere; white-space: pre-wrap; animation: rx-cf-pop 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.rx-cf .cf-claw { display: flex; gap: 10px; align-items: flex-start; min-width: 0; animation: rx-cf-pop 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) 0.06s both; }
+.rx-cf .cf-claw .cf-mark { width: 28px; height: 28px; border-radius: 9px; }
+.rx-cf .cf-think { display: flex; align-items: center; gap: 10px; padding-top: 5px; font-size: 13px; }
+.rx-cf .cf-shine {
+  background: linear-gradient(90deg, var(--rx-text-3) 0%, var(--rx-text-3) 35%, #ffe7a6 50%, var(--rx-text-3) 65%, var(--rx-text-3) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: rx-cf-shine 1.8s linear infinite;
+}
+.rx-cf .cf-dots { display: inline-flex; gap: 3px; }
+.rx-cf .cf-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--rx-gold); animation: rx-cf-dot 1s ease-in-out infinite; }
+.rx-cf .cf-dots i:nth-child(2) { animation-delay: 0.15s; }
+.rx-cf .cf-dots i:nth-child(3) { animation-delay: 0.3s; }
+.rx-cf .cf-answer { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-width: 0; flex: 1 1 auto; font-size: 14px; line-height: 1.55; }
+.rx-cf .cf-answer p { margin: 0; }
+.rx-cf .cf-small { font-size: 12px; color: var(--rx-text-3); }
+.rx-cf .cf-err { color: var(--rx-down, #ff7a7a); }
+
+/* the answer's markdown, sized for the panel */
+.rx-cf .cf-md { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--rx-text-2); }
+.rx-cf .cf-md > * + * { margin-top: 8px; }
+.rx-cf .cf-md h1, .rx-cf .cf-md h2, .rx-cf .cf-md h3, .rx-cf .cf-md h4 { margin: 12px 0 0; font-size: 14px; font-weight: 700; color: var(--rx-text); }
+.rx-cf .cf-md strong { color: var(--rx-text); }
+.rx-cf .cf-md ul, .rx-cf .cf-md ol { margin: 0; padding-left: 18px; }
+.rx-cf .cf-md ul { list-style: disc; }
+.rx-cf .cf-md ol { list-style: decimal; }
+.rx-cf .cf-md li + li { margin-top: 4px; }
+.rx-cf .cf-md a { color: var(--rx-gold-hi); text-decoration: underline; text-underline-offset: 2px; }
+.rx-cf .cf-md code { font-family: var(--rx-mono); font-size: 12px; padding: 1px 4px; border-radius: 5px; background: rgba(var(--rx-hair), 0.06); }
+.rx-cf .cf-md pre { overflow-x: auto; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); }
+.rx-cf .cf-md pre code { padding: 0; background: none; }
+.rx-cf .cf-md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 12px; }
+.rx-cf .cf-md th, .rx-cf .cf-md td { padding: 5px 8px; border-bottom: 1px solid rgba(var(--rx-hair), 0.08); text-align: left; white-space: nowrap; }
+.rx-cf .cf-md hr { border: 0; border-top: 1px solid rgba(var(--rx-hair), 0.08); }
+
+.rx-cf .cf-compose {
+  display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 12px; padding: 8px 8px 8px 14px; border-radius: 16px;
+  background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(var(--rx-hair), 0.1); transition: border-color 0.2s, box-shadow 0.2s;
+}
+.rx-cf .cf-compose:focus-within { border-color: var(--rx-gold-line); box-shadow: 0 0 0 4px rgba(255, 184, 0, 0.06); }
+.rx-cf .cf-compose textarea {
+  flex: 1 1 auto; resize: none; border: 0; outline: none; background: transparent; color: var(--rx-text);
+  font: 14px/1.45 var(--rx-ui); padding: 6px 0; max-height: 120px;
+}
+.rx-cf .cf-compose textarea::placeholder { color: var(--rx-text-3); }
+.rx-cf .cf-compose .rx-btn { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 12px; flex-shrink: 0; }
+.rx-cf .cf-compose .rx-btn:disabled { opacity: 0.45; cursor: default; filter: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .rx-ask-claw { transition: none; }
   .rx-ask-claw::before { animation: none; }
+  .rx-cf, .rx-cf .cf-user, .rx-cf .cf-claw { animation: none; }
+  .rx-cf .cf-dots i, .rx-cf .cf-shine, .rx-cf .cf-mark--pulse::after { animation: none; }
 }

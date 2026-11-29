@@ -34,6 +34,10 @@ import {
 import { TableHeader } from "./TableHeader";
 import { TableRow } from "./TableRow";
 import DexscreenerView from "./DexscreenerView";
+import { ListFlow } from "./ListFlow";
+import { useLiveSparkSeries } from "./liveSeries";
+import type { LiveTicks } from "./liveTone";
+import "@/styles/pages/screener-live.css";
 import PageLoaderOverlay from "@/components/PageLoaderOverlay";
 import { TokenSearchBar } from "@/app/(rexscreener)/_components/TokenSearchBar";
 import {
@@ -1023,6 +1027,7 @@ export function TrendingTableContent({
     isError,
     error,
     refetch,
+    isFetching: listFetching,
 
     pageIndex,
     pageSize,
@@ -1381,6 +1386,7 @@ export function TrendingTableContent({
     data: trendingMarketPayload,
     isFetched: trendingMarketFetched,
     isError: trendingMarketError,
+    dataUpdatedAt: trendingMarketUpdatedAt,
   } = useQuery({
     queryKey: trendingMarketQueryKey,
     queryFn: async () => {
@@ -1483,14 +1489,37 @@ export function TrendingTableContent({
       ? pumpRowsWithRank
       : frameSortedRows;
 
+  const sparkRows = goldenReportsOnly
+    ? goldenSortedRows
+    : pumpReportsOnly
+      ? pumpSortedRows
+      : displayRows;
   const { series: sparklineSeries, isFetching: sparklinesFetching } =
-    useTrendingSparklines(
-      goldenReportsOnly
-        ? goldenSortedRows
-        : pumpReportsOnly
-          ? pumpSortedRows
-          : displayRows,
-    );
+    useTrendingSparklines(sparkRows);
+
+  /* Live list (owner request): the list's refreshes. `market` = the Dex overlay's last update (Mcap,
+     Price, the pair's windows, the trend lines' new points); `list` = each /api/trending refetch
+     that settles (Liquidity, 24h change / volume). The Golden / Pump views don't refresh. */
+  const [listTick, setListTick] = useState(0);
+  const listWasFetchingRef = useRef(false);
+  useEffect(() => {
+    if (listWasFetchingRef.current && !listFetching && !isError) setListTick((n) => n + 1);
+    listWasFetchingRef.current = listFetching;
+  }, [listFetching, isError]);
+  const reportsView = goldenReportsOnly || pumpReportsOnly;
+  const liveTicks = useMemo<LiveTicks | undefined>(
+    () =>
+      reportsView ? undefined : { list: listTick, market: trendingMarketUpdatedAt },
+    [reportsView, listTick, trendingMarketUpdatedAt],
+  );
+  /* Trend lines: 24h history + a new point per market refresh (liveSeries.ts). The list waits for the
+     overlay (the pair's 6h / 1h / 5m figures) and the Birdeye history before building a row's line. */
+  const liveSpark = useLiveSparkSeries(
+    sparkRows,
+    sparklineSeries,
+    (reportsView || marketOverlayReady) && !sparklinesFetching,
+    reportsView || !trendingMarketUpdatedAt ? null : trendingMarketUpdatedAt,
+  );
 
   /* The Reports filter starts empty on the way in and doesn't outlive the view (it would sit in the
      box as an unsent screener search). Switching Golden <-> Pump keeps it, like the design. */
@@ -1518,10 +1547,9 @@ export function TrendingTableContent({
 
   /** Per contract: survives TableRow → DexscreenerView and duplicate early-return calls. */
   const lastReportTokenByAddressRef = useRef(new Map<string, TrendingToken>());
-  const {
-    generateFromToken: hookGenerateFromToken,
-    adminGenerateAndStoreFromToken,
-  } = useGenerateRexReport({
+  /* Generating a report into the sidebar: the token view's Full Report (DexscreenerView). The list's
+     rows and cards link to the Full Report page instead (TableRow). */
+  const { generateFromToken: hookGenerateFromToken } = useGenerateRexReport({
     onReportGenerated: (r) => {
       const addr = r?.contractAddress ? String(r.contractAddress).trim() : "";
       let t: TrendingToken | null = null;
@@ -2469,20 +2497,13 @@ export function TrendingTableContent({
                           cardKind={goldenReportsOnly ? "golden" : "pump"}
                           token={t}
                           rank={t._rank ?? i + 1}
-                          generateFromToken={generateFromToken}
-                          adminGenerateAndStoreFromToken={
-                            adminGenerateAndStoreFromToken
-                          }
                           onOpenChart={handleOpenChart}
                           currentUserId={currentUserId}
                           isAdmin={isAdmin}
                           index={i}
                           showChainBadge
-                          sparklineY={
-                            sk && sparklineSeries[sk]?.length
-                              ? sparklineSeries[sk]
-                              : undefined
-                          }
+                          sparkPoints={sk ? liveSpark.get(sk)?.points : undefined}
+                          sparkVersion={sk ? liveSpark.get(sk)?.v : undefined}
                           sparklinesFetching={sparklinesFetching}
                           useGoldenGenerateArt={goldenReportsOnly}
                           usePumpGenerateArt={pumpReportsOnly}
@@ -2505,9 +2526,26 @@ export function TrendingTableContent({
                   : !isLoading && !isError) &&
                 displayRows.length > 0 &&
                 !showReportCards && (
-                <div className="w-full">
-                  {displayRows.map((t, i) => {
+                /* The rows flow top to bottom on the plain list (ListFlow.tsx); still in the Golden /
+                   Pump views. */
+                <ListFlow
+                  enabled={!reportsMode}
+                  hold={pendingChartToken != null || deepLinkTableOverlay !== null || isPageLoading}
+                  resetKey={[
+                    screenerChain,
+                    pageIndex,
+                    pageSize,
+                    sortField,
+                    sortDirection,
+                    frame,
+                    isSearchMode ? searchQuery : "",
+                  ].join("|")}
+                  scrollRef={mainScrollRef}
+                  extraScrollRefs={[horizScrollRef, topScrollRef]}
+                >
+                  {(clone) => displayRows.map((t, i) => {
                     const sk = trendSparklineCacheKey(t);
+                    const spark = sk ? liveSpark.get(sk) : undefined;
                     const registryKey = goldenRegistryKeyFromTrendingToken(t);
                     const useGoldenGenerateArt =
                       goldenReportsOnly ||
@@ -2524,10 +2562,8 @@ export function TrendingTableContent({
                         token={t}
                         frame={reportsMode ? "24h" : frame}
                         rank={t._rank ?? (pageIndex - 1) * pageSize + i + 1}
-                        generateFromToken={generateFromToken}
-                        adminGenerateAndStoreFromToken={
-                          adminGenerateAndStoreFromToken
-                        }
+                        clone={clone}
+                        liveTicks={liveTicks}
                         onOpenChart={handleOpenChart}
                         currentUserId={currentUserId}
                         isAdmin={isAdmin}
@@ -2537,11 +2573,8 @@ export function TrendingTableContent({
                           pumpReportsOnly ||
                           screenerChain === "all"
                         }
-                        sparklineY={
-                          sk && sparklineSeries[sk]?.length
-                            ? sparklineSeries[sk]
-                            : undefined
-                        }
+                        sparkPoints={spark?.points}
+                        sparkVersion={spark?.v}
                         sparklinesFetching={sparklinesFetching}
                         useGoldenGenerateArt={useGoldenGenerateArt}
                         usePumpGenerateArt={usePumpGenerateArt}
@@ -2559,7 +2592,7 @@ export function TrendingTableContent({
                       />
                     );
                   })}
-                </div>
+                </ListFlow>
               )}
             </div>
           </div>
@@ -2592,8 +2625,9 @@ export function TrendingTableContent({
               />
             </div>
           ) : null}
-          {/* Room for the floating Ask Claw button below the end of the list */}
-          <div aria-hidden="true" className="hidden h-16 md:block" />
+          {/* Room for the floating Ask Claw pill below the end of the list (screener.css), so the
+              pager's Next button isn't under it when scrolled to the bottom */}
+          <div aria-hidden="true" className="rx-list-fab-room" />
         </div>
       </div>
 

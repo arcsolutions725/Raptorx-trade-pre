@@ -604,7 +604,7 @@ const MarketDenseCard = memo(function MarketDenseCard({
                 openCopilotForMarket();
               }}
               className="rx-btn rx-btn--report rx-btn--s tabular-nums"
-              aria-label={`Report generating, ${countdown} seconds left. Open Rex Pilot`}
+              aria-label={`Report generating, ${countdown} seconds left. Open Claw AI 5.0`}
             >
               <span className="rx-spin size-3 border-[1.5px] text-rx-gold" aria-hidden />
               Generating {countdown}s

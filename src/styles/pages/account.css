@@ -282,6 +282,31 @@
   .rx-acct .acct-modal, .rx-acct .acct-aura i, .rx-acct .acct-in, .rx-acct .ac-av::before, .rx-acct .ac-av::after { animation: none !important; }
 }
 
+/* ---------- My orders and positions as a page (/portfolio/orders, design/orders.html) ----------
+   OrdersPagePanel renders the popup's lists inside .rx-acct.rx-acct--page (no portal, no dialog):
+   the summary strip, then the board: the bar (view tabs left, venue picker right) runs flush over
+   the table like the prototype's .dt-bar. Two classes, so these beat the popup's .rx-acct rules
+   at every width. */
+.rx-acct.rx-acct--page { position: static; inset: auto; z-index: auto; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 16px; padding: 0; min-width: 0; }
+.rx-acct.rx-acct--page .o-board { display: flex; flex-direction: column; min-width: 0; }
+.rx-acct.rx-acct--page .o-bar { padding: 0; z-index: auto; }
+.rx-acct.rx-acct--page .o-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 4px; }
+.rx-acct.rx-acct--page .o-panel > * { flex-shrink: 0; }
+.rx-acct.rx-acct--page .o-tools { padding-top: 8px; }
+.rx-acct.rx-acct--page .o-scroll { margin: 0; padding: 0; }
+.rx-acct.rx-acct--page .o-table { min-width: 760px; }
+.rx-acct.rx-acct--page .o-table th { padding-top: 14px; padding-bottom: 14px; }
+.rx-acct.rx-acct--page .o-name { max-width: 440px; }
+.rx-acct.rx-acct--page .o-cards { padding: 12px 0 0; }
+/* the page sits inside the Portfolio frame (.rx-pf), whose own record-card rules would win by
+   load order: keep the popup's six-track stats grid and stacked card foot */
+.rx-acct.rx-acct--page .rc__stats { grid-template-columns: repeat(6, minmax(0,1fr)); }
+.rx-acct.rx-acct--page .rc__foot { flex-direction: column; align-items: stretch; gap: 6px; }
+@media (max-width: 767px) {
+  .rx-acct.rx-acct--page .o-bar { padding: 0; gap: 8px; }
+  .rx-acct.rx-acct--page .o-scroll { margin: 0; padding: 0; }
+}
+
 /* ==========================================================================
    Shared popup family (additions for Deposit and withdraw, Log in, Paywall, Terms of service).
    Ported from design/css/components.css (.modal--wide, .rx-alert, .price-box, .dw-*, .wc-*)

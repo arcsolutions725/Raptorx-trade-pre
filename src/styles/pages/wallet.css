@@ -1,0 +1,97 @@
+/* ==========================================================================
+   Deposit and withdraw popup: the Crypto wallet tab and the account links row
+   (design/js/shell.js `deposit:` view; design/css/components.css .dw-*, .rx-alert, .rx-textarea).
+   Every rule is scoped under .rx-dw (the popup body) or .cw-foot (its footer slot), inside the
+   .rx-acct portal root whose shared popup styles live in account.css.
+   ========================================================================== */
+
+/* account tabs: Crypto wallet first, then the five market venues — three per row, logo beside the name */
+.rx-acct .rx-dw .dw-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; width: 100%; }
+.rx-acct .rx-dw .dw-kinds .rx-seg__item { height: 34px; padding: 0 8px; flex-direction: row; justify-content: center; gap: 7px; min-width: 0; font-size: 13px; line-height: 1.2; white-space: nowrap; }
+.rx-acct .rx-dw .dw-kinds .rx-seg__item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* footer slot the Crypto wallet views render their buttons into (inside .acct-modal__foot--stack) */
+.rx-acct .cw-foot { display: flex; flex-direction: column; gap: 10px; }
+
+/* modes: Deposit · Withdraw · Import · Export */
+.rx-acct .rx-dw .cw-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rx-acct .rx-dw .dw-modes .rx-seg__item { min-width: 0; padding: 0 8px; }
+.rx-acct .rx-dw .rx-seg__item:disabled { opacity: .45; cursor: not-allowed; }
+
+/* asset / import-kind segments and token icons */
+.rx-acct .rx-dw .dw-assets { display: inline-flex; align-self: flex-start; }
+.rx-acct .rx-dw .cw-tok { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+
+/* wallet picker (only with an imported or extra wallet) */
+.rx-acct .rx-dw .cw-wallets { display: flex; flex-wrap: wrap; align-self: flex-start; }
+.rx-acct .rx-dw .cw-wallets .rx-seg__item { gap: 8px; }
+.rx-acct .rx-dw .cw-wallets .rx-num { font-size: 11px; color: var(--rx-text-3); }
+.rx-acct .rx-dw .cw-wallets .is-active .rx-num { color: var(--rx-text-2); }
+
+/* deposit balance */
+.rx-acct .rx-dw .cw-bal { font-size: 16px; }
+.rx-acct .rx-dw .cw-tokens { margin: -6px 0 0; }
+.rx-acct .rx-dw .cw-retry { padding: 0; border: 0; background: none; color: var(--rx-gold-hi); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rx-acct .rx-dw .cw-retry:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; border-radius: 4px; }
+
+/* withdraw (design: the inputs use the UI font, like .rx-input input { font: inherit }) */
+.rx-acct .rx-dw .rx-input input { font-family: var(--rx-ui); font-size: 14px; }
+.rx-acct .rx-dw .rx-input .cw-to { font-size: 13px; }
+.rx-acct .rx-dw .rx-pct { flex-shrink: 0; }
+.rx-acct .rx-dw .rx-pct button:disabled { opacity: .45; cursor: not-allowed; }
+.rx-acct .rx-dw .rx-pct button:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
+.rx-acct .rx-dw .cw-sum { padding: 4px 16px; }
+.rx-acct .rx-dw .cw-sum dd { gap: 7px; }
+/* the full recipient address on its own line under "Send to" */
+.rx-acct .rx-dw .cw-sum__to { flex-direction: column; align-items: stretch; gap: 6px; }
+.rx-acct .rx-dw .cw-sum__to dd { justify-content: flex-start; font-size: 12.5px; line-height: 1.5; text-align: left; word-break: break-all; }
+.rx-acct .rx-dw .cw-hash { margin: -6px 0 0; text-align: center; }
+.rx-acct .rx-dw a.rx-btn { text-decoration: none; }
+
+/* the red-edged warning (design .rx-alert.dw-warn) */
+.rx-acct .rx-dw .dw-warn { border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.06); }
+
+/* import */
+.rx-acct .rx-dw .cw-textarea { display: block; width: 100%; box-sizing: border-box; min-height: 88px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rx-line-strong); background: rgba(0,0,0,.3); color: var(--rx-text); font: 14px/1.5 var(--rx-mono); resize: vertical; outline: none; }
+.rx-acct .rx-dw .cw-textarea::placeholder { color: var(--rx-text-3); }
+.rx-acct .rx-dw .cw-textarea:focus { border-color: var(--rx-gold); box-shadow: 0 0 0 3px rgba(255,184,0,.14); }
+.rx-acct .rx-dw .cw-textarea:disabled { opacity: .55; cursor: not-allowed; }
+.rx-acct .rx-dw .cw-limits { margin: -4px 0 0; }
+
+/* export: "I understand" checkbox (design .rx-check with a native box) */
+.rx-acct .rx-dw .cw-check { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; line-height: 1.4; color: var(--rx-text); cursor: pointer; }
+.rx-acct .rx-dw .cw-check input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--rx-gold); cursor: pointer; }
+.rx-acct .rx-dw .cw-check input:disabled, .rx-acct .rx-dw .cw-check input:disabled + * { cursor: not-allowed; }
+.rx-acct .rx-dw .cw-check:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.rx-acct .rx-dw .cw-check input:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
+.rx-acct .rx-dw .cw-check + .rx-help { margin-top: -8px; }
+
+/* account links: Portfolio · Orders & positions · Report history */
+.rx-acct .rx-dw .dw-hub { display: flex; justify-content: space-between; gap: 4px; margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--rx-line); }
+.rx-acct .rx-dw .dw-hub__a { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 36px; padding: 6px 8px; border-radius: 10px; color: var(--rx-text-2); font-size: 12.5px; font-weight: 500; line-height: 1.25; text-align: center; white-space: nowrap; text-decoration: none; transition: background .15s, color .15s; }
+.rx-acct .rx-dw .dw-hub__a svg { flex-shrink: 0; color: var(--rx-text-3); transition: color .15s; }
+.rx-acct .rx-dw .dw-hub__a:hover { background: var(--rx-surface-2); color: var(--rx-text); }
+.rx-acct .rx-dw .dw-hub__a:hover svg { color: var(--rx-gold-hi); }
+.rx-acct .rx-dw .dw-hub__a:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
+
+@media (max-width: 767px) {
+  .rx-acct .rx-dw .dw-kinds .rx-seg__item, .rx-acct .rx-dw .cw-wallets .rx-seg__item { height: 40px; }
+  .rx-acct .rx-dw .dw-modes .rx-seg__item { padding: 0 4px; }
+  .rx-acct .rx-dw .dw-hub__a { min-height: 44px; }
+  .rx-acct .rx-dw .cw-bal { font-size: 14px; }
+}
+@media (max-width: 480px) {
+  .rx-acct .rx-dw .cw-wallets { display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; }
+  .rx-acct .rx-dw .cw-wallets .rx-seg__item { justify-content: space-between; }
+  .rx-acct .rx-dw .dw-hub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rx-acct .rx-dw .dw-hub__a { flex-direction: column; gap: 4px; font-size: 11.5px; padding: 6px 4px; white-space: normal; }
+}
+@media (max-width: 420px) {
+  /* design: phones drop the logos so the names fit */
+  .rx-acct .rx-dw .dw-kinds .rx-seg__item { font-size: 12.5px; padding: 0 6px; }
+  .rx-acct .rx-dw .dw-kinds .dw-ico { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-acct .rx-dw .dw-hub__a, .rx-acct .rx-dw .dw-hub__a svg { transition: none; }
+}

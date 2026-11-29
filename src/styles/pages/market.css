@@ -27,7 +27,7 @@
      .mk-frame                          flex column (head + body). Below 760px of container width the whole frame
                                         scrolls (head included); above it only .mk-scroll does.
      .mk-scroll                         the scrolling body (everything under the head)
-       .mk-main                         chart + ticket. Side by side (ticket 340px) from 760px of container width,
+       .mk-main                         chart + ticket. Side by side (ticket 340px) from 700px of container width,
                                         filling the visible height; stacked below that.
          .mk-gutter                     1px line between chart and ticket, also the drag handle (side by side
                                         only). Sets --ticket-w on .mk-main (saved; clamped so the chart keeps 380px).
@@ -135,7 +135,7 @@
 .rx-mk .mk-scroll,.rx-mk .mk-frame{overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--rx-line-strong) transparent}
 .rx-mk .mk-scroll{flex:1 1 0;min-height:0;overflow-y:auto}
 /* narrow (phones, or desktop with the Rex Pilot sidebar taking most of the width): the market head scrolls away with the page */
-@container mk (max-width:759px){
+@container mk (max-width:699px){
   .rx-mk .mk-frame{overflow-y:auto}
   .rx-mk .mk-scroll{flex:none;min-height:auto;overflow:visible}
 }
@@ -155,7 +155,7 @@
 .rx-mk .mk-side{min-width:0;border-top:1px solid var(--rx-line);scrollbar-width:thin;scrollbar-color:var(--rx-line-strong) transparent}
 
 .rx-mk .mk-gutter{display:none}
-@container mk (min-width:760px){
+@container mk (min-width:700px){
   .rx-mk .mk-main{flex-direction:row;align-items:stretch;height:100%;min-height:460px}
   .rx-mk .mk-chart{flex:1 1 auto;min-height:0;padding:14px 20px 12px;overflow:hidden}
   .rx-mk .mk-chart__plot{flex:1 1 0;height:auto;min-height:200px}

@@ -45,6 +45,7 @@ import {
 } from "@/lib/api/dexscreener";
 import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
+import { hrefForTokenReport } from "@/lib/appRoutes";
 import { formatUsd } from "@/utils/format";
 import {
   chainBadgeFor,
@@ -636,13 +637,23 @@ export default function DexscreenerView({
                 {countdown}s
               </span>
             ) : (
-              <GlossyReportButton
-                label="Full Report"
-                variant="full-report"
-                onClick={!authenticated ? handleSignIn : onGenerateClick}
-                disabled={isGenerating || !ready || whatsNewLoading}
-                ariaLabel="Full Report"
-              />
+              // design token.html: Full Report opens the report page in a new tab; `generate=1` makes
+              // the report there when the viewer has none yet (what this button used to start here)
+              <a
+                href={`${hrefForTokenReport(token?.chainId, tokenAddress)}?generate=1`}
+                target="_blank"
+                rel="noopener"
+                className="rx-btn rx-btn--report rx-btn--s font-bold hover:-translate-y-px"
+                aria-label="Full Report, opens in a new tab"
+                title="Full Report"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="rx-emo" src="/images/emoji/report.webp" alt="" width={16} height={16} />
+                Full Report
+                <svg className="rx-ext" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 17L17 7M9 7h8v8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </a>
             )}
             <GlossyReportButton
               label="What's New"

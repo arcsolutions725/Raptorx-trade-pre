@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, FileText } from "lucide-react";
@@ -85,13 +86,21 @@ function MarketCard({
       : `/rexmarkets/myriad/${encodeURIComponent(id)}`;
 
   const vol = volume24hr ?? volume;
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <article className="rx-raised ps-card touch-manipulation">
       <div className="ps-card__top">
         <span className="ps-card__icon">
-          {imageUrl ? (
-            <Image src={imageUrl} alt="" width={32} height={32} />
+          {/* the market's own picture from the venue; its first letter if it has none or it fails */}
+          {imageUrl && !imgFailed ? (
+            <Image
+              src={imageUrl}
+              alt=""
+              width={32}
+              height={32}
+              onError={() => setImgFailed(true)}
+            />
           ) : (
             title.charAt(0).toUpperCase()
           )}

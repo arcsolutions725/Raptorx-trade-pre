@@ -909,7 +909,7 @@ export default function MarketDataTable({
                 type="button"
                 onClick={() => requestShellAction("pilot")}
                 className="rx-btn rx-btn--claw size-10 shrink-0 justify-center rounded-xl p-0"
-                aria-label="Claw AI 5.0: open Rex Pilot"
+                aria-label="Open Claw AI 5.0"
                 title="Claw AI 5.0"
               >
                 <Image

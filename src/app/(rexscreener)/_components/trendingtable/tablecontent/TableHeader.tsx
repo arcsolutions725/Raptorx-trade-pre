@@ -135,7 +135,7 @@ export function TableHeader({
       </div>
 
       <div className={clsx(TH, SCREENER_ORDER.trend, "justify-end")}>
-        <span className="sr-only">24h trend (hourly line from Birdeye)</span>
+        <span className="sr-only">Trend: the last 24 hours, then live prices</span>
       </div>
 
       <div

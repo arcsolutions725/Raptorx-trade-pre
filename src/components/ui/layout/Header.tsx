@@ -25,9 +25,9 @@ import {
   parseRexScreenerPath,
   REX_SCREENER_ALL_HREF,
 } from "@/lib/rexscreenerRoutes";
+import { ACCOUNT_HUB, hrefForExchange } from "@/lib/appRoutes";
 import {
   RX_SHELL_ACTION_EVENT,
-  REX_SCREENER_EXCHANGE_HREF,
   setShellRewards,
   type RxShellActionDetail,
   SCREENER_CHAIN_EYEBROW,
@@ -50,8 +50,10 @@ type User = {
 
 interface RexHeaderProps {
   onHistoryClick?: () => void;
-  /** "Enter the Exchange" (header) and the phone tab bar's Exchange: opens this page's swap panel.
-   *  Without it, both go to RexScreener and open the Exchange there. */
+  /** This page's own swap panel (RexScreener's token view). The "exchange" shell action opens it
+   *  when it asks for no particular token (e.g. What's New's "Swap SYM" beside the chart).
+   *  "Enter the Exchange" itself always goes to the Exchange page (design: every page links
+   *  exchange.html). */
   onExchangeClick?: () => void;
   /** Kept for existing callers. The header shows Exchange on every page (design), so this no longer hides it. */
   showExchangeButton?: boolean;
@@ -132,6 +134,9 @@ export default function RexHeader({
     pathname === "/rexmarkets" || pathname.startsWith("/rexmarkets/");
   const isClawV5Page =
     pathname === "/claw-v5" || pathname.startsWith("/claw-v5/");
+  /** The Exchange page (design/exchange.html) brings its own page head */
+  const isExchangePage =
+    pathname === "/exchange" || pathname.startsWith("/exchange/");
   const isRexScreenerPage = isRexScreenerPathname(pathname);
   /** /<chain>/<token>: the token view brings its own head (design/token.html has no page title) */
   const isScreenerTokenPage =
@@ -397,19 +402,14 @@ export default function RexHeader({
     }
   };
 
-  /** My orders and positions / Trade history. The dialog needs the Rex Predictions trading
-   *  context, so other pages go to /rexmarkets first and it opens there (on the same tab). */
+  /** My orders and positions / Trade history: the account section's orders page (tab "My orders &
+   *  positions", ?view=positions|history), like the account popup's links. */
   const openOrders = useCallback(
     (tab: OrdersTabKey) => {
       setShowAccountModal(false);
-      if (!isRexMarketsPage) {
-        router.push(`/rexmarkets?openPolymarketModal=true&ordersTab=${tab}`);
-        return;
-      }
-      setOrdersTab(tab);
-      setShowPolymarketModal(true);
+      router.push(`${ACCOUNT_HUB.orders}?view=${tab === "trades" ? "history" : "positions"}`);
     },
-    [isRexMarketsPage, router],
+    [router],
   );
 
   const handleHistoryClick = () => {
@@ -426,14 +426,29 @@ export default function RexHeader({
   const historyClickRef = useRef(handleHistoryClick);
   historyClickRef.current = handleHistoryClick;
 
-  /** "Enter the Exchange": this page's swap panel, or RexScreener's Exchange from other pages. */
-  const handleExchangeClick = useCallback(() => {
-    if (onExchangeClick) {
-      onExchangeClick();
-      return;
-    }
-    router.push(REX_SCREENER_EXCHANGE_HREF);
-  }, [onExchangeClick, router]);
+  /** The Exchange page (design exchange.html, `?to=` preselects the token to buy). */
+  const goToExchange = useCallback(
+    (opts?: { to?: string | null; chain?: string | null }) => {
+      const href = hrefForExchange(opts);
+      // "Enter the Exchange" on the Exchange page itself: already there
+      if (isExchangePage && href === "/exchange") return;
+      router.push(href);
+    },
+    [isExchangePage, router],
+  );
+
+  /** "exchange" shell action: a token → the Exchange page on it; no token → this page's own swap
+   *  panel when it has one (RexScreener's token view), else the Exchange page. */
+  const handleExchangeAction = useCallback(
+    (opts?: { to?: string | null; chain?: string | null }) => {
+      if (!opts?.to && onExchangeClick) {
+        onExchangeClick();
+        return;
+      }
+      goToExchange(opts);
+    },
+    [onExchangeClick, goToExchange],
+  );
 
   /** Phone tab bar (in the Footer): Account opens login or the account popup, Exchange as above.
    *  The Footer's dock: Daily missions / Leaderboard. */
@@ -443,7 +458,7 @@ export default function RexHeader({
       if (!detail || detail.handled) return;
       detail.handled = true;
       if (detail.action === "exchange") {
-        handleExchangeClick();
+        handleExchangeAction({ to: detail.to, chain: detail.chain });
         return;
       }
       if (detail.action === "pilot") {
@@ -472,7 +487,7 @@ export default function RexHeader({
     window.addEventListener(RX_SHELL_ACTION_EVENT, onShellAction);
     return () =>
       window.removeEventListener(RX_SHELL_ACTION_EVENT, onShellAction);
-  }, [authenticated, handleExchangeClick]);
+  }, [authenticated, handleExchangeAction]);
 
   const accountInitials = initialsOf(currentUser?.username);
 
@@ -503,7 +518,8 @@ export default function RexHeader({
               onClick={() => {
                 if (!isRexScreenerPage) router.push(REX_SCREENER_ALL_HREF);
               }}
-              aria-current={isRexScreenerPage ? "page" : undefined}
+              // a token's Full Report page (/report/<chain>/<token>) belongs to RexScreener too
+              aria-current={isRexScreenerPage || pathname.startsWith("/report/") ? "page" : undefined}
               className="rx-nav-link"
             >
               RexScreener
@@ -574,18 +590,26 @@ export default function RexHeader({
 
             {/* Universal search: the field on wide headers, an icon button + sheet on narrow ones (⌘K) */}
             <UniversalSearch
-              onExchange={handleExchangeClick}
+              onExchange={() => goToExchange()}
               onOpenOrders={() => openOrders("positions")}
             />
 
-            <button
-              type="button"
+            {/* Every page (design): the Exchange page. Current there, like the tab bar's Exchange. */}
+            <Link
+              href="/exchange"
               className="rx-btn rx-btn--exchange"
-              onClick={handleExchangeClick}
+              aria-current={isExchangePage ? "page" : undefined}
+              onClick={(e) => {
+                if (isExchangePage) e.preventDefault();
+              }}
             >
-              <span className="rx-hdr-long">Enter the&nbsp;</span>Exchange
+              {/* one label, so the button's 8px gap only sits before the arrow (a plain space
+                  between "the" and "Exchange"; narrow headers hide "Enter the") */}
+              <span>
+                <span className="rx-hdr-long">Enter the </span>Exchange
+              </span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
-            </button>
+            </Link>
 
             {!authenticated ? (
               <button
@@ -629,9 +653,9 @@ export default function RexHeader({
         </header>
 
         {/* Rex Predictions (list + market pages) and token pages have no page head in the prototype:
-            market and token pages bring their own (breadcrumbs, title). The screener head has no
-            buttons (design/screener.html .page-head). */}
-        {!isClawV5Page && !isRexMarketsPage && !isScreenerTokenPage && (
+            market and token pages bring their own (breadcrumbs, title), so does the Exchange page.
+            The screener head has no buttons (design/screener.html .page-head). */}
+        {!isClawV5Page && !isRexMarketsPage && !isScreenerTokenPage && !isExchangePage && (
           <div className="rx-page-head">
             <div className="rx-page-head__title">
               {screenerEyebrow ? (

@@ -3,7 +3,8 @@
 /**
  * Presentation for the Account popup and My orders and positions (prototype design/js/shell.js
  * `account:` view and design/orders.html): the modal shell (centred dialog, bottom sheet on phones),
- * the profile hero, the orders / trade-history links and the key-value list.
+ * the profile hero, the links to the account pages (Portfolio, My orders and positions, Trade
+ * history, Report history) and the key-value list.
  * Everything here takes props only; AccountModal and MarketInfoModal own the data and actions.
  * Styles: styles/pages/account.css (scoped under .rx-acct, the portal root).
  */
@@ -22,8 +23,9 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import clsx from "clsx";
 import Link from "next/link";
-import { ArrowRight, Check, Clock, Copy, List, Wallet, X } from "lucide-react";
+import { ArrowRight, Check, Clock, Copy, FileText, List, Wallet, X } from "lucide-react";
 import { TierBadge, tierOf } from "@/components/rewards/tiers";
+import { ACCOUNT_HUB } from "@/lib/appRoutes";
 
 /* ---------------- modal shell ---------------- */
 
@@ -278,55 +280,67 @@ export function ProfileHero({
   );
 }
 
-/** "Portfolio and PNL" (design/js/shell.js, FEATURES.portfolio): opens /portfolio. */
-export function PortfolioLink({ onNavigate }: { onNavigate?: () => void }) {
+/** One account link (design/js/shell.js `account:` view): icon + label left, arrow right. */
+function AccountLink({
+  href,
+  icon,
+  label,
+  onNavigate,
+}: {
+  href: string;
+  icon: ReactNode;
+  label: string;
+  onNavigate?: () => void;
+}) {
   return (
-    <Link
-      href="/portfolio"
-      className="rx-btn rx-btn--secondary rx-btn--block ac-link"
-      onClick={onNavigate}
-    >
+    <Link href={href} className="rx-btn rx-btn--secondary rx-btn--block ac-link" onClick={onNavigate}>
       <span>
-        <Wallet className="size-[15px]" aria-hidden="true" />
-        Portfolio and PNL
+        {icon}
+        {label}
       </span>
       <ArrowRight className="size-3.5" aria-hidden="true" />
     </Link>
   );
 }
 
+/** "Portfolio and PNL" (design/js/shell.js, FEATURES.portfolio): opens /portfolio. */
+export function PortfolioLink({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <AccountLink
+      href={ACCOUNT_HUB.portfolio}
+      icon={<Wallet className="size-[15px]" aria-hidden="true" />}
+      label="Portfolio and PNL"
+      onNavigate={onNavigate}
+    />
+  );
+}
+
+/** Tabs of the My orders popup that other callers (Header) can open it on. */
 export type OrdersTabKey = "positions" | "trades";
 
-/** "My orders and positions" and "Trade history": open the orders dialog on that tab. */
-export function ProfileLinks({
-  onOpen,
-}: {
-  onOpen: (tab: OrdersTabKey) => void;
-}) {
+/** The account section's other pages: "My orders and positions" and "Trade history" (the orders
+ *  page, on its History tab) and "Report history". `onNavigate` closes the popup. */
+export function ProfileLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
-      <button
-        type="button"
-        className="rx-btn rx-btn--secondary rx-btn--block ac-link"
-        onClick={() => onOpen("positions")}
-      >
-        <span>
-          <List className="size-[15px]" aria-hidden="true" />
-          My orders and positions
-        </span>
-        <ArrowRight className="size-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="rx-btn rx-btn--secondary rx-btn--block ac-link"
-        onClick={() => onOpen("trades")}
-      >
-        <span>
-          <Clock className="size-[15px]" aria-hidden="true" />
-          Trade history
-        </span>
-        <ArrowRight className="size-3.5" aria-hidden="true" />
-      </button>
+      <AccountLink
+        href={ACCOUNT_HUB.orders}
+        icon={<List className="size-[15px]" aria-hidden="true" />}
+        label="My orders and positions"
+        onNavigate={onNavigate}
+      />
+      <AccountLink
+        href={`${ACCOUNT_HUB.orders}?view=history`}
+        icon={<Clock className="size-[15px]" aria-hidden="true" />}
+        label="Trade history"
+        onNavigate={onNavigate}
+      />
+      <AccountLink
+        href={ACCOUNT_HUB.history}
+        icon={<FileText className="size-[15px]" aria-hidden="true" />}
+        label="Report history"
+        onNavigate={onNavigate}
+      />
     </>
   );
 }

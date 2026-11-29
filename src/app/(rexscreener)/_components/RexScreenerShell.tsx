@@ -39,7 +39,6 @@ import {
   tokenToPathSegment,
 } from "@/lib/rexscreenerRoutes";
 import { useOpenPilotSidebarOnMobileReportGen } from "@/hooks/useOpenPilotSidebarOnMobileReportGen";
-import { markClawV5ScrollToInput } from "@/lib/clawV5/scrollIntent";
 import { REX_SCREENER_EXCHANGE_PARAM } from "@/components/ui/layout/shellActions";
 import {
   PHONE_MQ,
@@ -679,12 +678,6 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
     setShowLeaderboard(false);
   }, []);
 
-  /** Floating "Ask Claw": same destination as the header's Claw AI 5.0 nav link. */
-  const openClawAssistant = useCallback(() => {
-    markClawV5ScrollToInput();
-    router.push("/claw-v5");
-  }, [router]);
-
   const navigateScreenerChain = useCallback(
     (chain: Chain) => {
       pendingScreenerTokenPathRef.current = null;
@@ -939,7 +932,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
 
         {/* Floating Ask Claw (desktop + tablet, overview list only) */}
         {!showReportSidebar && !viewingChart && (
-          <AskClawFab onClick={openClawAssistant} />
+          <AskClawFab context="screener" />
         )}
 
         <DailyTasksPopup

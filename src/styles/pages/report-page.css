@@ -1,0 +1,134 @@
+/* Full Report page (app/report/[chainSlug]/[tokenSlug]) — design/report.html with css/pages.css
+   ("reader: full report & what's new", .rail-trade), css/components.css (.crumbs, .rep-head, .report)
+   and the inline script that lifts the trade card under "In short" below 1024px.
+   Unlayered; every rule scoped under .rx-rp-shell (page shell) or .rx-rp (page body). The report text
+   itself uses the screener report styles (.rx-ss .ss-report / .ss-sec / .ss-md / .ss-tw* in
+   screener-side.css, the article carries .rx-ss); only the page's spacing is tuned here. The rail cards
+   (Key facts, Actions, Recently generated) are the shared ones from reports.css (.rx-wn-*). */
+
+/* the Header's generic page head is replaced by the page's own */
+.rx-rp-shell .rx-page-head{display:none}
+
+.rx-rp.rp-page{--rp-gutter:clamp(14px,2.2vw,48px);flex:1 0 auto;width:100%;max-width:2240px;margin:0 auto;
+  padding:32px var(--rp-gutter) 48px;display:flex;flex-direction:column;gap:22px}
+
+/* ---------- breadcrumbs ---------- */
+.rx-rp .crumbs{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;color:var(--rx-text-3);flex-wrap:nowrap}
+.rx-rp .crumbs > *{flex:none}
+.rx-rp .crumbs a{color:var(--rx-text-2);text-decoration:none;padding:7px 4px;margin:-7px -4px}
+.rx-rp .crumbs a:hover{color:var(--rx-gold-hi)}
+.rx-rp .crumbs [aria-current]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--rx-text)}
+.rx-rp .crumbs svg{opacity:.5}
+
+/* ---------- reader: sections · report · rail ---------- */
+.rx-rp .rp-reader{display:grid;grid-template-columns:220px minmax(0,1fr) 320px;gap:28px;align-items:start}
+.rx-rp .rp-toc{grid-column:1;grid-row:1;position:sticky;top:24px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rx-rp .rp-toc[hidden]{display:none}
+.rx-rp .rp-toc .rx-eyebrow{padding:0 12px 8px}
+.rx-rp .rp-toc a{display:block;padding:8px 12px;border-left:2px solid var(--rx-line);font-size:13px;line-height:1.35;color:var(--rx-text-2);
+  text-decoration:none;transition:color .15s,border-color .15s}
+.rx-rp .rp-toc a:hover{color:var(--rx-text)}
+.rx-rp .rp-toc a[aria-current]{color:var(--rx-gold-hi);border-left-color:var(--rx-gold);font-weight:600}
+.rx-rp .rp-article{grid-column:2;grid-row:1;min-width:0;padding:28px clamp(18px,3vw,44px) 36px}
+.rx-rp .rp-rail{grid-column:3;grid-row:1;position:sticky;top:24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+
+/* ---------- report head (design .article .rep-head) ---------- */
+.rx-rp .rep-head{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding-bottom:22px;margin-bottom:22px;border-bottom:1px solid var(--rx-line)}
+.rx-rp .rp-ava{font-size:14px}
+.rx-rp .rp-ava__chain{overflow:hidden;background:var(--rx-surface-3)}
+.rx-rp .rp-ava__chain img{display:block;width:100%;height:100%;object-fit:cover}
+.rx-rp .rep-head__eyebrow{color:var(--rx-gold-hi)}
+.rx-rp .rep-head__title{margin:0;max-width:100%;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:clamp(22px,2.4vw,30px);
+  line-height:1.2;letter-spacing:0;color:var(--rx-text);overflow-wrap:anywhere}
+.rx-rp .rep-head__skel{display:inline-block;width:260px;max-width:60vw;height:28px;vertical-align:middle}
+.rx-rp .rep-head__links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:12px}
+.rx-rp .rep-head__links a{display:inline-flex;align-items:center;gap:5px;padding:6px 0;margin:-6px 0;color:var(--rx-text-2);text-decoration:none;white-space:nowrap}
+.rx-rp .rep-head__links a:hover{color:var(--rx-gold-hi)}
+.rx-rp .rep-head__upd{font-size:13px;line-height:1.45;color:var(--rx-text-2)}
+.rx-rp .rep-head__tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin-top:6px}
+.rx-rp .rep-head__tools .panel-ctl{width:32px;height:32px;border-radius:9px}
+.rx-rp .rep-head__tools .rx-btn--s{height:32px}
+.rx-rp .rep-head__tools .rx-icon-btn:disabled{cursor:wait;opacity:1}
+
+/* ---------- report body (design .article .report: 72ch, 14px rhythm) ---------- */
+.rx-rp .rp-body{max-width:72ch;margin:0 auto;display:flex;flex-direction:column;gap:18px;font-size:15px;line-height:1.65}
+.rx-rp .rp-body .ss-report{gap:22px}
+.rx-rp .rp-body .ss-sec{gap:14px;scroll-margin-top:24px}
+.rx-rp .rp-body .ss-sec__body,.rx-rp .rp-body .ss-md{gap:14px}
+.rx-rp .rp-body .ss-md th{font-size:12px}
+.rx-rp .rp-body .rx-fr-short{scroll-margin-top:24px}
+.rx-rp .rp-stream .ss-stream__pre{margin-bottom:22px}
+
+/* log-in prompt / no report yet / errors: where the report would be */
+.rx-rp .rp-gate{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 22px;border-radius:16px;background:var(--rx-surface-1);
+  border:1px solid var(--rx-line);text-align:center}
+.rx-rp .rp-gate h2{margin:4px 0 0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:19px;line-height:1.3;letter-spacing:0;color:var(--rx-text)}
+.rx-rp .rp-gate p{margin:0;max-width:52ch;font-size:14px;line-height:1.55;color:var(--rx-text-2)}
+.rx-rp .rp-gate .rx-help{font-size:12px;color:var(--rx-text-3)}
+.rx-rp .rp-gate .rx-help--error{color:var(--rx-down)}
+.rx-rp .rp-gate .rx-btn{margin-top:8px}
+.rx-rp .rp-gate__mark{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:15px;background:var(--rx-gold-tint);
+  border:1px solid var(--rx-gold-line);color:var(--rx-gold-hi)}
+
+/* writing: status line + skeleton until the text starts */
+.rx-rp .rp-genbar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--rx-gold-tint);border:1px solid var(--rx-gold-line);
+  font-size:14px;line-height:1.4;color:#FFE7B3}
+.rx-rp .rp-genbar .rx-spin{width:18px;height:18px;flex-shrink:0;color:var(--rx-gold)}
+.rx-rp .rp-genbar b{font-weight:600;color:var(--rx-gold-hi)}
+.rx-rp .rp-skel{display:flex;flex-direction:column;gap:14px;padding:4px 0}
+.rx-rp .rp-skel .rx-skel{height:12px}
+
+/* ---------- rail cards ---------- */
+.rx-rp .rp-card{min-width:0}
+.rx-rp .rp-trade{display:flex;flex-direction:column;gap:12px;padding:16px}
+.rx-rp .rp-trade:focus{outline:none}
+.rx-rp .rp-trade__head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rx-rp .rp-trade__head h2{margin:0;font-family:var(--rx-ui);font-size:13px;font-weight:600;line-height:1.3;letter-spacing:0;color:var(--rx-text)}
+.rx-rp .rp-trade__ex{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;font-weight:600;color:var(--rx-gold-hi);text-decoration:none;white-space:nowrap}
+.rx-rp .rp-trade__ex:hover{text-decoration:underline}
+.rx-rp .rp-trade .rx-swap{height:auto}
+.rx-rp .rp-trade--inline{margin:2px 0;font-size:14px;line-height:1.5}
+/* Key facts as on the report page (design pages.css .facts) */
+.rx-rp .rx-wn-facts dt{color:var(--rx-text-3)}
+
+/* focus */
+.rx-rp a:focus-visible,.rx-rp button:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:2px}
+
+/* ---------- ≤1400px: sections · report, the rail cards below the report (design pages.css) ---------- */
+@media (max-width:1400px){
+  .rx-rp .rp-reader{grid-template-columns:200px minmax(0,1fr)}
+  .rx-rp .rp-rail{grid-column:2;grid-row:2;position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));align-items:start}
+}
+
+/* ---------- <1024px: one column; the sections become a sticky row of pills ---------- */
+@media (max-width:1023px){
+  .rx-rp .rp-reader{grid-template-columns:minmax(0,1fr)}
+  .rx-rp .rp-toc,.rx-rp .rp-article,.rx-rp .rp-rail{grid-column:auto;grid-row:auto}
+  .rx-rp .rp-toc{top:0;z-index:5;flex-direction:row;overflow-x:auto;scrollbar-width:none;gap:6px;margin:0 calc(var(--rp-gutter) * -1);padding:10px var(--rp-gutter);
+    background:linear-gradient(180deg,rgba(var(--rx-bg-rgb),.96),rgba(var(--rx-bg-rgb),.88));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .rx-rp .rp-toc::-webkit-scrollbar{display:none}
+  .rx-rp .rp-toc .rx-eyebrow{display:none}
+  .rx-rp .rp-toc a{flex-shrink:0;white-space:nowrap;border:1px solid var(--rx-line);border-radius:999px;padding:7px 13px;background:var(--rx-surface-1)}
+  .rx-rp .rp-toc a[aria-current]{border-color:var(--rx-gold);background:var(--rx-gold-tint)}
+}
+
+/* ---------- phones ---------- */
+@media (max-width:767px){
+  .rx-rp.rp-page{--rp-gutter:14px;padding:18px 14px 120px;gap:16px}
+  .rx-rp .rp-article{padding:20px 16px 28px}
+  .rx-rp .rp-toc a{display:inline-flex;align-items:center;min-height:36px}
+  .rx-rp .rep-head__tools .panel-ctl{width:40px;height:40px;border-radius:10px}
+  .rx-rp .rep-head__tools .rx-btn--s{height:40px}
+  .rx-rp .rep-head__links a{padding:11px 0;margin:-11px 0}
+  .rx-rp .rp-trade__ex{min-height:40px}
+  .rx-rp .rp-gate{padding:24px 16px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .rx-rp .rp-toc a{transition:none}
+}
+
+/* the swap sits flush in the trade card (design .rail-trade .swap: no padding, no own head title) */
+.rx-rp .rp-trade .rx-swap .rx-swap__scroll [id^="widget-header"]{padding:0 0 12px}
+.rx-rp .rp-trade .rx-swap .rx-swap__scroll [id^="widget-header"] .MuiTypography-alignLeft{visibility:hidden}
+.rx-rp .rp-trade .rx-swap .rx-swap__scroll .MuiContainer-root{padding-left:0;padding-right:0}

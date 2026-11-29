@@ -722,7 +722,9 @@ async function fetchLimitlessEventsForTop(params: {
     return Array.isArray(data) ? data : [];
   }
 
-  const sp = new URLSearchParams({ page: "1", limit: String(fetchLimit) });
+  // /markets/active rejects limit > 25 (400 "limit must not be greater than 25"), which left
+  // Limitless out of Claw's top markets entirely.
+  const sp = new URLSearchParams({ page: "1", limit: String(Math.min(fetchLimit, 25)) });
   if (category) {
     const q = (LIMITLESS_NAV_SLUG_BY_CATEGORY[category.toLowerCase()] ?? category).replace(/-/g, " ");
     sp.set("q", q);

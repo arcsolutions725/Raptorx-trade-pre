@@ -1,0 +1,206 @@
+/* RexScreener "alive" list (owner request, round 3): the rows flowing top to bottom (ListFlow.tsx),
+   the live colours of Mcap / change / Price / Volume / Liquidity (liveTone.tsx) and the live trend
+   lines (Token24hSparkline.tsx). Plain unlayered CSS, every rule under .rx-screener (the
+   RexScreenerShell root). Imported from trendingtable/tablecontent/index.tsx. */
+
+/* ---------------- flow: the clipping window, the moving track and the copy above it ---------------- */
+.rx-screener .rx-flow.is-on {
+  /* clip, not hidden: no scroll container, so the sideways-pinned token cells still pin */
+  overflow-x: visible;
+  overflow-y: clip;
+}
+@supports not (overflow: clip) {
+  .rx-screener .rx-flow.is-on {
+    clip-path: inset(0);
+  }
+}
+.rx-screener .rx-flow__track {
+  position: relative;
+}
+.rx-screener .rx-flow.is-on .rx-flow__track {
+  will-change: transform;
+}
+.rx-screener .rx-flow__copy {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+}
+
+/* ---------------- live numbers ---------------- */
+.rx-screener {
+  --rx-live-gold: #c9a04e; /* dark gold, 7:1 on the list background */
+  --rx-live-gold-hi: #f7dd9a;
+}
+.rx-screener .rx-live {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  border-radius: 4px;
+  transition: color 0.3s ease;
+}
+.rx-screener .rx-live.is-up {
+  color: var(--rx-up);
+}
+.rx-screener .rx-live.is-down {
+  color: var(--rx-down);
+}
+/* unchanged: dark gold, a soft light passing over the figure */
+.rx-screener .rx-live.is-flat {
+  color: var(--rx-live-gold);
+  background-image: linear-gradient(
+    100deg,
+    var(--rx-live-gold) 0%,
+    var(--rx-live-gold) 40%,
+    var(--rx-live-gold-hi) 50%,
+    var(--rx-live-gold) 60%,
+    var(--rx-live-gold) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: rx-live-shine 4.8s linear infinite;
+  animation-delay: var(--rx-live-delay, 0s);
+}
+@keyframes rx-live-shine {
+  0% {
+    background-position: 100% 0;
+  }
+  42%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+/* a change: a short flash behind the figure, then the colour stays */
+.rx-screener .rx-live.is-up.is-flash {
+  animation: rx-live-flash-up 1.1s ease-out;
+}
+.rx-screener .rx-live.is-down.is-flash {
+  animation: rx-live-flash-down 1.1s ease-out;
+}
+@keyframes rx-live-flash-up {
+  0% {
+    background-color: rgba(69, 227, 163, 0.26);
+    box-shadow: 0 0 0 3px rgba(69, 227, 163, 0.26);
+  }
+  100% {
+    background-color: rgba(69, 227, 163, 0);
+    box-shadow: 0 0 0 3px rgba(69, 227, 163, 0);
+  }
+}
+@keyframes rx-live-flash-down {
+  0% {
+    background-color: rgba(255, 122, 122, 0.24);
+    box-shadow: 0 0 0 3px rgba(255, 122, 122, 0.24);
+  }
+  100% {
+    background-color: rgba(255, 122, 122, 0);
+    box-shadow: 0 0 0 3px rgba(255, 122, 122, 0);
+  }
+}
+/* inside the change badge (it has its own tint): the figure glows instead of a box behind it */
+.rx-screener .rx-live--badge.is-up.is-flash,
+.rx-screener .rx-live--badge.is-down.is-flash {
+  overflow: visible;
+  animation: rx-live-glow 1.1s ease-out;
+}
+@keyframes rx-live-glow {
+  0% {
+    text-shadow: 0 0 10px currentColor;
+  }
+  100% {
+    text-shadow: 0 0 0 transparent;
+  }
+}
+/* the change badge while unchanged: gold badge, the figure in the live gold */
+.rx-screener .rx-live-badge {
+  border-color: rgba(201, 160, 78, 0.32);
+}
+
+/* ---------------- live trend lines ---------------- */
+.rx-screener .rx-spark__svg {
+  animation: rx-spark-draw 1.2s cubic-bezier(0.3, 0.6, 0.2, 1) both;
+}
+@keyframes rx-spark-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+/* the light running along the line, left to right */
+.rx-screener .rx-spark__glint {
+  stroke-dasharray: 9 140;
+  stroke-dashoffset: 9;
+  opacity: 0.95;
+  filter: brightness(1.55) saturate(0.85);
+  animation: rx-spark-glint 5.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation-delay: var(--rx-spark-delay, 0s);
+}
+@keyframes rx-spark-glint {
+  0% {
+    stroke-dashoffset: 9;
+  }
+  45%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+/* the newest point: a soft ring breathing out of it (HTML, composited transform + opacity) */
+.rx-screener .rx-spark__ring {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border: 1.2px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rx-spark-ring 2.4s ease-out infinite;
+}
+@keyframes rx-spark-ring {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.8;
+  }
+  70%,
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* only rows in view run the endless shine / light / ring (ListFlow sets data-vis) */
+.rx-screener .rx-flow .rx-row:not([data-vis]) .rx-live.is-flat,
+.rx-screener .rx-flow .rx-row:not([data-vis]) .rx-spark__glint,
+.rx-screener .rx-flow .rx-row:not([data-vis]) .rx-spark__ring {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-screener .rx-live,
+  .rx-screener .rx-live.is-flat,
+  .rx-screener .rx-live.is-up.is-flash,
+  .rx-screener .rx-live.is-down.is-flash,
+  .rx-screener .rx-live--badge.is-up.is-flash,
+  .rx-screener .rx-live--badge.is-down.is-flash,
+  .rx-screener .rx-spark__svg,
+  .rx-screener .rx-spark__ring {
+    animation: none;
+    transition: none;
+  }
+  /* colours only: the gold stays, without the light passing over it */
+  .rx-screener .rx-live.is-flat {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .rx-screener .rx-spark__glint,
+  .rx-screener .rx-spark__ring {
+    display: none;
+  }
+}

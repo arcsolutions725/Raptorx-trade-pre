@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { TermsOfServiceModal } from "@/components/ui/modal/TermsOfServiceModal";
@@ -14,7 +14,6 @@ import {
   getShellRewards,
   requestShellAction,
   subscribeShellRewards,
-  REX_SCREENER_EXCHANGE_HREF,
   type RxShellRewards,
 } from "@/components/ui/layout/shellActions";
 // Daily missions + Leaderboard dock (desktop) and the Header's phone icons
@@ -158,13 +157,14 @@ export default function Footer({
       />
     ) : null);
   const pathname = usePathname() ?? "";
-  const router = useRouter();
   const isScreener = isRexScreenerPathname(pathname);
   const isPredictions =
     pathname === "/rexmarkets" || pathname.startsWith("/rexmarkets/");
   const isClaw = pathname === "/claw-v5" || pathname.startsWith("/claw-v5/");
   /** design/portfolio.html marks the Account tab as the current page */
   const isPortfolio = pathname === "/portfolio";
+  /** design/exchange.html marks the Exchange tab */
+  const isExchange = pathname === "/exchange" || pathname.startsWith("/exchange/");
 
   const [cryptoTokens, setCryptoTokens] = useState<CryptoToken[]>([]);
   const [showTerms, setShowTerms] = useState(false);
@@ -195,10 +195,6 @@ export default function Footer({
       {v < 0 ? "▼" : "▲"} {Math.abs(v).toFixed(2)}%
     </span>
   );
-
-  const openExchange = () => {
-    if (!requestShellAction("exchange")) router.push(REX_SCREENER_EXCHANGE_HREF);
-  };
 
   return (
     <footer className="rx-footer">
@@ -315,10 +311,15 @@ export default function Footer({
           </span>
           Claw AI
         </Link>
-        <button type="button" className="rx-tabbar__item" onClick={openExchange}>
+        {/* design: every page's tab bar links exchange.html */}
+        <Link
+          href="/exchange"
+          className="rx-tabbar__item"
+          aria-current={isExchange ? "page" : undefined}
+        >
           <TabIcon kind="swap" />
           Exchange
-        </button>
+        </Link>
         <button
           type="button"
           className="rx-tabbar__item"

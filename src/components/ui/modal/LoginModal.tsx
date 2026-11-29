@@ -13,7 +13,8 @@ import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import { AcctModal, AcctModalHead } from "@/components/ui/modal/accountUi";
 
-// Show Phantom login option alongside Privy (hidden for now – Privy only)
+// "Or choose from all options" (Phantom's own sign-in window) under Privy login. The separate
+// "Phantom Connect · Continue with Google" row was removed.
 const SHOW_PHANTOM_LOGIN = true;
 
 interface LoginModalProps {
@@ -133,33 +134,6 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
               )}
             </button>
           </li>
-          {SHOW_PHANTOM_LOGIN && (
-            <li>
-              <button
-                type="button"
-                className="wc-item"
-                onClick={() => handlePhantomConnect("google")}
-                disabled={phantomDisabled}
-                aria-busy={phantomLoading || undefined}
-              >
-                <Image
-                  src="/images/brands/phantom.webp"
-                  alt=""
-                  width={32}
-                  height={32}
-                />
-                <span>
-                  <b>Phantom Connect</b>
-                  <small>Continue with Google</small>
-                </span>
-                {phantomLoading ? (
-                  <span className="rx-spin" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="size-3.5" aria-hidden="true" />
-                )}
-              </button>
-            </li>
-          )}
         </ul>
       </div>
 

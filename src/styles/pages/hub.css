@@ -1,0 +1,68 @@
+/* Account section: Portfolio · My orders & positions · Report history (owner's request: one
+   tabbed section). The section's tab bar under the breadcrumb, the signed-in wait state and the
+   Report history board (design/history.html + css/pages.css .dt-bar, .h-table, .rc cards, .empty).
+   Shared page frame, crumbs, head, board and record-card rules come from portfolio.css (.rx-pf);
+   My orders' board from account.css (.rx-acct--page).
+   Unlayered; every rule scoped under .rx-hub (the <main> of the three pages). */
+
+/* ---------- section tabs (rx-seg of links) ---------- */
+.rx-hub .hub-tabs { min-width: 0; margin-top: 2px; }
+/* room for the focus ring, scrolls sideways if it ever runs out of width */
+.rx-hub .hub-tabs__scroll { overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
+.rx-hub .hub-tabs__scroll::-webkit-scrollbar { display: none; }
+.rx-hub .hub-tabs__seg { display: inline-flex; flex-wrap: nowrap; }
+.rx-hub .hub-tabs__item { height: 36px; padding: 0 16px; font-size: 14px; text-decoration: none; flex-shrink: 0; }
+.rx-hub .hub-tabs__item svg { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-hub .hub-tabs__item:hover svg { color: var(--rx-text-2); }
+.rx-hub .hub-tabs__item.is-active svg { color: var(--rx-gold-hi); }
+.rx-hub .hub-tabs__s { display: none; }
+
+/* waiting for the sign-in state */
+.rx-hub .hub-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 56px 16px; color: var(--rx-text-3); font-size: 13px; }
+.rx-hub .hub-wait .rx-spin { width: 20px; height: 20px; color: var(--rx-gold); }
+
+/* ---------- Report history board ---------- */
+.rx-hub .hh-board .dt-bar { padding: 0 0 12px; }
+.rx-hub .hh-tabs { border-bottom: 0; margin: 0 0 -13px; }
+.rx-hub .hh-search { flex: 0 1 300px; width: 300px; max-width: 300px; height: 38px; margin: 0; }
+.rx-hub .hh-search svg { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-hub .hh-search input::-webkit-search-cancel-button { filter: grayscale(1); }
+.rx-hub .hh-count { font-size: 12px; color: var(--rx-text-3); white-space: nowrap; }
+.rx-hub .hh-table { min-width: 760px; }
+.rx-hub .hh-table td:first-child { max-width: 460px; }
+.rx-hub .hh-table .h-name > span { min-width: 0; }
+.rx-hub .hh-table .h-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-hub .hh-mark { background: var(--rx-gold-tint); color: var(--rx-gold-hi); border-radius: 3px; padding: 0 1px; }
+/* report icons: 36px like the prototype (token logo + chain mark, or the venue's logo) */
+.rx-hub .rx-rh__ico, .rx-hub .rx-rh__tok { width: 36px; height: 36px; }
+.rx-hub .hh-regen .rx-spin { width: 13px; height: 13px; color: var(--rx-gold); }
+.rx-hub .hh-regen[aria-busy="true"] { opacity: 1; cursor: wait; }
+.rx-hub .hh-regen.is-done { color: var(--rx-up); border-color: var(--rx-up-line); }
+.rx-hub .hh-note { margin: 12px 0 0; font-size: 13px; color: var(--rx-text-3); }
+.rx-hub .hh-note button { padding: 0; border: 0; background: none; color: var(--rx-gold-hi); font: inherit; cursor: pointer; text-decoration: underline; }
+.rx-hub .hh-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 48px 16px; }
+.rx-hub .hh-empty b { font-family: var(--rx-display); font-stretch: 112%; font-size: 17px; font-weight: 700; color: var(--rx-text); }
+.rx-hub .hh-empty p { margin: 0; max-width: 320px; font-size: 13px; line-height: 1.5; color: var(--rx-text-2); }
+/* record cards: two stats, then a full-width Open and the regenerate button */
+.rx-hub .hh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rx-hub .rc__head > .rx-badge { flex-shrink: 0; margin-top: 2px; }
+.rx-hub .rc__foot .hh-open { flex: 1 1 auto; justify-content: center; }
+
+@media (max-width: 767px) {
+  .rx-hub .hh-board .dt-bar { gap: 10px; }
+  .rx-hub .hh-tabs { order: 1; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .rx-hub .hh-tabs::-webkit-scrollbar { display: none; }
+  .rx-hub .hh-tabs .rx-tab { flex-shrink: 0; min-height: 44px; }
+  .rx-hub .hh-board .dt-bar__right { order: 0; width: 100%; margin: 0; flex-wrap: nowrap; }
+  .rx-hub .hh-search { flex: 1 1 auto; width: auto; max-width: none; height: 44px; }
+
+  /* section tabs: three equal columns, icon over the label */
+  .rx-hub .hub-tabs__seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; min-width: 300px; }
+  .rx-hub .hub-tabs__item { height: 54px; padding: 0 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 12px; line-height: 1.15; text-align: center; white-space: nowrap; }
+  .rx-hub .hub-tabs__l { display: none; }
+  .rx-hub .hub-tabs__s { display: inline; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-hub .h-table tbody tr { transition: none; }
+}
