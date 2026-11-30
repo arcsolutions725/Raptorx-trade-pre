@@ -569,6 +569,7 @@ export default function RexHeader({
                   aria-label={missionsLabel}
                   title="Daily missions"
                 >
+                  <span className="rx-hdr-dock__ring" aria-hidden="true" />
                   <DockIcon kind="check" />
                   {missionsCount ? (
                     <span className="rx-hdr-dock__count rx-num" aria-hidden="true">

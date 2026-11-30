@@ -2,14 +2,11 @@
    gold ring sweeping around its edge. Used by RexScreener and Rex Predictions (components/ui/AskClawFab.tsx).
    Hidden on phones like the prototype (the tab bar has Claw AI there). Unlayered, scoped by its own class. */
 
-@property --rx-claw-sweep {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes rx-claw-sweep {
-  to { --rx-claw-sweep: 360deg; }
+/* The ring turns with a transform, on the compositor. (It was an animated --angle in the gradient, which
+   repainted the page on every frame.) */
+@keyframes rx-claw-turn {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 /* Where the pill sits; pages leave this much room after their last item so it scrolls clear of the
@@ -46,20 +43,28 @@
 .rx-ask-claw:focus-visible { outline: 2px solid #ffe7a6; outline-offset: 3px; }
 .rx-ask-claw .claw-ico { width: 24px; height: 24px; }
 
-/* the gold ring circling the edge */
-.rx-ask-claw::before {
-  content: "";
+/* the gold ring circling the edge: a 2px frame (mask) over a square conic gradient that turns */
+.rx-ask-claw__ring {
   position: absolute;
   inset: -3px;
   border-radius: inherit;
   padding: 2px;
   opacity: 0.9;
+  overflow: hidden;
   pointer-events: none;
-  background: conic-gradient(from var(--rx-claw-sweep, 0deg), transparent 0 240deg, #ffb800 300deg, #ffe7a6 345deg, transparent 360deg);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: rx-claw-sweep 5s linear infinite;
+}
+.rx-ask-claw__ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 130%;
+  aspect-ratio: 1;
+  background: conic-gradient(transparent 0 240deg, #ffb800 300deg, #ffe7a6 345deg, transparent 360deg);
+  animation: rx-claw-turn 5s linear infinite;
 }
 
 .rx-ask-claw.is-open { transform: scale(0.94); }
@@ -172,7 +177,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rx-ask-claw { transition: none; }
-  .rx-ask-claw::before { animation: none; }
+  .rx-ask-claw__ring::before { animation: none; transform: translate(-50%, -50%); }
   .rx-cf, .rx-cf .cf-user, .rx-cf .cf-claw { animation: none; }
   .rx-cf .cf-dots i, .rx-cf .cf-shine, .rx-cf .cf-mark--pulse::after { animation: none; }
 }

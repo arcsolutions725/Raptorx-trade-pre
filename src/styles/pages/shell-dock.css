@@ -4,12 +4,14 @@
    Tablets / desktops: the footer's left dock (Footer.tsx FooterRewardsDock).
    Phones: two icon buttons in the header (Header.tsx), the footer dock is hidden there.
    ========================================================= */
-@property --rx-dm { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-
-@keyframes rx-dm-spin { to { --rx-dm: 360deg; } }
+/* Every endless effect here moves with transform / opacity only, on the compositor: animated angles,
+   `left` and box-shadow repainted the whole page on every frame. */
+@keyframes rx-dm-turn { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes rx-dm-breathe { 50% { opacity: 1; transform: scale(1.06); } }
-@keyframes rx-dm-shine { 0% { left: -60%; } 45%, 100% { left: 130%; } }
-@keyframes rx-dm-ping { 0% { box-shadow: 0 0 0 0 rgba(240,74,44,.6); } 70%, 100% { box-shadow: 0 0 0 9px rgba(240,74,44,0); } }
+/* -60% -> 130% of the button = 475% of the 40% wide light, 634% of the 30% wide one */
+@keyframes rx-dm-shine { 0% { transform: translateX(0) skewX(-20deg); } 45%, 100% { transform: translateX(475%) skewX(-20deg); } }
+@keyframes rx-dm-shine-b { 0% { transform: translateX(0) skewX(-20deg); } 45%, 100% { transform: translateX(634%) skewX(-20deg); } }
+@keyframes rx-dm-ping { 0% { transform: scale(1); opacity: .6; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
 @keyframes rx-dm-intro { 0% { transform: scale(.92); filter: brightness(1); } 35% { transform: scale(1.06); filter: brightness(1.7) drop-shadow(0 0 14px rgba(255,140,40,.9)); } 100% { transform: none; filter: none; } }
 
 /* ---------- footer dock ---------- */
@@ -24,13 +26,18 @@
   border-color: transparent; background: linear-gradient(180deg, #2B150B, #150B07); color: #FFE7C2;
   animation: rx-dm-intro 1.4s .5s var(--rx-ease) both;
 }
-/* circling orange → gold light around the pill */
-.rx-footer .rx-dock__missions::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; z-index: 1;
-  background: conic-gradient(from var(--rx-dm), rgba(255,106,19,.18) 0deg, rgba(255,106,19,.18) 200deg, #FF6A13 270deg, #FFB800 315deg, #FFF1C9 335deg, rgba(255,106,19,.18) 360deg);
+/* circling orange → gold light around the pill: a 1.5px frame (mask) over a square gradient that turns */
+.rx-footer .rx-dock__ring,
+.rx-header .rx-hdr-dock__ring {
+  position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; overflow: hidden; pointer-events: none; z-index: 1;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: rx-dm-spin 3.2s linear infinite;
+}
+.rx-footer .rx-dock__ring::before,
+.rx-header .rx-hdr-dock__ring::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 150%; aspect-ratio: 1;
+  background: conic-gradient(rgba(255,106,19,.18) 0deg, rgba(255,106,19,.18) 200deg, #FF6A13 270deg, #FFB800 315deg, #FFF1C9 335deg, rgba(255,106,19,.18) 360deg);
+  animation: rx-dm-turn 3.2s linear infinite;
 }
 .rx-footer .rx-dock__missions::after {
   content: ""; position: absolute; inset: -7px; border-radius: inherit; z-index: -1; pointer-events: none;
@@ -45,7 +52,11 @@
 }
 .rx-footer .rx-dock__ico {
   display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%;
-  background: linear-gradient(180deg, #F04A2C, #B5101F); box-shadow: 0 0 0 0 rgba(240,74,44,.6); animation: rx-dm-ping 2.6s ease-out infinite;
+  position: relative; background: linear-gradient(180deg, #F04A2C, #B5101F);
+}
+.rx-footer .rx-dock__ico::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: rgb(240,74,44); pointer-events: none;
+  animation: rx-dm-ping 2.6s ease-out infinite;
 }
 .rx-footer .rx-dock__ico .claw-ico { width: 16px; height: 16px; }
 .rx-footer .rx-dock__count {
@@ -56,7 +67,7 @@
 .rx-footer .rx-dock__board::after {
   content: ""; position: absolute; top: 0; bottom: 0; width: 30%; left: -40%; pointer-events: none;
   background: linear-gradient(100deg, transparent, rgba(255,226,160,.28), transparent); transform: skewX(-20deg);
-  animation: rx-dm-shine 6s 3s ease-in-out infinite;
+  animation: rx-dm-shine-b 6s 3s ease-in-out infinite;
 }
 .rx-footer .rx-dock__board:hover { border-color: #6A511B; }
 .rx-footer .rx-dock__missions:hover { filter: brightness(1.08); }
@@ -68,13 +79,6 @@
 }
 .rx-header .rx-hdr-dock:hover { color: #FFE7A8; border-color: #6A511B; }
 .rx-header .rx-hdr-dock--missions, .rx-header .rx-hdr-dock--missions:hover { isolation: isolate; border-color: transparent; }
-.rx-header .rx-hdr-dock--missions::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none;
-  background: conic-gradient(from var(--rx-dm), rgba(255,106,19,.18) 0deg 200deg, #FF6A13 270deg, #FFB800 315deg, #FFF1C9 335deg, rgba(255,106,19,.18) 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: rx-dm-spin 3.2s linear infinite;
-}
 .rx-header .rx-hdr-dock--missions::after {
   content: ""; position: absolute; inset: -6px; border-radius: 16px; z-index: -1; pointer-events: none;
   background: radial-gradient(closest-side, rgba(240,74,44,.5), transparent); filter: blur(6px);
@@ -96,7 +100,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rx-footer .rx-dock__missions, .rx-footer .rx-dock__missions::before, .rx-footer .rx-dock__missions::after,
-  .rx-footer .rx-dock__shine::before, .rx-footer .rx-dock__ico, .rx-footer .rx-dock__board::after,
-  .rx-header .rx-hdr-dock--missions::before, .rx-header .rx-hdr-dock--missions::after { animation: none !important; }
+  .rx-footer .rx-dock__missions, .rx-footer .rx-dock__missions::after,
+  .rx-footer .rx-dock__shine::before, .rx-footer .rx-dock__ico::after, .rx-footer .rx-dock__board::after,
+  .rx-footer .rx-dock__ring::before, .rx-header .rx-hdr-dock__ring::before,
+  .rx-header .rx-hdr-dock--missions::after { animation: none !important; }
+  .rx-footer .rx-dock__ring::before, .rx-header .rx-hdr-dock__ring::before { transform: translate(-50%, -50%); }
+  .rx-footer .rx-dock__ico::after { opacity: 0; }
 }

@@ -7,7 +7,6 @@
 @font-face{font-family:"JetBrains Mono";src:url("/fonts/jetbrains-mono-variable.woff2") format("woff2-variations");font-weight:100 800;font-style:normal;font-display:swap}
 
 /* rotating ring on the phone tab bar's Claw button (registered so the angle can animate) */
-@property --rx-tab-ring{syntax:"<angle>";initial-value:0deg;inherits:false}
 
 /* RaptorX design system v1 — tokens + components
    Display: Archivo (expanded) · UI: Instrument Sans · Data: JetBrains Mono
@@ -342,7 +341,7 @@ html{overflow-x:clip}
   background:var(--rx-claw);transition:transform .2s var(--rx-ease);
   box-shadow:0 0 0 5px rgba(10,8,6,.98),0 10px 26px rgba(200,16,46,.55),0 0 34px rgba(255,90,30,.28),inset 0 2px 0 rgba(255,255,255,.28),inset 0 -6px 14px rgba(90,0,10,.45)}
 .rx-tabbar__claw::before{content:"";position:absolute;inset:-5px;border-radius:50%;padding:1.5px;z-index:1;pointer-events:none;
-  background:conic-gradient(from var(--rx-tab-ring,0deg),transparent 0 62%,#FF6A13 78%,#FFD15C 90%,transparent 98%);
+  background:conic-gradient(transparent 0 62%,#FF6A13 78%,#FFD15C 90%,transparent 98%);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
   animation:rx-tab-ring 4s linear infinite}
 .rx-tabbar__claw::after{content:"";position:absolute;inset:7px;border-radius:50%;z-index:-1;background:radial-gradient(circle at 40% 32%,rgba(255,255,255,.22),transparent 60%)}
@@ -350,7 +349,7 @@ html{overflow-x:clip}
 .rx-tabbar__item--claw:active .rx-tabbar__claw{transform:scale(.94)}
 .rx-tabbar__item--claw[aria-current="page"]{color:#FF9A6B}
 .rx-tabbar__item--claw[aria-current="page"] .rx-tabbar__claw{box-shadow:0 0 0 5px rgba(10,8,6,.98),0 0 0 7px rgba(255,209,92,.5),0 10px 26px rgba(200,16,46,.6),0 0 40px rgba(255,90,30,.35),inset 0 2px 0 rgba(255,255,255,.28)}
-@keyframes rx-tab-ring{to{--rx-tab-ring:360deg}}
+@keyframes rx-tab-ring{to{transform:rotate(360deg)}} /* transform: an animated angle repainted the page every frame */
 
 /* ---------- shared pagination ---------- */
 .rx-pgr{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:4px 0}

@@ -6,9 +6,10 @@
 /* Same layer order as Tailwind, in case this file is parsed before globals.css. */
 @layer theme, base, components, utilities;
 
+/* transform, not left: `left` laid out and repainted the whole page on every frame */
 @keyframes rx-sc-sweep {
-  0% { left: -60%; }
-  40%, 100% { left: 130%; }
+  0% { transform: translateX(0) skewX(-20deg); }
+  40%, 100% { transform: translateX(423%) skewX(-20deg); }
 }
 
 @layer components {

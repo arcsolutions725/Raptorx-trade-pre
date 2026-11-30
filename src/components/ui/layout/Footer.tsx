@@ -92,6 +92,7 @@ export function FooterRewardsDock({
             : "Daily missions"
         }
       >
+        <span className="rx-dock__ring" aria-hidden="true" />
         <span className="rx-dock__shine" aria-hidden="true" />
         <span className="rx-dock__ico" aria-hidden="true">
           <Image

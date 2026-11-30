@@ -1626,7 +1626,7 @@ export function TrendingTableContent({
     });
   };
 
-  const handleOpenChart = (t: TrendingToken) => {
+  const openChartNow = (t: TrendingToken) => {
     const addr = t?.tokenAddress || "";
     if (!addr) return;
 
@@ -1641,6 +1641,12 @@ export function TrendingTableContent({
     handleClearSearch({ keepPage: true });
     onTokenSelect?.(t, addr, true);
   };
+  /* One function for the rows' whole life (TableRow is memoised); it always runs the latest version. */
+  const openChartRef = useRef(openChartNow);
+  useEffect(() => {
+    openChartRef.current = openChartNow;
+  });
+  const handleOpenChart = useCallback((t: TrendingToken) => openChartRef.current(t), []);
 
   useEffect(() => {
     if (!pendingChartToken?.tokenAddress) return;
@@ -2543,7 +2549,7 @@ export function TrendingTableContent({
                   scrollRef={mainScrollRef}
                   extraScrollRefs={[horizScrollRef, topScrollRef]}
                 >
-                  {(clone) => displayRows.map((t, i) => {
+                  {displayRows.map((t, i) => {
                     const sk = trendSparklineCacheKey(t);
                     const spark = sk ? liveSpark.get(sk) : undefined;
                     const registryKey = goldenRegistryKeyFromTrendingToken(t);
@@ -2562,7 +2568,6 @@ export function TrendingTableContent({
                         token={t}
                         frame={reportsMode ? "24h" : frame}
                         rank={t._rank ?? (pageIndex - 1) * pageSize + i + 1}
-                        clone={clone}
                         liveTicks={liveTicks}
                         onOpenChart={handleOpenChart}
                         currentUserId={currentUserId}

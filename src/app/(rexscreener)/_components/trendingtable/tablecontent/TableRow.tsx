@@ -2,7 +2,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useEffect, useRef } from "react";
+import { memo, useState, useEffect, useRef } from "react";
 import clsx from "clsx";
 import {
   frameChange,
@@ -23,7 +23,7 @@ import {
   Token24hSparkline,
   change24hText,
 } from "./Token24hSparkline";
-import { LiveText, livePhase, useLiveTone, type LiveTicks } from "./liveTone";
+import { LiveText, useLiveTone, type LiveTicks } from "./liveTone";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
@@ -119,8 +119,6 @@ type Props = {
    * trend line runs live. Not set in the Golden / Pump views (they don't refresh).
    */
   liveTicks?: LiveTicks;
-  /** The flowing list's copy of this row (ListFlow): out of the tab order, same clicks. */
-  clone?: boolean;
   /** Golden program token (registry) or Golden Reports filter — golden generate artwork */
   useGoldenGenerateArt?: boolean;
   /** Pump program token (registry) or Pump Reports filter — pump generate artwork (ignored if golden) */
@@ -182,7 +180,7 @@ const ICO_TREND = "M3 17l6-6 4 4 8-8M15 7h6v6";
 const ICO_CLOCK = "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4l3 2";
 const ICO_DROP = "M12 3.5c3 3.6 6 7 6 10.2a6 6 0 0 1-12 0c0-3.2 3-6.6 6-10.2z";
 
-export function TableRow({
+function TableRowBase({
   token,
   rank,
   onOpenChart,
@@ -193,7 +191,6 @@ export function TableRow({
   sparkVersion = 0,
   sparklinesFetching = false,
   liveTicks,
-  clone = false,
   useGoldenGenerateArt: _useGoldenGenerateArt = false,
   usePumpGenerateArt: _usePumpGenerateArt = false,
   ageLoading = false,
@@ -203,8 +200,6 @@ export function TableRow({
   cardKind = "golden",
   showTrade = false,
 }: Props) {
-  /** The flowing list's copy: its controls stay clickable but out of the tab order. */
-  const tab = clone ? -1 : undefined;
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewLoading, setWhatsNewLoading] = useState(false);
   const [whatsNewError, setWhatsNewError] = useState<string | null>(null);
@@ -277,7 +272,6 @@ export function TableRow({
   const priceTone = useLiveTone(price, priceText, live ? liveTicks.market : undefined);
   const volTone = useLiveTone(frameVol, volText, volTick, frame);
   const liqTone = useLiveTone(liq, liqText, live ? liveTicks.list : undefined);
-  const phase = livePhase(token?.tokenAddress ?? token?.symbol);
   /** A live figure, or the plain text where nothing refreshes (the dash stays plain). */
   const liveNum = (
     t: { tone: "up" | "down" | "flat"; n: number },
@@ -286,7 +280,7 @@ export function TableRow({
     value: number | undefined,
   ) =>
     live && value != null && Number.isFinite(value) ? (
-      <LiveText tone={t.tone} n={t.n} phase={phase} col={col}>
+      <LiveText tone={t.tone} n={t.n} col={col}>
         {text}
       </LiveText>
     ) : (
@@ -496,7 +490,6 @@ export function TableRow({
           href={reportHref}
           target="_blank"
           rel="noopener"
-          tabIndex={tab}
           className={FULL_REPORT_BTN}
           aria-label={`Full Report for ${displayName}, opens in a new tab`}
           title="Full Report (opens in a new tab)"
@@ -509,7 +502,6 @@ export function TableRow({
       {showTrade && tradeHref ? (
         <a
           href={tradeHref}
-          tabIndex={tab}
           className={TRADE_BTN}
           aria-label={`Trade ${displaySymbol || displayName} on the Exchange`}
           title="Trade on the Exchange"
@@ -520,7 +512,6 @@ export function TableRow({
       ) : null}
       <button
         type="button"
-        tabIndex={tab}
         className={clsx(
           WHATS_NEW_BTN,
           showTrade && "rx-rp-btn-icon",
@@ -578,7 +569,6 @@ export function TableRow({
               <button
                 type="button"
                 onClick={openChart}
-                tabIndex={tab}
                 onKeyDown={keyOpenChart}
                 className="rx-avatar rx-avatar--token size-11 cursor-pointer overflow-hidden transition-transform hover:scale-[1.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
                 style={{
@@ -632,7 +622,6 @@ export function TableRow({
                 <button
                   type="button"
                   onClick={openChart}
-                  tabIndex={tab}
                   disabled={!token?.tokenAddress}
                   className="rx-rp-card__sym"
                   aria-label={`Open chart for ${displayName}`}
@@ -643,7 +632,6 @@ export function TableRow({
                 <button
                   type="button"
                   onClick={handleCopyAddress}
-                  tabIndex={tab}
                   disabled={!token?.tokenAddress}
                   className={ICON_BTN}
                   title={token?.tokenAddress ? "Copy contract address" : "No address"}
@@ -662,7 +650,6 @@ export function TableRow({
                 {token?.tokenAddress ? (
                   <a
                     href={explorerUrl}
-                    tabIndex={tab}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={ICON_BTN}
@@ -771,7 +758,6 @@ export function TableRow({
               version={sparkVersion}
               isFetching={sparklinesFetching}
               variant="area"
-              phase={phase}
             />
           </div>
         </article>
@@ -784,7 +770,7 @@ export function TableRow({
     <>
       <div
         className={clsx(
-          // rx-row: ListFlow runs the live shine only on rows in view
+          // rx-row: what ListFlow moves; it marks the rows in view (data-vis)
           "rx-row group grid items-center border-b border-[rgba(36,36,36,0.7)] text-[13px] text-rx-text transition-colors duration-150 hover:bg-[rgba(255,184,0,0.035)] sm:text-sm",
           SCREENER_GRID_COLS,
           SCREENER_ROW_MIN_W,
@@ -815,7 +801,6 @@ export function TableRow({
             <button
               type="button"
               onClick={openChart}
-              tabIndex={tab}
               onKeyDown={keyOpenChart}
               className="rx-avatar rx-avatar--token size-7 cursor-pointer overflow-hidden transition-transform md:size-9 hover:scale-[1.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
               style={{
@@ -870,7 +855,6 @@ export function TableRow({
               <button
                 type="button"
                 onClick={openChart}
-                tabIndex={tab}
                 disabled={!token?.tokenAddress}
                 className="min-w-0 cursor-pointer truncate rounded text-left text-sm font-semibold text-rx-text transition-colors hover:text-rx-gold-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi disabled:cursor-default"
                 aria-label={`Open chart for ${displayName}`}
@@ -886,7 +870,6 @@ export function TableRow({
               <button
                 type="button"
                 onClick={handleCopyAddress}
-                tabIndex={tab}
                 disabled={!token?.tokenAddress}
                 className={clsx(ICON_BTN, "ml-0.5 max-md:hidden")}
                 title={token?.tokenAddress ? "Copy contract address" : "No address"}
@@ -905,7 +888,6 @@ export function TableRow({
               {token?.tokenAddress ? (
                 <a
                   href={explorerUrl}
-                  tabIndex={tab}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={clsx(ICON_BTN, "max-md:hidden")}
@@ -944,7 +926,7 @@ export function TableRow({
         <div className={clsx(SCREENER_ORDER.chg, CELL, "rx-num flex min-w-0 justify-end")}>
           <Token24hChangeBadge
             changePct24h={frameChg}
-            live={live ? { ...chgTone, phase, col: 1 } : undefined}
+            live={live ? { tone: chgTone.tone, n: chgTone.n, col: 1 } : undefined}
           />
         </div>
 
@@ -955,7 +937,6 @@ export function TableRow({
             version={sparkVersion}
             isFetching={sparklinesFetching}
             live={live}
-            phase={phase}
           />
         </div>
 
@@ -1001,3 +982,6 @@ export function TableRow({
     </>
   );
 }
+
+/** Memoised: typing in the search box, hovering etc. re-render the table, not its 25 heavy rows. */
+export const TableRow = memo(TableRowBase);

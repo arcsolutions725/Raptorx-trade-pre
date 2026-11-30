@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { LiveText, syncEndlessAnimations, type LiveTone } from "./liveTone";
+import { LiveText, type LiveTone } from "./liveTone";
 
 type Tone = "up" | "down" | "flat" | "none";
 
@@ -66,7 +66,7 @@ export function Token24hChangeBadge({
   live,
 }: {
   changePct24h: number | undefined;
-  live?: { tone: LiveTone; n: number; phase: number; col: number };
+  live?: { tone: LiveTone; n: number; col: number };
 }) {
   const label = format24hLabel(changePct24h);
   if (label.tone === "none") {
@@ -91,7 +91,6 @@ export function Token24hChangeBadge({
         <LiveText
           tone={live.tone}
           n={live.n}
-          phase={live.phase}
           col={live.col}
           className="rx-live--badge"
         >
@@ -165,16 +164,15 @@ type Props = {
   isFetching?: boolean;
   /** `area`: full-width line with a soft fill under it (Golden / Pump report cards). */
   variant?: "row" | "area";
-  /** The list (refreshing): live head dot + the light running along the line. */
+  /** The list (refreshing): head dot, and the line redrawn left to right by the list's wave. */
   live?: boolean;
-  /** Stable per token, staggers the running light between rows. */
-  phase?: number;
 };
 
 /**
- * Trend line (owner request: drawn live, left to right): draws in from the left, a light runs along it
- * left to right, and with each market refresh the new price arrives at the right while the line slides
- * left. Green going up, red going down, dark gold when unchanged.
+ * Trend line (owner request: drawn live, left to right): in the list the line is redrawn from the left
+ * each time the shine wave reaches its row, and with each market refresh the new price arrives at the
+ * right while the line slides left. Green going up, red going down, dark gold when unchanged. Only
+ * transforms move (screener-live.css), so nothing repaints.
  */
 export function Token24hSparkline({
   points,
@@ -182,11 +180,10 @@ export function Token24hSparkline({
   isFetching,
   variant = "row",
   live = false,
-  phase = 0,
 }: Props) {
   const area = variant === "area";
   const wrapRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
   const [areaW, setAreaW] = useState(320);
 
   // Cards: draw at the real width (no stretched strokes, exact running light).
@@ -208,26 +205,33 @@ export function Token24hSparkline({
   const shape = useMemo(() => lineShape(points, w, h, padR), [points, w, h, padR]);
   const has = shape != null;
 
-  // A new live point: start one step to the right and slide into place (the outer <svg> moves, a
-  // composited transform; the cell clips it).
+  // A new live point: start one step to the right and slide into place (a composited transform; the
+  // cell clips it). Only for rows in view.
   const shownVersion = useRef(version);
   useLayoutEffect(() => {
     if (version === shownVersion.current) return;
     shownVersion.current = version;
-    const el = svgRef.current;
+    const el = plotRef.current;
     if (!el || !shape || reducedMotion() || typeof el.animate !== "function") return;
+    if (live && !el.closest(".rx-row[data-vis]")) return;
     el.animate(
       [{ transform: `translateX(${shape.step.toFixed(2)}px)` }, { transform: "translateX(0)" }],
       { duration: 1100, easing: "cubic-bezier(.22,.7,.2,1)" },
     );
-  }, [version, shape]);
-
-  useLayoutEffect(() => {
-    syncEndlessAnimations(wrapRef.current);
-  }, [has, live, shape?.tone]);
+  }, [version, shape, live]);
 
   const fillId = `rx-spark-${useId().replace(/:/g, "")}`;
   const color = shape ? LINE[shape.tone] : "";
+  const line = shape ? (
+    <path
+      d={shape.d}
+      fill="none"
+      stroke={color}
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ) : null;
 
   return (
     <div
@@ -238,7 +242,6 @@ export function Token24hSparkline({
         live && "is-live",
       )}
       data-tone={shape?.tone ?? "none"}
-      style={{ "--rx-spark-delay": `${-(phase * 5.4).toFixed(2)}s` } as CSSProperties}
     >
       {!has ? (
         isFetching ? (
@@ -249,66 +252,50 @@ export function Token24hSparkline({
           </span>
         )
       ) : (
-        // keyed by "has a line": the draw-in runs when the line first appears
-        <svg
-          ref={svgRef}
-          key="line"
-          viewBox={`0 0 ${w} ${h}`}
-          width={w}
-          height={h}
-          className="rx-spark__svg block h-full w-full"
-          preserveAspectRatio="none"
-          aria-hidden
-        >
-          {area ? (
-            <defs>
-              <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor={color} stopOpacity="0.28" />
-                <stop offset="1" stopColor={color} stopOpacity="0" />
-              </linearGradient>
-            </defs>
-          ) : null}
-          <g className="rx-spark__plot">
+        <div ref={plotRef} className="relative h-full w-full">
+          <svg
+            viewBox={`0 0 ${w} ${h}`}
+            width={w}
+            height={h}
+            className={clsx("block h-full w-full", live ? "rx-spark__ghost" : "rx-spark__svg--draw")}
+            preserveAspectRatio="none"
+            aria-hidden
+          >
             {area ? (
-              <path
-                d={`${shape.d}L${(w - padR).toFixed(1)} ${h}L${PAD_X} ${h}Z`}
-                fill={`url(#${fillId})`}
-              />
-            ) : null}
-            <path
-              d={shape.d}
-              fill="none"
-              stroke={color}
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            {live ? (
               <>
+                <defs>
+                  <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor={color} stopOpacity="0.28" />
+                    <stop offset="1" stopColor={color} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
                 <path
-                  className="rx-spark__glint"
-                  d={shape.d}
-                  pathLength={100}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                  d={`${shape.d}L${(w - padR).toFixed(1)} ${h}L${PAD_X} ${h}Z`}
+                  fill={`url(#${fillId})`}
                 />
-                <circle cx={shape.lx} cy={shape.ly} r="2" fill={color} />
               </>
             ) : null}
-          </g>
-        </svg>
+            {line}
+          </svg>
+          {live ? (
+            <div className="rx-spark__win">
+              <div className="rx-spark__in h-full w-full">
+                <svg
+                  viewBox={`0 0 ${w} ${h}`}
+                  width={w}
+                  height={h}
+                  className="block h-full w-full"
+                  preserveAspectRatio="none"
+                  aria-hidden
+                >
+                  {line}
+                  <circle cx={shape.lx} cy={shape.ly} r="2" fill={color} />
+                </svg>
+              </div>
+            </div>
+          ) : null}
+        </div>
       )}
-      {has && live ? (
-        // the newest point breathing: an HTML ring, so the pulse stays on the compositor
-        <span
-          className="rx-spark__ring"
-          style={{ left: shape.lx, top: shape.ly, color } as CSSProperties}
-          aria-hidden="true"
-        />
-      ) : null}
     </div>
   );
 }

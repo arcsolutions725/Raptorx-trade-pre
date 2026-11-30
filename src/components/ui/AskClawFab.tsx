@@ -464,6 +464,7 @@ export function AskClawFab({ context = "default" }: { context?: AskClawContext }
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/claw-logo-96.webp" alt="" width={24} height={24} className="claw-ico" />
         Ask Claw
+        <span className="rx-ask-claw__ring" aria-hidden="true" />
       </button>
     </>
   );
