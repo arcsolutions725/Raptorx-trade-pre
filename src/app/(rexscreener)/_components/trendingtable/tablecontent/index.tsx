@@ -66,7 +66,6 @@ import {
   type ScreenerReportsType,
 } from "@/components/ui/layout/shellActions";
 import { pct24h } from "./tokenMeta";
-import { formatUsd } from "@/utils/format";
 
 /* ============================ Pager ============================ */
 
@@ -622,6 +621,37 @@ function reportAddedAt(t: TrendingToken): number | null {
 }
 
 const NO_ROWS: TrendingToken[] = [];
+type OverlayToken = TrendingToken & { livePriced?: boolean };
+/** A price read on chain is kept this long when a refresh can't read it (it only has the older snapshot). */
+const LIVE_PRICE_KEEP_MS = 60_000;
+
+/**
+ * One refresh that can't reach the chain must not send prices back to DexScreener's older snapshot and
+ * forward again (the rows would move for it): those tokens keep their last on-chain price for a while.
+ */
+function keepLivePrices(
+  items: OverlayToken[],
+  last: Map<string, { at: number; usdPrice?: number; marketCap?: number }>,
+): OverlayToken[] {
+  const now = Date.now();
+  return items.map((it) => {
+    const key = `${it.chainId ?? ""}|${String(it.tokenAddress ?? "").toLowerCase()}`;
+    if (it.livePriced) {
+      last.set(key, { at: now, usdPrice: it.usdPrice, marketCap: it.marketCap });
+      return it;
+    }
+    const kept = last.get(key);
+    if (!kept || now - kept.at > LIVE_PRICE_KEEP_MS) return it;
+    return { ...it, usdPrice: kept.usdPrice, marketCap: kept.marketCap };
+  });
+}
+/** The list's prices: the rows change places with every refresh (LiveRows). */
+const PRICE_REFRESH_MS = 10_000;
+/** Refreshes closer together than this count as one (a token joining the page asks again at once): the
+ *  colours and moves of a refresh get their time. */
+const PRICE_STEP_MIN_MS = 6_000;
+/** The trend lines take a new point this often, however often the prices refresh. */
+const SPARK_POINT_MS = 20_000;
 /** Golden / Pump lists while open (their server list is kept for 60 s). */
 const REPORTS_LIST_REFRESH_MS = 60_000;
 
@@ -647,10 +677,9 @@ function mergeReportMarket(
   });
 }
 
-/* The live list's row identity and price (LiveRows): the price as the Price cell shows it. */
+/* The live list's row identity and price (LiveRows). */
 const liveRowKey = (t: TrendingToken, i: number) => t.tokenAddress ?? `${t.symbol ?? "row"}-${i}`;
 const liveRowPrice = (t: TrendingToken) => t.usdPrice;
-const liveRowPriceText = (t: TrendingToken) => formatUsd(t.usdPrice);
 
 function sortReportRows(rows: TrendingToken[], sort: ReportsSort): TrendingToken[] {
   if (sort.key !== "move" && sort.key !== "newest") {
@@ -1176,7 +1205,7 @@ export function TrendingTableContent({
     data: goldenScreenerPayload,
     isPending: goldenScreenerPending,
     isFetching: goldenScreenerFetching,
-    isError: goldenScreenerError,
+    isError: goldenRefreshFailed,
     error: goldenScreenerErr,
     dataUpdatedAt: goldenUpdatedAt,
     refetch: refetchGoldenScreener,
@@ -1210,7 +1239,7 @@ export function TrendingTableContent({
     data: pumpScreenerPayload,
     isPending: pumpScreenerPending,
     isFetching: pumpScreenerFetching,
-    isError: pumpScreenerError,
+    isError: pumpRefreshFailed,
     error: pumpScreenerErr,
     dataUpdatedAt: pumpUpdatedAt,
     refetch: refetchPumpScreener,
@@ -1237,6 +1266,10 @@ export function TrendingTableContent({
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   });
+
+  /* Nothing to show: a failed refresh of a list that is there keeps the list. */
+  const goldenScreenerError = goldenRefreshFailed && goldenScreenerPayload === undefined;
+  const pumpScreenerError = pumpRefreshFailed && pumpScreenerPayload === undefined;
 
   const { data: goldenProjectKeysPayload } = useQuery({
     queryKey: ["golden-report-project-keys"],
@@ -1458,6 +1491,8 @@ export function TrendingTableContent({
 
   /* Golden / Pump: the same Dex market overlay as the main list (Mcap, Price, the pair's windows, every
      20 s), so their figures turn green / red / gold too (owner request). */
+  /** The first figures are in: the refreshes may read prices on chain. */
+  const reportLiveReadyRef = useRef(false);
   const reportBaseRows = goldenReportsOnly
     ? goldenRawItems
     : pumpReportsOnly
@@ -1481,6 +1516,7 @@ export function TrendingTableContent({
         cache: "no-store",
         body: JSON.stringify({
           chain: "all",
+          live: reportLiveReadyRef.current,
           items: reportBaseRows.map((t) => ({
             tokenAddress: t.tokenAddress,
             chainId: t.chainId,
@@ -1488,7 +1524,10 @@ export function TrendingTableContent({
         }),
       });
       if (!res.ok) throw new Error(`Report market overlay failed: ${res.statusText}`);
-      return res.json() as Promise<{ ok?: boolean; items?: TrendingToken[] }>;
+      const json = (await res.json()) as { ok?: boolean; items?: OverlayToken[] };
+      return json.items
+        ? { ...json, items: keepLivePrices(json.items, lastLivePricesRef.current) }
+        : json;
     },
     enabled: reportBaseRows.length > 0,
     staleTime: 15_000,
@@ -1496,6 +1535,9 @@ export function TrendingTableContent({
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
   });
+  useEffect(() => {
+    reportLiveReadyRef.current = reportMarketPayload !== undefined;
+  }, [reportMarketPayload]);
   const reportLiveRows = useMemo(
     () => mergeReportMarket(reportBaseRows, reportMarketPayload?.items),
     [reportBaseRows, reportMarketPayload?.items],
@@ -1537,15 +1579,25 @@ export function TrendingTableContent({
   }, [screenerChain, setPageIndex]);
 
   const rows = Array.isArray(data) ? data : [];
+  /** Nothing to show. (One failed refresh of a list we already have must not take the list away.) */
+  const listFailed = isError && rows.length === 0;
 
   const trendingMarketQueryKey = useMemo(
     () =>
       [
         "trending-row-market",
         screenerChain,
-        rows.map((t) => t.tokenAddress ?? "").join("|"),
+        // sorted: the list reorders with every refetch (volumes change) and that is no reason to start the
+        // prices over
+        rows
+          .map((t) => t.tokenAddress ?? "")
+          .sort()
+          .join("|"),
       ] as const,
     [screenerChain, rows],
+  );
+  const lastLivePricesRef = useRef(
+    new Map<string, { at: number; usdPrice?: number; marketCap?: number }>(),
   );
 
   const {
@@ -1560,19 +1612,29 @@ export function TrendingTableContent({
         method: "POST",
         headers: { "content-type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ chain: screenerChain, items: rows }),
+        // `live` (prices read on chain) only on the refreshes: the first paint must not wait for it
+        body: JSON.stringify({
+          chain: screenerChain,
+          items: rows,
+          live:
+            queryClient.getQueryData(trendingMarketQueryKey) !== undefined ||
+            lastLivePricesRef.current.size > 0,
+        }),
       });
       if (!res.ok) {
         throw new Error(`Trending market overlay failed: ${res.statusText}`);
       }
-      return res.json() as Promise<{
-        ok?: boolean;
-        items?: TrendingToken[];
-      }>;
+      const json = (await res.json()) as { ok?: boolean; items?: OverlayToken[] };
+      return json.items
+        ? { ...json, items: keepLivePrices(json.items, lastLivePricesRef.current) }
+        : json;
     },
     enabled: rows.length > 0 && !goldenReportsOnly && !pumpReportsOnly,
-    staleTime: 15_000,
-    refetchInterval: 20_000,
+    // a token joins or leaves the page: the others keep their prices meanwhile
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === screenerChain ? prev : undefined,
+    staleTime: 8_000,
+    refetchInterval: PRICE_REFRESH_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
   });
@@ -1671,6 +1733,12 @@ export function TrendingTableContent({
   }, [listFetching, isError]);
   const reportsView = goldenReportsOnly || pumpReportsOnly;
   const reportsListTick = goldenReportsOnly ? goldenUpdatedAt : pumpUpdatedAt;
+  const marketStepRef = useRef(0);
+  // (the same for every render at one `trendingMarketUpdatedAt`)
+  if (trendingMarketUpdatedAt - marketStepRef.current >= PRICE_STEP_MIN_MS) {
+    marketStepRef.current = trendingMarketUpdatedAt;
+  }
+  const marketStep = marketStepRef.current;
   const liveTicks = useMemo<LiveTicks>(
     () =>
       reportsView
@@ -1679,8 +1747,8 @@ export function TrendingTableContent({
             // not before the first overlay: its first figures are a new source, not a move
             market: reportMarketUpdatedAt || undefined,
           }
-        : { list: listTick, market: trendingMarketUpdatedAt },
-    [reportsView, reportsListTick, reportMarketUpdatedAt, listTick, trendingMarketUpdatedAt],
+        : { list: listTick, market: marketStep || undefined },
+    [reportsView, reportsListTick, reportMarketUpdatedAt, listTick, marketStep],
   );
   /* Trend lines: 24h history + a new point per market refresh (liveSeries.ts). The list waits for the
      overlay (the pair's 6h / 1h / 5m figures) and the Birdeye history before building a row's line. */
@@ -1689,7 +1757,9 @@ export function TrendingTableContent({
     sparklineSeries,
     (reportsView ? reportMarketFetched || reportMarketError : marketOverlayReady) &&
       !sparklinesFetching,
-    (reportsView ? reportMarketUpdatedAt : trendingMarketUpdatedAt) || null,
+    // (not at every price refresh: the line would lose its 24 h to a few minutes of live points)
+    Math.floor((reportsView ? reportMarketUpdatedAt : trendingMarketUpdatedAt) / SPARK_POINT_MS) ||
+      null,
   );
   /* Rows change places with their price in the list's default order (Volume, highest first). A column the
      trader sorts by, and search results, keep their own order. */
@@ -2188,7 +2258,7 @@ export function TrendingTableContent({
     (!goldenReportsOnly &&
       !pumpReportsOnly &&
       ((isLoading && rows.length === 0 && !deepLinkBlocksTrendingLoaders) ||
-        isError));
+        listFailed));
 
   // Chart only when URL + shell agree (row click, Generate, or deep link).
   if (externalViewingChart && externalTokenForChart?.tokenAddress) {
@@ -2399,7 +2469,7 @@ export function TrendingTableContent({
                   <span>Loading trending tokens…</span>
                 </div>
               )}
-              {!goldenReportsOnly && !pumpReportsOnly && isError && (
+              {!goldenReportsOnly && !pumpReportsOnly && listFailed && (
                 <div className="flex flex-col items-center gap-3 px-4 text-center sm:flex-row">
                   <span className="text-rx-down">
                     Failed to load. {(error as Error)?.message ?? ""}
@@ -2703,7 +2773,7 @@ export function TrendingTableContent({
                 ? !goldenTableStillLoading && !goldenScreenerError
                 : pumpReportsOnly
                   ? !pumpTableStillLoading && !pumpScreenerError
-                  : !isLoading && !isError) &&
+                  : !isLoading && !listFailed) &&
                 displayRows.length > 0 &&
                 showReportCards && (
                   <LiveCards
@@ -2747,17 +2817,16 @@ export function TrendingTableContent({
                 ? !goldenTableStillLoading && !goldenScreenerError
                 : pumpReportsOnly
                   ? !pumpTableStillLoading && !pumpScreenerError
-                  : !isLoading && !isError) &&
+                  : !isLoading && !listFailed) &&
                 displayRows.length > 0 &&
                 !showReportCards && (
-                /* The plain list flows top to bottom and its rows change places with their price
+                /* The plain list flows top to bottom (#1, #2, #3 …) and its rows change places with their price
                    (LiveRows.tsx); the Golden / Pump views have the live figures only. */
                 <LiveRows
                   items={displayRows}
                   keyOf={liveRowKey}
                   priceOf={liveRowPrice}
-                  priceText={liveRowPriceText}
-                  tick={liveTicks.market || undefined}
+                  tick={liveTicks.market}
                   flow={!reportsMode}
                   moves={priceMoves}
                   hold={pendingChartToken != null || deepLinkTableOverlay !== null || isPageLoading}

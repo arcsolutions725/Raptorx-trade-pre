@@ -21,6 +21,7 @@ import { useTopbar } from "@/contexts/TopbarContext";
 import { useSolanaWalletAddress } from "@/hooks/useSolanaWalletAddress";
 import { useEthereumWalletAddress } from "@/hooks/useEthereumWalletAddress";
 import {
+  hrefForScreenerChain,
   isRexScreenerPathname,
   parseRexScreenerPath,
   REX_SCREENER_ALL_HREF,
@@ -516,7 +517,12 @@ export default function RexHeader({
             <button
               type="button"
               onClick={() => {
-                if (!isRexScreenerPage) router.push(REX_SCREENER_ALL_HREF);
+                // from a token back to its chain's list, from anywhere else to the list
+                if (isScreenerTokenPage) {
+                  router.push(hrefForScreenerChain(parseRexScreenerPath(pathname).routeChain));
+                } else if (!isRexScreenerPage) {
+                  router.push(REX_SCREENER_ALL_HREF);
+                }
               }}
               // a token's Full Report page (/report/<chain>/<token>) belongs to RexScreener too
               aria-current={isRexScreenerPage || pathname.startsWith("/report/") ? "page" : undefined}

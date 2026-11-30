@@ -7,15 +7,19 @@ type OverlayItem = Record<string, unknown> & { tokenAddress?: string; chainId?: 
 
 /**
  * Patch mcap / price / pair onto screener rows that already rendered from the
- * fast Birdeye list. Live on-chain pool reads stay off this path — they are
- * what held the first paint for ~10s.
+ * fast Birdeye list. The first call stays off the chain (pool-by-pool reads are what
+ * held the first paint for ~10s). The refreshes after it send `live: true`: the page's
+ * pools are then read on chain in one request, because DexScreener itself only publishes
+ * new prices every ~35 s and the list moves with them.
  */
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       chain?: string;
       items?: unknown[];
+      live?: boolean;
     };
+    const livePool = body.live === true ? ("batch" as const) : false;
     const items = Array.isArray(body.items)
       ? (body.items.filter((x) => x && typeof x === "object") as OverlayItem[])
       : [];
@@ -29,9 +33,9 @@ export async function POST(request: NextRequest) {
 
     const overlaid =
       chain === "all"
-        ? await overlayMixedChains(items)
+        ? await overlayMixedChains(items, livePool)
         : await applyDexMarketOverlay(items, chain, {
-            livePool: false,
+            livePool,
             dexOnly: true,
           });
 
@@ -45,7 +49,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function overlayMixedChains(items: OverlayItem[]): Promise<OverlayItem[]> {
+async function overlayMixedChains(
+  items: OverlayItem[],
+  livePool: false | "batch",
+): Promise<OverlayItem[]> {
   const groups = new Map<string, OverlayItem[]>();
   for (const it of items) {
     const c = String(it?.chainId || "").toLowerCase() || "solana";
@@ -58,7 +65,7 @@ async function overlayMixedChains(items: OverlayItem[]): Promise<OverlayItem[]> 
   await Promise.all(
     Array.from(groups.entries()).map(async ([c, group]) => {
       const done = await applyDexMarketOverlay(group, c, {
-        livePool: false,
+        livePool,
         dexOnly: true,
       });
       for (const row of done) {

@@ -15,6 +15,7 @@ import { Conveyor } from "./liveConveyor";
 import {
   applyMove,
   planMoves,
+  priceMove,
   reconcileOrder,
   spreadMoves,
   takePlayable,
@@ -25,11 +26,11 @@ import { useLiveLevel, useLiveWave, useReducedMotion } from "./liveWave";
 
 /**
  * The RexScreener's live rows (owner requests):
- *  - FLOW: the rows keep flowing from top to bottom (liveConveyor.ts);
+ *  - FLOW: the list keeps flowing from its top to its bottom, #1, #2, #3 … (liveConveyor.ts);
  *  - MOVES: at every price refresh a coin whose price went up moves above the coin over it, and a coin whose
- *    price went down moves below the coin under it (liveMoves.ts). "Went up / down" is what the Price cell
- *    shows (green / red), so a move and its colour always agree. The moves of one refresh are spread over
- *    the time to the next one.
+ *    price went down moves below the coin under it (liveMoves.ts). One cent is enough (priceMove), also for
+ *    the Price cell's green / red, so a move and its colour always agree. The moves of one refresh are
+ *    spread over the time to the next one.
  *
  * Each row sits in an item: the item carries the flow, the row inside it the short slide of a move, so the
  * two never fight over one transform and both stay on the compositor. The order lives here, not in the
@@ -40,10 +41,10 @@ import { useLiveLevel, useLiveWave, useReducedMotion } from "./liveWave";
  * own place. Off with prefers-reduced-motion.
  */
 
-/** How the moves of one price refresh (20 s, index.tsx refetchInterval) are spread over it. */
-const SPREAD_MS = 17_500;
-const STEP_MIN_MS = 450;
-const STEP_MAX_MS = 3500;
+/** How the moves of one price refresh (10 s, index.tsx PRICE_REFRESH_MS) are spread over it. */
+const SPREAD_MS = 8_800;
+const STEP_MIN_MS = 350;
+const STEP_MAX_MS = 2200;
 /** Look again this soon while the list is held. */
 const HELD_MS = 250;
 const TOUCH_HOLD_MS = 4000;
@@ -51,7 +52,7 @@ const SCROLL_HOLD_MS = 1200;
 const POPUP_POLL_MS = 400;
 
 const SLIDE: KeyframeAnimationOptions = {
-  duration: 650,
+  duration: 480,
   easing: "cubic-bezier(.22,.8,.25,1)",
 };
 
@@ -80,12 +81,11 @@ type Props<T> = {
   /** The rows in list order (the list's own sort). */
   items: T[];
   keyOf: (item: T, index: number) => string;
-  /** The live price, and the price as the row shows it. */
+  /** The live price. */
   priceOf: (item: T) => number | undefined;
-  priceText: (item: T) => string;
   /** The price refresh counter (undefined: the prices don't refresh). */
   tick: number | undefined;
-  /** The rows flow from top to bottom (the plain list). */
+  /** The list flows from top to bottom (the plain list). */
   flow: boolean;
   /** Rows change places with their price (the list's default order). */
   moves: boolean;
@@ -105,7 +105,6 @@ export function LiveRows<T>({
   items,
   keyOf,
   priceOf,
-  priceText,
   tick,
   flow,
   moves,
@@ -121,16 +120,23 @@ export function LiveRows<T>({
   const level = useLiveLevel(winRef, !reduced);
   useLiveWave(trackRef, scrollRef, ".rx-row", !reduced && level === 0);
 
-  const moving = moves && !reduced && tick !== undefined;
+  const moving = moves && !reduced;
 
   /* ---------------- order ---------------- */
   const base = useMemo(() => items.map(keyOf), [items, keyOf]);
   const byKey = useMemo(() => new Map(items.map((t, i) => [base[i], t])), [items, base]);
   const [live, setLive] = useState<{ reset: string; keys: string[] } | null>(null);
-  const order = useMemo(
-    () => (moving && live && live.reset === resetKey ? reconcileOrder(live.keys, base) : base),
-    [moving, live, resetKey, base],
-  );
+  const heldRef = useRef(false);
+  /** The rows as they are on screen, and every row's newest data (also of rows that left the list). */
+  const shownRef = useRef<{ reset: string; keys: string[] }>({ reset: "", keys: [] });
+  const memoryRef = useRef(new Map<string, T>());
+  const order = useMemo(() => {
+    const shown = shownRef.current;
+    // The trader is on the list: a token joining or leaving it waits until they are done.
+    if (heldRef.current && flow && shown.reset === resetKey && shown.keys.length) return shown.keys;
+    return moving && live && live.reset === resetKey ? reconcileOrder(live.keys, base) : base;
+    // the list is re-read at every refresh (`base`), so it catches up after the hold
+  }, [moving, live, resetKey, base, flow]);
 
   /* The newest of everything for the timers and listeners below. */
   const orderRef = useRef(order);
@@ -138,10 +144,16 @@ export function LiveRows<T>({
   useLayoutEffect(() => {
     orderRef.current = order;
     ctxRef.current = { moving, resetKey, hold };
+    shownRef.current = { reset: resetKey, keys: order };
+    const memory = new Map<string, T>();
+    for (const k of order) {
+      const item = byKey.get(k) ?? memoryRef.current.get(k);
+      if (item !== undefined) memory.set(k, item);
+    }
+    memoryRef.current = memory;
   });
 
   /* ---------------- is the trader on the list? ---------------- */
-  const heldRef = useRef(false);
   const focusedRef = useRef(false);
   /** Told when `held` or the keyboard focus changes (the flow). */
   const onHeldRef = useRef<(() => void) | null>(null);
@@ -266,8 +278,10 @@ export function LiveRows<T>({
   const conveyorRef = useRef<Conveyor | null>(null);
   const flowing = flow && !reduced && level < 2 && overflows;
 
-  // Off while every row fits in the view: nothing to flow.
-  useLayoutEffect(() => {
+  // Off while every row fits in the view: nothing to flow. (An effect, not a layout effect: coming back to
+  // the page the rows mount together with the scroll area around them, and a child's layout effects run
+  // before its parents' refs are set. The flow stayed off after visiting another page.)
+  useEffect(() => {
     const scroller = scrollRef.current;
     const track = trackRef.current;
     if (!scroller || !track || typeof ResizeObserver === "undefined") return;
@@ -322,7 +336,7 @@ export function LiveRows<T>({
   const timerRef = useRef(0);
   /** Who moved in the step being rendered (glow + arrow). */
   const moversRef = useRef(new Map<string, MoveDir>());
-  const pricesRef = useRef(new Map<string, { value: number; text: string }>());
+  const pricesRef = useRef(new Map<string, number>());
   const tickRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -345,17 +359,16 @@ export function LiveRows<T>({
     if (tick === undefined || tick === tickRef.current) return;
     tickRef.current = tick;
     const dirs = new Map<string, MoveDir>();
-    const prices = new Map<string, { value: number; text: string }>();
+    const prices = new Map<string, number>();
     items.forEach((t, i) => {
       const value = priceOf(t);
       if (value == null || !Number.isFinite(value)) return;
       const key = base[i];
-      const text = priceText(t);
       const before = pricesRef.current.get(key);
-      if (before && before.text !== text && value !== before.value) {
-        dirs.set(key, value > before.value ? 1 : -1);
-      }
-      prices.set(key, { value, text });
+      const dir = before === undefined ? 0 : priceMove(before, value);
+      if (dir) dirs.set(key, dir);
+      // less than a cent: measured from the same price next time, so slow moves add up
+      prices.set(key, dir || before === undefined ? value : before);
     });
     pricesRef.current = prices;
     if (!moving) return;
@@ -387,7 +400,7 @@ export function LiveRows<T>({
     timerRef.current = window.setTimeout(play, 300);
     // `order` only tells which rows are in view at this refresh
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, items, base, priceOf, priceText, moving, makeMove]);
+  }, [tick, items, base, priceOf, moving, makeMove]);
 
   /* ---------------- slide the rows that changed places ---------------- */
   const topsRef = useRef<{ reset: string; tops: Map<string, number> }>({ reset: "", tops: new Map() });
@@ -478,7 +491,7 @@ export function LiveRows<T>({
     <div ref={winRef} className="rx-flow w-full" data-flow="off" data-level={level}>
       <div ref={trackRef} className="rx-flow__track">
         {order.map((k, i) => {
-          const item = byKey.get(k);
+          const item = byKey.get(k) ?? memoryRef.current.get(k);
           return item === undefined ? null : (
             <div key={k} className="rx-flow__item">
               {children(item, i)}

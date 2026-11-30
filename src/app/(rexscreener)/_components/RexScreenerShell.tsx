@@ -344,9 +344,19 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
 
   /**
    * Keep the address bar aligned with chart UI: repair missing /[token] after a token click, and drop
-   * stale chart state when the user returns to a chain-only path via history (back/forward).
+   * stale chart state when the user returns to a chain-only path via history (back/forward) or a link
+   * (the menu's RexScreener, the phone tab bar): the token's own path had been there for a while, so this
+   * is a navigation and nothing to repair.
    */
+  const lastPathRef = useRef({ path: pathname, at: 0 });
   useEffect(() => {
+    const last = lastPathRef.current;
+    let leftToken = false;
+    if (last.path !== pathname) {
+      leftToken =
+        parseRexScreenerPath(last.path).routeTokenSlug != null && Date.now() - last.at > 1200;
+      lastPathRef.current = { path: pathname, at: Date.now() };
+    }
     const parts = pathname.split("/").filter(Boolean);
     const isChainOnly =
       parts.length === 1 && isScreenerChainSlug(parts[0]!.toLowerCase());
@@ -366,7 +376,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
 
     if (pendingScreenerTokenPathRef.current) return;
 
-    if (screenerPopStateRef.current) {
+    if (screenerPopStateRef.current || leftToken) {
       screenerPopStateRef.current = false;
       setSelectedToken(null);
       setSelectedTokenAddress(null);

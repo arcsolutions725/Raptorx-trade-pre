@@ -8,6 +8,20 @@
 export type MoveDir = 1 | -1;
 export type Move = { key: string; dir: MoveDir };
 
+/** A price has moved from one cent on… */
+const MOVE_USD = 0.01;
+/** …or, where a cent would be a big step (coins under $100), from 0.01% on. */
+const MOVE_REL = 0.0001;
+
+/** Which way a price moved (0: not by a cent, or 0.01% for coins where a cent is a lot). */
+export function priceMove(before: number, now: number): MoveDir | 0 {
+  const d = now - before;
+  if (!Number.isFinite(d) || d === 0) return 0;
+  // a hair of tolerance: 70.58 - 70.57 is 0.00999… in floating point
+  if (Math.abs(d) < Math.min(MOVE_USD, Math.abs(before) * MOVE_REL) * 0.999999) return 0;
+  return d > 0 ? 1 : -1;
+}
+
 /**
  * The single-place moves of one refresh, in the order they are played. Every riser climbs one place and
  * every faller drops one place, except where that would break the rule for its neighbour: a riser does

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
+import type { MoveDir } from "./liveMoves";
 
 /**
  * Live number colours for the RexScreener list and the Golden / Pump Reports (owner request): at every refresh of a figure's source
@@ -28,7 +29,8 @@ type ToneState = {
 /**
  * Tone of one figure. `tick` = its source's refresh counter (undefined: not live); `reset` = anything
  * that changes the figure without the market moving (e.g. the timeframe), so it starts over unchanged.
- * Compares the displayed text first, so a move too small to show stays "unchanged".
+ * Compares the displayed text first, so a move too small to show stays "unchanged"; with `moveOf` (the
+ * price) that rule decides instead.
  *
  * Kept in a ref on purpose (not state): a state update while rendering made every row render twice per
  * refresh. The result only depends on the tick, so rendering again at the same tick gives the same tone.
@@ -38,6 +40,7 @@ export function useLiveTone(
   text: string,
   tick: number | undefined,
   reset = "",
+  moveOf?: (before: number, now: number) => MoveDir | 0,
 ): { tone: LiveTone; n: number } {
   const ref = useRef<ToneState | null>(null);
   const s = ref.current;
@@ -50,15 +53,24 @@ export function useLiveTone(
     if (
       s.tick !== undefined &&
       s.reset === reset &&
-      text !== s.text &&
+      (moveOf || text !== s.text) &&
       value != null &&
       s.value != null &&
       Number.isFinite(value) &&
       Number.isFinite(s.value)
     ) {
-      tone = value > s.value ? "up" : value < s.value ? "down" : "flat";
+      const dir = moveOf ? moveOf(s.value, value) : Math.sign(value - s.value);
+      tone = dir > 0 ? "up" : dir < 0 ? "down" : "flat";
     }
-    ref.current = { tick, reset, value, text, tone, n: tone === "flat" ? s.n : s.n + 1 };
+    ref.current = {
+      tick,
+      reset,
+      // `moveOf`: too small to count is measured from the same price next time, so slow moves add up
+      value: moveOf && tone === "flat" && s.reset === reset && s.value != null ? s.value : value,
+      text,
+      tone,
+      n: tone === "flat" ? s.n : s.n + 1,
+    };
     return ref.current;
   }
   return s;

@@ -1,11 +1,12 @@
 /**
- * The rows flowing from top to bottom (owner request: "constant flow of coins from top to bottom", slightly
- * fast), as one transform animation per row, so the compositor moves them: no JavaScript, style, layout or
- * paint per frame, and no copied rows.
+ * The list flowing from its top to its bottom, slightly fast (owner: "from top to bottom, not bottom to
+ * top": #1 first, then #2, #3 … #25 and #1 again). Like scrolling down the list: the rows slide UP and the
+ * next coins come in at the bottom. One transform animation per row, so the compositor moves them: no
+ * JavaScript, style, layout or paint per frame, and no copied rows.
  *
- * With total height L and the tallest row r, an item at `y` travels from -r to L - r and starts over. The
- * window is L - r tall and clips, so the jump back to the top happens just outside it: 24 of 25 rows show,
- * the 25th is on its way in. The page's scrollTop is never touched.
+ * With total height L and the tallest row r, an item at `y` travels from L - r up to -r and starts over.
+ * The window is L - r tall and clips, so the jump back to the bottom happens just outside it: 24 of 25 rows
+ * show, the 25th is on its way in. The page's scrollTop is never touched.
  *
  * All animations hang on one clock (`zero` while running, `elapsed` while paused), so an item can get a new
  * animation at any moment (rows changing places) and still line up with the others to the pixel.
@@ -68,7 +69,7 @@ export class Conveyor {
   /** Where an item whose place in the list is at `y` shows now, from the top of the window (px). */
   place(y: number, offset = this.offset()): number {
     const b = this.built;
-    return b ? ((y + offset + b.r) % b.L) - b.r : y;
+    return b ? ((((y - offset + b.r) % b.L) + b.L) % b.L) - b.r : y;
   }
 
   /** Taller than this apart, two neighbours sit on both ends of the window (one is wrapping round). */
@@ -149,8 +150,9 @@ export class Conveyor {
     this.win.classList.remove("is-on");
   }
 
+  /** How far into its cycle an item is when the list hasn't moved (one cycle ahead: never below 0). */
   private phase(b: Built, el: HTMLElement): number {
-    return (((b.ys.get(el) ?? 0) + b.r) / b.L) * b.T;
+    return ((b.L - b.r - (b.ys.get(el) ?? 0)) / b.L + 1) * b.T;
   }
 
   private animate(el: HTMLElement) {
@@ -160,8 +162,8 @@ export class Conveyor {
     b.anims.get(el)?.cancel();
     const a = el.animate(
       [
-        { transform: `translateY(${-b.r - y}px)` },
         { transform: `translateY(${b.L - b.r - y}px)` },
+        { transform: `translateY(${-b.r - y}px)` },
       ],
       { duration: b.T, iterations: Infinity },
     );

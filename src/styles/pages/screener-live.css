@@ -1,5 +1,5 @@
-/* RexScreener "alive" list (owner requests): the rows flowing top to bottom and changing places with
-   their price (LiveRows.tsx, liveConveyor.ts), the live colours of Mcap / change / Price / Volume /
+/* RexScreener "alive" list (owner requests): the list flowing top to bottom and its rows changing
+   places with their price (LiveRows.tsx, liveConveyor.ts), the live colours of Mcap / change / Price / Volume /
    Liquidity (liveTone.tsx, also in the Golden / Pump Reports) and the live trend lines
    (Token24hSparkline.tsx). Plain unlayered CSS, every rule under .rx-screener (the
    RexScreenerShell root). Imported from trendingtable/tablecontent/index.tsx.

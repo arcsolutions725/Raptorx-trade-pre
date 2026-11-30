@@ -151,6 +151,8 @@ export function useLiveWave(
 export type LiveLevel = 0 | 1 | 2;
 
 const LEVEL_KEY = "rx-live-level";
+/** How long a step down lasts: one slow moment must not switch the list off for the whole visit. */
+const LEVEL_KEEP_MS = 5 * 60_000;
 const CHECK_FIRST_MS = 6000;
 const CHECK_EVERY_MS = 45000;
 const CHECK_SAMPLE_MS = 1500;
@@ -160,7 +162,8 @@ const VERY_SLOW_GAP_MS = 42;
 
 function readLevel(): LiveLevel {
   try {
-    const v = Number(sessionStorage.getItem(LEVEL_KEY));
+    const [v, at] = (sessionStorage.getItem(LEVEL_KEY) ?? "").split("@").map(Number);
+    if (!(Date.now() - at < LEVEL_KEEP_MS)) return 0;
     return v === 1 || v === 2 ? v : 0;
   } catch {
     return 0;
@@ -168,7 +171,7 @@ function readLevel(): LiveLevel {
 }
 function saveLevel(l: LiveLevel) {
   try {
-    sessionStorage.setItem(LEVEL_KEY, String(l));
+    sessionStorage.setItem(LEVEL_KEY, `${l}@${Date.now()}`);
   } catch {
     /* storage blocked: this visit only */
   }
@@ -196,10 +199,16 @@ function medianFrameGap(ms: number, alive: () => boolean): Promise<number | null
   });
 }
 
-/** How much of the live effects this device gets; kept for the tab's session. */
+/** How much of the live effects this device gets (a step down is kept for a few minutes, also across pages). */
 export function useLiveLevel(rootRef: RefObject<HTMLElement | null>, enabled: boolean): LiveLevel {
   const [level, setLevel] = useState<LiveLevel>(0);
   useEffect(() => setLevel(readLevel()), []);
+
+  useEffect(() => {
+    if (level === 0) return;
+    const t = window.setTimeout(() => setLevel(0), LEVEL_KEEP_MS);
+    return () => window.clearTimeout(t);
+  }, [level]);
 
   useEffect(() => {
     if (!enabled || level === 2) return;

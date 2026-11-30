@@ -57,22 +57,23 @@ export function change24hText(changePct: number | undefined): string {
 }
 
 /**
- * Price change as a badge (RexScreener change column). Without `live` it's coloured by the sign;
- * with `live` (the list, which refreshes) the ▲ / ▼ stays but the colour follows the refresh: up
- * green, down red, unchanged dark gold with the shine.
+ * Price change as a badge (RexScreener change column), coloured by its sign: ▲ green, ▼ red, 0.00% dark
+ * gold with the shine (owner: the figure itself says up or down, so unlike Mcap / Price / Volume /
+ * Liquidity it doesn't follow the refresh). With `live` it still flashes when the figure changes.
  */
 export function Token24hChangeBadge({
   changePct24h,
   live,
 }: {
   changePct24h: number | undefined;
-  live?: { tone: LiveTone; n: number; col: number };
+  /** `n` = changes so far (restarts the flash). */
+  live?: { n: number; col: number };
 }) {
   const label = format24hLabel(changePct24h);
   if (label.tone === "none") {
     return <span className="text-rx-text-3">—</span>;
   }
-  const badgeTone = live ? live.tone : label.tone;
+  const badgeTone: LiveTone = label.tone;
   return (
     <span
       title={label.title || undefined}
@@ -89,7 +90,7 @@ export function Token24hChangeBadge({
     >
       {live ? (
         <LiveText
-          tone={live.tone}
+          tone={badgeTone}
           n={live.n}
           col={live.col}
           className="rx-live--badge"

@@ -24,6 +24,7 @@ import {
   change24hText,
 } from "./Token24hSparkline";
 import { LiveText, useLiveTone, type LiveTicks } from "./liveTone";
+import { priceMove } from "./liveMoves";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
@@ -180,6 +181,12 @@ const ICO_TREND = "M3 17l6-6 4 4 8-8M15 7h6v6";
 const ICO_CLOCK = "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4l3 2";
 const ICO_DROP = "M12 3.5c3 3.6 6 7 6 10.2a6 6 0 0 1-12 0c0-3.2 3-6.6 6-10.2z";
 
+/** The price to the cent, for the Price cell's tooltip ("$1.63K" is all the cell has room for). */
+function exactPrice(v: number | undefined): string | undefined {
+  if (v == null || !Number.isFinite(v) || Math.abs(v) < 1000) return undefined;
+  return v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
 function TableRowBase({
   token,
   rank,
@@ -269,7 +276,8 @@ function TableRowBase({
   const liqText = formatUsd(liq);
   const mcapTone = useLiveTone(mcap, mcapText, live ? liveTicks.market : undefined);
   const chgTone = useLiveTone(frameChg, change24hText(frameChg), chgTick, frame);
-  const priceTone = useLiveTone(price, priceText, live ? liveTicks.market : undefined);
+  // one cent is a move, like for the rows changing places (the cell may still show the same "$1.63K")
+  const priceTone = useLiveTone(price, priceText, live ? liveTicks.market : undefined, "", priceMove);
   const volTone = useLiveTone(frameVol, volText, volTick, frame);
   const liqTone = useLiveTone(liq, liqText, live ? liveTicks.list : undefined);
   /** A live figure, or the plain text where nothing refreshes (the dash stays plain). */
@@ -925,11 +933,11 @@ function TableRowBase({
           )}
         </div>
 
-        {/* Price change over the list's timeframe (live: ▲ / ▼ kept, coloured by the refresh) */}
+        {/* Price change over the list's timeframe: ▲ green, ▼ red, 0.00% gold */}
         <div className={clsx(SCREENER_ORDER.chg, CELL, "rx-num flex min-w-0 justify-end")}>
           <Token24hChangeBadge
             changePct24h={frameChg}
-            live={live ? { tone: chgTone.tone, n: chgTone.n, col: 1 } : undefined}
+            live={live ? { n: chgTone.n, col: 1 } : undefined}
           />
         </div>
 
@@ -952,7 +960,7 @@ function TableRowBase({
               aria-label="Loading price"
             />
           ) : (
-            <div className="truncate" title={priceText}>
+            <div className="truncate" title={exactPrice(price) ?? priceText}>
               {liveNum(priceTone, priceText, 2, price)}
             </div>
           )}

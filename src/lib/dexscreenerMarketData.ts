@@ -23,6 +23,7 @@
 
 import { DEX_CHAIN_SLUG } from "@/lib/api/dexscreener";
 import { getLiveQuotePerBase } from "@/lib/livePoolPrice";
+import { getLiveQuotesBatch } from "@/lib/livePoolBatch";
 
 const DS = "https://api.dexscreener.com";
 
@@ -37,6 +38,15 @@ const TTL_MS = 5_000;
  * whole table hostage. DexScreener normally answers in a few hundred ms.
  */
 const FETCH_TIMEOUT_MS = 2_500;
+
+/** The list's price refreshes wait this long for the chain, then keep the DexScreener snapshot. */
+const LIVE_BATCH_TIMEOUT_MS = 4_000;
+
+/**
+ * Re-price the snapshot from the pools on chain: true = pool by pool (livePoolPrice), "batch" = the whole
+ * page in one request (livePoolBatch: the list's price refreshes), false = the snapshot as it is.
+ */
+type LivePool = boolean | "batch";
 
 type Window = "5m" | "1h" | "6h" | "24h";
 
@@ -53,6 +63,8 @@ export type DexMarketRow = {
   };
   /** DexScreener dex id of the pair, e.g. "aerodrome" (the token page's chart head). */
   dexId?: string;
+  /** The price was read on chain just now (not DexScreener's ~35 s snapshot). */
+  livePriced?: boolean;
 };
 
 /** DexScreener's m5 / h1 / h6 / h24 blocks → 5m / 1h / 6h / 24h (signed numbers kept). */
@@ -93,7 +105,7 @@ function prune(now: number) {
 async function fetchBatchInto(
   slug: string,
   addresses: string[],
-  livePool: boolean,
+  livePool: LivePool,
 ): Promise<void> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
@@ -141,16 +153,25 @@ async function fetchBatchInto(
   // Re-price the snapshot against the live on-chain pool so the Mcap tracks the
   // chart within seconds instead of trailing DexScreener's ~30s CDN cache. EVM
   // only; Solana and unreadable pools keep the snapshot untouched (empty map).
-  const liveEntries: { pair: string; base: string }[] = [];
+  const liveEntries: { pair: string; base: string; quote: string }[] = [];
   for (const p of best.values()) {
     const pair = typeof p?.pairAddress === "string" ? p.pairAddress : "";
     const base = String(p?.baseToken?.address ?? "");
-    if (pair && base) liveEntries.push({ pair, base });
+    const quote = String(p?.quoteToken?.address ?? "");
+    if (pair && base) liveEntries.push({ pair, base, quote });
   }
   let liveQpb = new Map<string, number>();
   if (livePool) {
     try {
-      liveQpb = await getLiveQuotePerBase(slug, liveEntries);
+      liveQpb =
+        livePool === "batch"
+          ? await Promise.race([
+              getLiveQuotesBatch(slug, liveEntries),
+              new Promise<Map<string, number>>((resolve) =>
+                setTimeout(() => resolve(new Map()), LIVE_BATCH_TIMEOUT_MS),
+              ),
+            ])
+          : await getLiveQuotePerBase(slug, liveEntries);
     } catch {
       liveQpb = new Map();
     }
@@ -179,11 +200,13 @@ async function fetchBatchInto(
       typeof p?.pairAddress === "string" ? p.pairAddress.toLowerCase() : "";
     const liveQuotePerBase = pairAddr ? liveQpb.get(pairAddr) : undefined;
     const snapQuotePerBase = num(p?.priceNative);
+    let livePriced = false;
     if (liveQuotePerBase && snapQuotePerBase) {
       const ratio = liveQuotePerBase / snapQuotePerBase;
       if (Number.isFinite(ratio) && ratio > 0.5 && ratio < 2) {
         if (marketCap) marketCap *= ratio;
         if (usdPrice) usdPrice *= ratio;
+        livePriced = true;
       }
     }
 
@@ -207,6 +230,7 @@ async function fetchBatchInto(
         volume: windowsOf(p?.volume, false),
       },
       dexId: typeof p?.dexId === "string" ? p.dexId : undefined,
+      livePriced,
     };
     cache.set(cacheKey(slug, a), { at: now, row });
   }
@@ -220,7 +244,7 @@ async function fetchBatchInto(
 export async function getDexMarketData(
   chain: string,
   addresses: string[],
-  opts?: { livePool?: boolean },
+  opts?: { livePool?: LivePool },
 ): Promise<Map<string, DexMarketRow>> {
   const out = new Map<string, DexMarketRow>();
   const slug = DEX_CHAIN_SLUG[String(chain || "").toLowerCase()];
@@ -235,7 +259,7 @@ export async function getDexMarketData(
   );
   if (!uniq.length) return out;
 
-  const livePool = opts?.livePool !== false;
+  const livePool: LivePool = opts?.livePool ?? true;
 
   const now = Date.now();
   const waits: Promise<void>[] = [];
@@ -284,7 +308,7 @@ export async function getDexMarketData(
 export async function applyDexMarketOverlay(
   items: any[],
   chain: string,
-  opts?: { livePool?: boolean; dexOnly?: boolean },
+  opts?: { livePool?: LivePool; dexOnly?: boolean },
 ): Promise<any[]> {
   if (!items.length) return items;
 
@@ -313,6 +337,7 @@ export async function applyDexMarketOverlay(
       logo: it?.logo || row.logo,
       dexWindows: row.windows ?? it?.dexWindows,
       dexId: row.dexId ?? it?.dexId,
+      livePriced: row.livePriced || undefined,
     };
   });
 }
