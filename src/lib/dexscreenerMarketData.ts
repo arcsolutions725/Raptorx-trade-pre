@@ -23,7 +23,7 @@
 
 import { DEX_CHAIN_SLUG } from "@/lib/api/dexscreener";
 import { getLiveQuotePerBase } from "@/lib/livePoolPrice";
-import { getLiveQuotesBatch } from "@/lib/livePoolBatch";
+import { canReadPools, getLiveQuotesBatch } from "@/lib/livePoolBatch";
 
 const DS = "https://api.dexscreener.com";
 
@@ -102,11 +102,8 @@ function prune(now: number) {
   }
 }
 
-async function fetchBatchInto(
-  slug: string,
-  addresses: string[],
-  livePool: LivePool,
-): Promise<void> {
+/** DexScreener's pair of each token, keyed by lowercased address (throws when it can't be reached). */
+async function fetchPairs(slug: string, addresses: string[]): Promise<Map<string, any>> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
 
@@ -120,16 +117,6 @@ async function fetchBatchInto(
     if (!res.ok) throw new Error(`dexscreener ${res.status}`);
     const j = await res.json();
     pairs = Array.isArray(j) ? j : (j?.pairs ?? []);
-  } catch {
-    // Cache the miss: a transient DexScreener failure must not turn every
-    // subsequent request into another slow, timing-out call. These rows fall back
-    // to Birdeye's numbers and re-resolve on the next TTL window.
-    const now = Date.now();
-    for (const a of addresses) {
-      const k = cacheKey(slug, a);
-      if (!cache.has(k)) cache.set(k, { at: now, row: null });
-    }
-    return;
   } finally {
     clearTimeout(timer);
   }
@@ -148,6 +135,36 @@ async function fetchBatchInto(
     if (!prev || (num(p?.liquidity?.usd) ?? 0) > (num(prev?.liquidity?.usd) ?? 0)) {
       best.set(base, p);
     }
+  }
+  return best;
+}
+
+/** How far the pool has moved since the snapshot (null: no live price, or one that can't be right). */
+function liveRatio(liveQuotePerBase: number | undefined, p: any): number | null {
+  const snapQuotePerBase = num(p?.priceNative);
+  if (!liveQuotePerBase || !snapQuotePerBase) return null;
+  const ratio = liveQuotePerBase / snapQuotePerBase;
+  return Number.isFinite(ratio) && ratio > 0.5 && ratio < 2 ? ratio : null;
+}
+
+async function fetchBatchInto(
+  slug: string,
+  addresses: string[],
+  livePool: LivePool,
+): Promise<void> {
+  let best: Map<string, any>;
+  try {
+    best = await fetchPairs(slug, addresses);
+  } catch {
+    // Cache the miss: a transient DexScreener failure must not turn every
+    // subsequent request into another slow, timing-out call. These rows fall back
+    // to Birdeye's numbers and re-resolve on the next TTL window.
+    const now = Date.now();
+    for (const a of addresses) {
+      const k = cacheKey(slug, a);
+      if (!cache.has(k)) cache.set(k, { at: now, row: null });
+    }
+    return;
   }
 
   // Re-price the snapshot against the live on-chain pool so the Mcap tracks the
@@ -198,16 +215,11 @@ async function fetchBatchInto(
     // garbage number.
     const pairAddr =
       typeof p?.pairAddress === "string" ? p.pairAddress.toLowerCase() : "";
-    const liveQuotePerBase = pairAddr ? liveQpb.get(pairAddr) : undefined;
-    const snapQuotePerBase = num(p?.priceNative);
-    let livePriced = false;
-    if (liveQuotePerBase && snapQuotePerBase) {
-      const ratio = liveQuotePerBase / snapQuotePerBase;
-      if (Number.isFinite(ratio) && ratio > 0.5 && ratio < 2) {
-        if (marketCap) marketCap *= ratio;
-        if (usdPrice) usdPrice *= ratio;
-        livePriced = true;
-      }
+    const ratio = liveRatio(pairAddr ? liveQpb.get(pairAddr) : undefined, p);
+    const livePriced = ratio != null;
+    if (ratio != null) {
+      if (marketCap) marketCap *= ratio;
+      if (usdPrice) usdPrice *= ratio;
     }
 
     const imageUrl =
@@ -293,6 +305,121 @@ export async function getDexMarketData(
   for (const a of uniq) {
     const hit = cache.get(cacheKey(slug, a));
     if (hit?.row) out.set(a.toLowerCase(), hit.row);
+  }
+  return out;
+}
+
+/* ---------------- the list's fast price feed (/api/trending/prices) ---------------- */
+
+/** `p` = price (USD), `m` = market cap, `l` = read on chain just now (else DexScreener's ~35 s snapshot). */
+export type LivePriceRow = { a: string; p?: number; m?: number; l?: 1 };
+
+/** DexScreener only publishes every ~35 s: its pairs are asked for this often, the chain at every read. */
+const SNAP_TTL_MS = 12_000;
+/** Up to this age it is used as it is and renewed behind the answer (the chain's price scales it). */
+const SNAP_STALE_MS = 45_000;
+/** While DexScreener is down an even older one still does. */
+const SNAP_KEEP_MS = 5 * 60_000;
+const SNAP_RETRY_MS = 4_000;
+const snaps = new Map<string, { at: number; tried: number; pair: any | null }>();
+const snapInflight = new Map<string, Promise<void>>();
+
+/** Snapshots being renewed behind an answer (the route lets them finish). */
+export async function snapsSettled(): Promise<void> {
+  await Promise.allSettled([...snapInflight.values()]);
+}
+
+/** Waits only for tokens without a usable snapshot (`wait`: for every one that is due). */
+async function loadSnaps(slug: string, addresses: string[], wait: boolean): Promise<void> {
+  const now = Date.now();
+  if (snaps.size > 5_000) {
+    for (const [k, v] of snaps) if (now - v.at > SNAP_KEEP_MS) snaps.delete(k);
+  }
+  const waits: Promise<void>[] = [];
+  const need: string[] = [];
+  let blocked = false;
+  for (const a of addresses) {
+    const k = cacheKey(slug, a);
+    const hit = snaps.get(k);
+    if (hit && (now - hit.at < SNAP_TTL_MS || now - hit.tried < SNAP_RETRY_MS)) continue;
+    if (wait || !hit || now - hit.at > SNAP_STALE_MS) blocked = true;
+    const running = snapInflight.get(k);
+    if (running) waits.push(running);
+    else need.push(a);
+  }
+  for (let i = 0; i < need.length; i += BATCH_SIZE) {
+    const batch = need.slice(i, i + BATCH_SIZE);
+    const job = fetchPairs(slug, batch)
+      .then((best) => {
+        const at = Date.now();
+        for (const a of batch) {
+          snaps.set(cacheKey(slug, a), { at, tried: at, pair: best.get(a.toLowerCase()) ?? null });
+        }
+      })
+      .catch(() => {
+        const tried = Date.now();
+        for (const a of batch) {
+          const k = cacheKey(slug, a);
+          const hit = snaps.get(k);
+          if (hit && tried - hit.at < SNAP_KEEP_MS) hit.tried = tried;
+          else snaps.set(k, { at: 0, tried, pair: null });
+        }
+      })
+      .finally(() => {
+        for (const a of batch) snapInflight.delete(cacheKey(slug, a));
+      });
+    for (const a of batch) snapInflight.set(cacheKey(slug, a), job);
+    waits.push(job);
+  }
+  if (blocked && waits.length) await Promise.all(waits);
+}
+
+/**
+ * Price and market cap of a page of tokens, small and fast: the pools are read on chain at every call
+ * (one request), DexScreener's snapshot (supply, USD value of the quote) only every SNAP_TTL_MS.
+ */
+export async function getLivePrices(chain: string, addresses: string[]): Promise<LivePriceRow[]> {
+  const slug = DEX_CHAIN_SLUG[String(chain || "").toLowerCase()];
+  if (!slug || !addresses.length) return [];
+  await loadSnaps(slug, addresses, !canReadPools(slug));
+
+  const pairOf = (a: string) => snaps.get(cacheKey(slug, a))?.pair ?? null;
+  let quotes = new Map<string, number>();
+  if (canReadPools(slug)) {
+    const entries: { pair: string; base: string; quote: string }[] = [];
+    for (const a of addresses) {
+      const p = pairOf(a);
+      const pair = typeof p?.pairAddress === "string" ? p.pairAddress : "";
+      const base = String(p?.baseToken?.address ?? "");
+      if (pair && base) entries.push({ pair, base, quote: String(p?.quoteToken?.address ?? "") });
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      quotes = await Promise.race([
+        getLiveQuotesBatch(slug, entries),
+        new Promise<Map<string, number>>((resolve) => {
+          timer = setTimeout(() => resolve(new Map()), LIVE_BATCH_TIMEOUT_MS);
+        }),
+      ]);
+    } catch {
+      quotes = new Map();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const out: LivePriceRow[] = [];
+  for (const a of addresses) {
+    const p = pairOf(a);
+    if (!p) continue;
+    const ratio = liveRatio(quotes.get(String(p?.pairAddress ?? "").toLowerCase()), p);
+    const usd = num(p?.priceUsd);
+    const mcap = num(p?.marketCap) ?? num(p?.fdv);
+    const row: LivePriceRow = { a };
+    if (usd) row.p = ratio != null ? usd * ratio : usd;
+    if (mcap) row.m = ratio != null ? mcap * ratio : mcap;
+    if (ratio != null) row.l = 1;
+    out.push(row);
   }
   return out;
 }

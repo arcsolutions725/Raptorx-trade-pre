@@ -14,18 +14,47 @@ import { createPublicClient, encodeFunctionData, http, parseAbi, type PublicClie
 /** Same kill switch as livePoolPrice. */
 const DISABLED = /^(1|true|on)$/i.test(process.env.DISABLE_LIVE_POOL_MCAP ?? "");
 
-/** Chains read here (RPC env names as in livePoolPrice). The public defaults are rate-limited. */
-const RPC_URL: Record<string, string | undefined> = {
-  base: process.env.BASE_RPC_URL || "https://mainnet.base.org",
-  ethereum: process.env.ETH_RPC_URL || "https://eth.merkle.io",
-  bsc: process.env.NEXT_PUBLIC_BSC_RPC_URL || "https://bsc-dataseed.binance.org",
+/**
+ * Chains read here, each with its nodes in order of preference (RPC env names as in livePoolPrice). The
+ * public ones are rate-limited, so one that refuses hands over to the next.
+ */
+const nodes = (...urls: (string | undefined)[]) => urls.filter((u): u is string => !!u);
+const RPC_URLS: Record<string, string[] | undefined> = {
+  base: nodes(
+    process.env.BASE_RPC_URL,
+    "https://mainnet.base.org",
+    "https://base.drpc.org",
+    "https://base-rpc.publicnode.com",
+  ),
+  ethereum: nodes(
+    process.env.ETH_RPC_URL,
+    "https://ethereum-rpc.publicnode.com",
+    "https://eth.drpc.org",
+  ),
+  bsc: nodes(
+    process.env.NEXT_PUBLIC_BSC_RPC_URL,
+    "https://bsc-rpc.publicnode.com",
+    "https://bsc-dataseed.binance.org",
+  ),
 };
+const NODE_TIMEOUT_MS = 3_500;
+/** A node that hasn't answered by now gets company: the next one is asked too, the first answer counts. */
+const NODE_PATIENCE_MS = 900;
+/** After a hand-over the preferred node is tried again this much later. */
+const NODE_RETRY_MS = 60_000;
+
+/** Chains whose pools can be read here. */
+export function canReadPools(slug: string): boolean {
+  return !DISABLED && !!RPC_URLS[slug]?.length;
+}
 
 /** Multicall3 has the same address on all of them. */
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11" as const;
 /** Uniswap v4 StateView (getSlot0 by pool id). */
 const V4_STATE_VIEW: Record<string, `0x${string}` | undefined> = {
   base: "0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71",
+  ethereum: "0x7fFE42C4a5DEeA5b0feC41C94C136Cf115597227",
+  bsc: "0xd13Dd3D6E93f276FAfc9Db9E6BB47C1180aeE0c4",
 };
 
 const multicallAbi = parseAbi([
@@ -50,25 +79,64 @@ type Call = { target: Hex; callData: Hex };
 type Result = { success: boolean; returnData: Hex };
 
 const clients = new Map<string, PublicClient>();
-function clientFor(slug: string): PublicClient | undefined {
-  const url = RPC_URL[slug];
-  if (!url) return undefined;
-  let c = clients.get(slug);
+function clientFor(url: string): PublicClient {
+  let c = clients.get(url);
   if (!c) {
-    c = createPublicClient({ transport: http(url, { timeout: 4_000, retryCount: 0 }) });
-    clients.set(slug, c);
+    c = createPublicClient({ transport: http(url, { timeout: NODE_TIMEOUT_MS, retryCount: 0 }) });
+    clients.set(url, c);
   }
   return c;
 }
 
-async function multicall(client: PublicClient, calls: Call[]): Promise<readonly Result[]> {
-  if (!calls.length) return [];
-  return (await client.readContract({
-    address: MULTICALL3,
-    abi: multicallAbi,
-    functionName: "aggregate3",
-    args: [calls.map((c) => ({ ...c, allowFailure: true }))],
-  })) as readonly Result[];
+/** The node each chain is read from at the moment (index in its list), since when. */
+const current = new Map<string, { i: number; at: number }>();
+
+async function multicall(slug: string, calls: Call[]): Promise<readonly Result[]> {
+  const urls = RPC_URLS[slug];
+  if (!calls.length || !urls?.length) return [];
+  const cur = current.get(slug);
+  const first = cur && Date.now() - cur.at < NODE_RETRY_MS ? cur.i : 0;
+  return new Promise((resolve, reject) => {
+    let asked = 0;
+    let waiting = 0;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => {
+      clearTimeout(timer);
+      if (done || asked >= urls.length) return;
+      const i = (first + asked) % urls.length;
+      asked++;
+      waiting++;
+      timer = setTimeout(ask, NODE_PATIENCE_MS);
+      clientFor(urls[i])
+        .readContract({
+          address: MULTICALL3,
+          abi: multicallAbi,
+          functionName: "aggregate3",
+          args: [calls.map((c) => ({ ...c, allowFailure: true }))],
+        })
+        .then(
+          (res) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (i !== first) current.set(slug, { i, at: Date.now() });
+            resolve(res as readonly Result[]);
+          },
+          (e: unknown) => {
+            waiting--;
+            if (done) return;
+            if (asked < urls.length) ask();
+            else if (!waiting) {
+              done = true;
+              clearTimeout(timer);
+              reject(e);
+            }
+          },
+        );
+    };
+    ask();
+  });
 }
 
 /** The n-th 32-byte word of a result, or null when the call failed or is shorter. */
@@ -96,14 +164,14 @@ const factsCache = new Map<string, Facts>();
 const factsKey = (slug: string, pair: string) => `${slug}|${pair.toLowerCase()}`;
 const MAX_FACTS = 20_000;
 
-async function loadFacts(client: PublicClient, slug: string, entries: LiveBatchEntry[]) {
+async function loadFacts(slug: string, entries: LiveBatchEntry[]) {
   const todo = entries.filter((e) => !factsCache.has(factsKey(slug, e.pair)));
   if (!todo.length) return;
   if (factsCache.size > MAX_FACTS) factsCache.clear();
 
   const pools = todo.filter((e) => isAddress(e.pair));
   const sides = await multicall(
-    client,
+    slug,
     pools.flatMap((e) => [
       { target: e.pair as Hex, callData: TOKEN0 },
       { target: e.pair as Hex, callData: TOKEN1 },
@@ -126,7 +194,7 @@ async function loadFacts(client: PublicClient, slug: string, entries: LiveBatchE
   }
   const list = todo.filter((e) => known.has(e.pair));
   const decs = await multicall(
-    client,
+    slug,
     list.flatMap((e) => {
       const k = known.get(e.pair)!;
       return [
@@ -163,8 +231,7 @@ export async function getLiveQuotesBatch(
   entries: LiveBatchEntry[],
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
-  const client = DISABLED ? undefined : clientFor(slug);
-  if (!client || !entries.length) return out;
+  if (!canReadPools(slug) || !entries.length) return out;
   const seen = new Set<string>();
   const list = entries.filter((e) => {
     const k = e.pair.toLowerCase();
@@ -173,7 +240,7 @@ export async function getLiveQuotesBatch(
     return true;
   });
 
-  await loadFacts(client, slug, list);
+  await loadFacts(slug, list);
   const stateView = V4_STATE_VIEW[slug];
   const calls: Call[] = [];
   const plan: { e: LiveBatchEntry; f: NonNullable<Facts>; at: number }[] = [];
@@ -193,7 +260,7 @@ export async function getLiveQuotesBatch(
       );
     }
   }
-  const res = await multicall(client, calls);
+  const res = await multicall(slug, calls);
   for (const { e, f, at } of plan) {
     // token1 per token0, in raw integer units
     let raw: number | null = null;

@@ -36,7 +36,7 @@ import { TableRow } from "./TableRow";
 import DexscreenerView from "./DexscreenerView";
 import { LiveCards, LiveRows } from "./LiveRows";
 import { useLiveSparkSeries } from "./liveSeries";
-import type { LiveTicks } from "./liveTone";
+import { useRowTicks, type LiveTicks } from "./liveTone";
 import "@/styles/pages/screener-live.css";
 import PageLoaderOverlay from "@/components/PageLoaderOverlay";
 import { TokenSearchBar } from "@/app/(rexscreener)/_components/TokenSearchBar";
@@ -645,15 +645,51 @@ function keepLivePrices(
     return { ...it, usdPrice: kept.usdPrice, marketCap: kept.marketCap };
   });
 }
-/** The list's prices: the rows change places with every refresh (LiveRows). */
-const PRICE_REFRESH_MS = 10_000;
+/** The list's prices, read on chain: the rows change places with every refresh (LiveRows). */
+const PRICE_REFRESH_MS = 3_000;
+/** The same on chains that aren't read (Solana, Monad, Robinhood): DexScreener publishes every ~35 s. */
+const PRICE_REFRESH_SLOW_MS = 12_000;
 /** Refreshes closer together than this count as one (a token joining the page asks again at once): the
- *  colours and moves of a refresh get their time. */
-const PRICE_STEP_MIN_MS = 6_000;
+ *  moves of a refresh get their time. */
+const PRICE_STEP_MIN_MS = 2_000;
+/** The pair's other figures (its 5m / 1h / 6h windows). */
+const OVERLAY_REFRESH_MS = 20_000;
 /** The trend lines take a new point this often, however often the prices refresh. */
 const SPARK_POINT_MS = 20_000;
 /** Golden / Pump lists while open (their server list is kept for 60 s). */
 const REPORTS_LIST_REFRESH_MS = 60_000;
+
+/** One or two reads that can't reach the chain don't slow the refreshes down. */
+const LIVE_READ_KEEP_MS = 30_000;
+type ListPrices = {
+  /** Some of them were read on chain, now or a moment ago. */
+  live: boolean;
+  byAddress: Map<string, OverlayToken>;
+};
+type PricedRow = { usdPrice?: number; marketCap?: number; row: TrendingToken };
+
+/**
+ * The list's rows with the newest prices. A row whose figures are the same as last time stays the same
+ * object (`known`), so it doesn't render again.
+ */
+function withListPrices(
+  rows: TrendingToken[],
+  prices: ListPrices | undefined,
+  known: WeakMap<TrendingToken, PricedRow>,
+): TrendingToken[] {
+  if (!prices?.byAddress.size) return rows;
+  return rows.map((row) => {
+    const p = prices.byAddress.get(String(row.tokenAddress ?? "").toLowerCase());
+    const usdPrice = p?.usdPrice ?? row.usdPrice;
+    const marketCap = p?.marketCap ?? row.marketCap;
+    if (usdPrice === row.usdPrice && marketCap === row.marketCap) return row;
+    const was = known.get(row);
+    if (was && was.usdPrice === usdPrice && was.marketCap === marketCap) return was.row;
+    const next = { ...row, usdPrice, marketCap };
+    known.set(row, { usdPrice, marketCap, row: next });
+    return next;
+  });
+}
 
 /** Golden / Pump rows with the Dex overlay's live Mcap / Price (their own figures where it has none). */
 function mergeReportMarket(
@@ -1600,6 +1636,7 @@ export function TrendingTableContent({
     new Map<string, { at: number; usdPrice?: number; marketCap?: number }>(),
   );
 
+  /* The pair's figures (which pool, its windows, first prices); the prices themselves: below. */
   const {
     data: trendingMarketPayload,
     isFetched: trendingMarketFetched,
@@ -1612,29 +1649,19 @@ export function TrendingTableContent({
         method: "POST",
         headers: { "content-type": "application/json" },
         cache: "no-store",
-        // `live` (prices read on chain) only on the refreshes: the first paint must not wait for it
-        body: JSON.stringify({
-          chain: screenerChain,
-          items: rows,
-          live:
-            queryClient.getQueryData(trendingMarketQueryKey) !== undefined ||
-            lastLivePricesRef.current.size > 0,
-        }),
+        body: JSON.stringify({ chain: screenerChain, items: rows }),
       });
       if (!res.ok) {
         throw new Error(`Trending market overlay failed: ${res.statusText}`);
       }
-      const json = (await res.json()) as { ok?: boolean; items?: OverlayToken[] };
-      return json.items
-        ? { ...json, items: keepLivePrices(json.items, lastLivePricesRef.current) }
-        : json;
+      return (await res.json()) as { ok?: boolean; items?: OverlayToken[] };
     },
     enabled: rows.length > 0 && !goldenReportsOnly && !pumpReportsOnly,
     // a token joins or leaves the page: the others keep their prices meanwhile
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === screenerChain ? prev : undefined,
-    staleTime: 8_000,
-    refetchInterval: PRICE_REFRESH_MS,
+    staleTime: OVERLAY_REFRESH_MS - 2_000,
+    refetchInterval: OVERLAY_REFRESH_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
   });
@@ -1655,6 +1682,70 @@ export function TrendingTableContent({
       ),
     [rows, trendingMarketPayload?.items, marketOverlayReady],
   );
+
+  /* The prices (owner request: the rows move with every cent, fast): small and often, after the first paint. */
+  const lastLiveReadRef = useRef({ chain: screenerChain, at: 0 });
+  const priceAddresses = useMemo(
+    () =>
+      rows
+        .map((t) => t.tokenAddress ?? "")
+        .filter(Boolean)
+        .sort()
+        .join(","),
+    [rows],
+  );
+  const {
+    data: listPrices,
+    dataUpdatedAt: listPricesAt,
+    isError: listPricesFailed,
+  } = useQuery({
+    queryKey: ["trending-live-prices", screenerChain, priceAddresses],
+    queryFn: async (): Promise<ListPrices> => {
+      const res = await fetch(
+        `/api/trending/prices?chain=${encodeURIComponent(screenerChain)}&a=${encodeURIComponent(priceAddresses)}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) throw new Error(`List prices failed: ${res.status}`);
+      const json = (await res.json()) as {
+        items?: { a: string; p?: number; m?: number; l?: 1 }[];
+      };
+      const items = keepLivePrices(
+        (json.items ?? []).map((it) => ({
+          tokenAddress: it.a,
+          chainId: screenerChain,
+          usdPrice: it.p,
+          marketCap: it.m,
+          livePriced: it.l === 1,
+        })) as OverlayToken[],
+        lastLivePricesRef.current,
+      );
+      const read = lastLiveReadRef.current;
+      if (json.items?.some((it) => it.l === 1)) {
+        lastLiveReadRef.current = { chain: screenerChain, at: Date.now() };
+      }
+      return {
+        live:
+          lastLiveReadRef.current !== read ||
+          (read.chain === screenerChain && Date.now() - read.at < LIVE_READ_KEEP_MS),
+        byAddress: new Map(items.map((it) => [String(it.tokenAddress).toLowerCase(), it])),
+      };
+    },
+    enabled:
+      rows.length > 0 &&
+      priceAddresses !== "" &&
+      trendingMarketFetched &&
+      !goldenReportsOnly &&
+      !pumpReportsOnly,
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === screenerChain ? prev : undefined,
+    structuralSharing: false,
+    retry: false,
+    staleTime: PRICE_REFRESH_MS - 1_000,
+    // (the chain can't be read right now: no need to ask that often)
+    refetchInterval: (q) => (q.state.data?.live ? PRICE_REFRESH_MS : PRICE_REFRESH_SLOW_MS),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+  });
 
   const pendingAgeItems = useMemo(() => {
     if (goldenReportsOnly || pumpReportsOnly) return [];
@@ -1711,11 +1802,17 @@ export function TrendingTableContent({
     );
   }, [rowsWithAges, sortField, sortDirection, frame, pageIndex, pageSize]);
 
+  const pricedRowsRef = useRef(new WeakMap<TrendingToken, PricedRow>());
+  const pricedRows = useMemo(
+    () => withListPrices(frameSortedRows, listPrices, pricedRowsRef.current),
+    [frameSortedRows, listPrices],
+  );
+
   const displayRows = goldenReportsOnly
     ? goldenRowsWithRank
     : pumpReportsOnly
       ? pumpRowsWithRank
-      : frameSortedRows;
+      : pricedRows;
 
   /* Reports: unsorted and unfiltered, so a new sort or a search doesn't ask for the lines again. */
   const sparkRows = goldenReportsOnly || pumpReportsOnly ? reportLiveRows : displayRows;
@@ -1733,10 +1830,13 @@ export function TrendingTableContent({
   }, [listFetching, isError]);
   const reportsView = goldenReportsOnly || pumpReportsOnly;
   const reportsListTick = goldenReportsOnly ? goldenUpdatedAt : pumpUpdatedAt;
+  /* Not before the first live prices (they are a newer source than the overlay's, not a move); without any,
+     the overlay's own refreshes. */
+  const pricesAt = listPrices ? listPricesAt : listPricesFailed ? trendingMarketUpdatedAt : 0;
   const marketStepRef = useRef(0);
-  // (the same for every render at one `trendingMarketUpdatedAt`)
-  if (trendingMarketUpdatedAt - marketStepRef.current >= PRICE_STEP_MIN_MS) {
-    marketStepRef.current = trendingMarketUpdatedAt;
+  // (the same for every render at one `pricesAt`)
+  if (pricesAt - marketStepRef.current >= PRICE_STEP_MIN_MS) {
+    marketStepRef.current = pricesAt;
   }
   const marketStep = marketStepRef.current;
   const liveTicks = useMemo<LiveTicks>(
@@ -1758,8 +1858,14 @@ export function TrendingTableContent({
     (reportsView ? reportMarketFetched || reportMarketError : marketOverlayReady) &&
       !sparklinesFetching,
     // (not at every price refresh: the line would lose its 24 h to a few minutes of live points)
-    Math.floor((reportsView ? reportMarketUpdatedAt : trendingMarketUpdatedAt) / SPARK_POINT_MS) ||
-      null,
+    Math.floor((reportsView ? reportMarketUpdatedAt : marketStep) / SPARK_POINT_MS) || null,
+  );
+  const rowTicks = useRowTicks(
+    displayRows,
+    liveRowKey,
+    liveTicks,
+    trendingMarketUpdatedAt,
+    !reportsView,
   );
   /* Rows change places with their price in the list's default order (Volume, highest first). A column the
      trader sorts by, and search results, keep their own order. */
@@ -2687,7 +2793,9 @@ export function TrendingTableContent({
           {/* Do not set touch-action: pan-x here — iOS will not bubble vertical pans to the outer scroller */}
           <div
             ref={horizScrollRef}
-            className="min-w-0 w-full overflow-x-auto overflow-y-visible hide-bottom-hscroll"
+            // overflow-y hidden (beside overflow-x it can't be visible, only auto): nothing to scroll up or
+            // down in here, the finger goes to the list
+            className="min-w-0 w-full overflow-x-auto overflow-y-hidden hide-bottom-hscroll"
             onScroll={onHorizScroll}
             style={{
               WebkitOverflowScrolling: "touch",
@@ -2866,7 +2974,7 @@ export function TrendingTableContent({
                             ? (pageIndex - 1) * pageSize + i + 1
                             : (t._rank ?? (pageIndex - 1) * pageSize + i + 1)
                         }
-                        liveTicks={liveTicks}
+                        liveTicks={rowTicks?.get(liveRowKey(t, i)) ?? liveTicks}
                         onOpenChart={handleOpenChart}
                         currentUserId={currentUserId}
                         isAdmin={isAdmin}

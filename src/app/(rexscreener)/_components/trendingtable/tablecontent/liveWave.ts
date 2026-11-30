@@ -156,9 +156,22 @@ const LEVEL_KEEP_MS = 5 * 60_000;
 const CHECK_FIRST_MS = 6000;
 const CHECK_EVERY_MS = 45000;
 const CHECK_SAMPLE_MS = 1500;
-/** Median frame gaps: slower than 45 fps is "struggling", slower than 24 fps is "stop now". */
+/** Median frame gaps: slower than 45 fps (and uneven) or than 24 fps is worth a comparison. */
 const SLOW_GAP_MS = 22;
 const VERY_SLOW_GAP_MS = 42;
+/** Frames this close to each other came evenly. */
+const EVEN_SPREAD_MS = 6;
+/** The trader is scrolling or touching the list: look again this much later. */
+const CHECK_BUSY_MS = 4000;
+
+/** The shine / chart loops running under `root` (not the flow, not a row's slide). */
+function runningLoops(root: HTMLElement | null): Animation[] {
+  if (!root) return [];
+  return root.getAnimations({ subtree: true }).filter((a) => {
+    const el = (a.effect as KeyframeEffect | null)?.target;
+    return a.playState === "running" && !!el?.matches(LOOPED);
+  });
+}
 
 function readLevel(): LiveLevel {
   try {
@@ -177,8 +190,12 @@ function saveLevel(l: LiveLevel) {
   }
 }
 
-/** Median gap between frames over `ms` (null when the tab was hidden or too few frames came). */
-function medianFrameGap(ms: number, alive: () => boolean): Promise<number | null> {
+/**
+ * Median gap between frames over `ms`, and whether they came evenly (null when the tab was hidden or too few
+ * frames came). Even slow frames are a limit of the screen (iPhone Low Power Mode draws 30 a second), not a
+ * device that can't keep up.
+ */
+function frameGaps(ms: number, alive: () => boolean): Promise<{ median: number; even: boolean } | null> {
   return new Promise((resolve) => {
     const gaps: number[] = [];
     const t0 = performance.now();
@@ -193,14 +210,24 @@ function medianFrameGap(ms: number, alive: () => boolean): Promise<number | null
       }
       if (!gaps.length) return resolve(null);
       gaps.sort((a, b) => a - b);
-      resolve(gaps[gaps.length >> 1]);
+      const at = (q: number) => gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))];
+      resolve({ median: at(0.5), even: at(0.9) - at(0.1) < EVEN_SPREAD_MS });
     };
     requestAnimationFrame(frame);
   });
 }
 
-/** How much of the live effects this device gets (a step down is kept for a few minutes, also across pages). */
-export function useLiveLevel(rootRef: RefObject<HTMLElement | null>, enabled: boolean): LiveLevel {
+/**
+ * How much of the live effects this device gets (a step down is kept for a few minutes, also across pages).
+ * `tools` (the flowing list): `busy` = don't measure now; `suspend` = hold the list still for a comparison.
+ * The flow's animations are never paused from here: they all hang on one clock (liveConveyor), and pausing
+ * them one by one left the rows out of line.
+ */
+export function useLiveLevel(
+  rootRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  tools?: { busy: () => boolean; suspend: (on: boolean) => void },
+): LiveLevel {
   const [level, setLevel] = useState<LiveLevel>(0);
   useEffect(() => setLevel(readLevel()), []);
 
@@ -214,6 +241,7 @@ export function useLiveLevel(rootRef: RefObject<HTMLElement | null>, enabled: bo
     if (!enabled || level === 2) return;
     let alive = true;
     let timer = 0;
+    let compared = false;
     const isAlive = () => alive;
     const stepDown = () => {
       const n = Math.min(2, level + 1) as LiveLevel;
@@ -221,20 +249,28 @@ export function useLiveLevel(rootRef: RefObject<HTMLElement | null>, enabled: bo
       setLevel(n);
     };
     const check = async () => {
-      const gap = await medianFrameGap(CHECK_SAMPLE_MS, isAlive);
+      if (tools?.busy()) {
+        timer = window.setTimeout(check, CHECK_BUSY_MS);
+        return;
+      }
+      const now = await frameGaps(CHECK_SAMPLE_MS, isAlive);
       if (!alive) return;
-      if (gap != null && gap > VERY_SLOW_GAP_MS) return stepDown();
-      const root = rootRef.current;
-      if (gap != null && gap > SLOW_GAP_MS && root) {
-        // Slow: is it the effects? Hold them for a moment and compare.
-        const anims = root.getAnimations({ subtree: true }).filter((a) => a.playState === "running");
-        anims.forEach((a) => a.pause());
-        const without = await medianFrameGap(CHECK_SAMPLE_MS, isAlive);
-        anims.forEach((a) => {
+      // (a scroll that began meanwhile says nothing about the effects)
+      const slow = now && (now.median > VERY_SLOW_GAP_MS || (now.median > SLOW_GAP_MS && !now.even));
+      if (slow && !compared && !tools?.busy()) {
+        // Slow: is it the list? Hold it for a moment and compare (once: it can be seen). A device that is
+        // just as slow without it gains nothing from a list that stands still.
+        compared = true;
+        const loops = runningLoops(rootRef.current);
+        loops.forEach((a) => a.pause());
+        tools?.suspend(true);
+        const without = await frameGaps(CHECK_SAMPLE_MS, isAlive);
+        loops.forEach((a) => {
           if (a.playState === "paused") a.play();
         });
+        tools?.suspend(false);
         if (!alive) return;
-        if (without != null && gap > without * 1.3) return stepDown();
+        if (without && now.median > without.median * 1.3) return stepDown();
       }
       timer = window.setTimeout(check, CHECK_EVERY_MS);
     };
@@ -243,7 +279,7 @@ export function useLiveLevel(rootRef: RefObject<HTMLElement | null>, enabled: bo
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [enabled, level, rootRef]);
+  }, [enabled, level, rootRef, tools]);
 
   return level;
 }

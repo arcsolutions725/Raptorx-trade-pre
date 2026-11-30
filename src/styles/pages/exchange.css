@@ -141,6 +141,11 @@
   .rx-ex .ex-mid { max-width: 760px; }
 }
 
+/* ---------- stacked layout: the list must not hold the finger at its ends ---------- */
+@media (max-width: 1024px) {
+  .rx-ex .ex-mk__list { max-height: 420px; overscroll-behavior: auto; }
+}
+
 /* ---------- phones ---------- */
 @media (max-width: 767px) {
   .rx-ex { padding: 18px 14px 32px; gap: 16px; }

@@ -23,7 +23,7 @@ import {
   Token24hSparkline,
   change24hText,
 } from "./Token24hSparkline";
-import { LiveText, useLiveTone, type LiveTicks } from "./liveTone";
+import { LiveText, TONE_HOLD_MS, useLiveTone, type LiveTicks } from "./liveTone";
 import { priceMove } from "./liveMoves";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { resolveSwapChain } from "@/lib/swapChain";
@@ -274,10 +274,11 @@ function TableRowBase({
   const priceText = formatUsd(price);
   const volText = formatUsd(frameVol);
   const liqText = formatUsd(liq);
-  const mcapTone = useLiveTone(mcap, mcapText, live ? liveTicks.market : undefined);
+  const priceTick = live ? liveTicks.market : undefined;
+  const mcapTone = useLiveTone(mcap, mcapText, priceTick, "", undefined, TONE_HOLD_MS);
   const chgTone = useLiveTone(frameChg, change24hText(frameChg), chgTick, frame);
   // one cent is a move, like for the rows changing places (the cell may still show the same "$1.63K")
-  const priceTone = useLiveTone(price, priceText, live ? liveTicks.market : undefined, "", priceMove);
+  const priceTone = useLiveTone(price, priceText, priceTick, "", priceMove, TONE_HOLD_MS);
   const volTone = useLiveTone(frameVol, volText, volTick, frame);
   const liqTone = useLiveTone(liq, liqText, live ? liveTicks.list : undefined);
   /** A live figure, or the plain text where nothing refreshes (the dash stays plain). */

@@ -72,9 +72,9 @@ export class Conveyor {
     return b ? ((((y - offset + b.r) % b.L) + b.L) % b.L) - b.r : y;
   }
 
-  /** Taller than this apart, two neighbours sit on both ends of the window (one is wrapping round). */
+  /** Further apart than this (a move is a few places), the two places are on both ends of the window. */
   get wrapGap(): number {
-    return this.built ? this.built.r * 2.5 : Infinity;
+    return this.built ? this.built.L / 2 : Infinity;
   }
 
   /** Builds it from the items now in the track (false: too few of them). Starts paused. */

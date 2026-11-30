@@ -534,7 +534,8 @@ const MarketDenseCard = memo(function MarketDenseCard({
         ) : (
           <div className="flex min-h-0 flex-col gap-1.5">
             <div
-              className="flex max-h-[82px] min-h-0 touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-y-contain scrollbar-none"
+              // not a scroll area under a finger (it caught the page's scrolling): "+ N more" opens the rest
+              className="flex max-h-[82px] min-h-0 flex-col gap-1.5 overflow-y-auto scrollbar-none [@media(pointer:coarse)]:overflow-y-hidden"
               style={{ scrollbarWidth: "none" }}
             >
               {outcomeRows.map((row, rowIdx) => {

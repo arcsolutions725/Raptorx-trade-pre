@@ -13,48 +13,52 @@ import {
 } from "react";
 import { Conveyor } from "./liveConveyor";
 import {
-  applyMove,
   planMoves,
-  priceMove,
+  playNext,
+  priceShift,
   reconcileOrder,
-  spreadMoves,
-  takePlayable,
   type Move,
   type MoveDir,
+  type Shift,
 } from "./liveMoves";
+import { TONE_HOLD_MS } from "./liveTone";
 import { useLiveLevel, useLiveWave, useReducedMotion } from "./liveWave";
 
 /**
  * The RexScreener's live rows (owner requests):
  *  - FLOW: the list keeps flowing from its top to its bottom, #1, #2, #3 … (liveConveyor.ts);
  *  - MOVES: at every price refresh a coin whose price went up moves above the coin over it, and a coin whose
- *    price went down moves below the coin under it (liveMoves.ts). One cent is enough (priceMove), also for
- *    the Price cell's green / red, so a move and its colour always agree. The moves of one refresh are
- *    spread over the time to the next one.
+ *    price went down moves below the coin under it; the bigger the change, the more places (liveMoves.ts).
+ *    One cent is enough (priceMove), also for the Price cell's green / red, so a move and its colour always
+ *    agree: a green coin never goes down, a red one never up. The moves of one refresh are played before the
+ *    next one comes.
  *
  * Each row sits in an item: the item carries the flow, the row inside it the short slide of a move, so the
  * two never fight over one transform and both stay on the compositor. The order lives here, not in the
  * table: a move renders two rows, not the whole page.
  *
- * Everything holds still while the trader is on the list: pointer over the rows, a touch (4 s), a scroll
- * (1.2 s), an open popup, a hidden tab, `hold`. Keyboard focus in the rows also puts every row back in its
- * own place. Off with prefers-reduced-motion.
+ * The flow holds still while the mouse is on the list, a finger is on it, it is being scrolled, a popup is
+ * open, the tab is hidden, or `hold`. The moves go on under the mouse, except for the rows right at it (so a
+ * click never lands on another coin). Keyboard focus in the rows also puts every row back in its own place.
+ * Off with prefers-reduced-motion.
  */
 
-/** How the moves of one price refresh (10 s, index.tsx PRICE_REFRESH_MS) are spread over it. */
-const SPREAD_MS = 8_800;
-const STEP_MIN_MS = 350;
-const STEP_MAX_MS = 2200;
+/** The moves of one price refresh (3 s, index.tsx PRICE_REFRESH_MS) are played within this time. */
+const PLAY_MS = 2_300;
+const STEP_MIN_MS = 180;
+const STEP_MAX_MS = 420;
 /** Look again this soon while the list is held. */
-const HELD_MS = 250;
-const TOUCH_HOLD_MS = 4000;
-const SCROLL_HOLD_MS = 1200;
+const HELD_MS = 150;
+/** The list goes on this long after the finger is up and the scrolling has stopped. */
+const AFTER_MS = 350;
 const POPUP_POLL_MS = 400;
+/** Rows each side of the one under the mouse that keep their places too. */
+const PIN_AROUND = 2;
 
-const SLIDE: KeyframeAnimationOptions = {
-  duration: 480,
-  easing: "cubic-bezier(.22,.8,.25,1)",
-};
+/** The slide of one place, and for every further one. */
+const SLIDE_MS = 400;
+const SLIDE_PLACE_MS = 70;
+const SLIDE_EASING = "cubic-bezier(.22,.8,.25,1)";
 
 /** Something on top of the page: the list holds still. */
 const POPUP_SEL =
@@ -76,6 +80,11 @@ function popupOpen(): boolean {
 const itemsOf = (track: HTMLElement) =>
   Array.from(track.children).filter((el) => el.classList.contains("rx-flow__item")) as HTMLElement[];
 const rowOf = (item: HTMLElement) => item.querySelector<HTMLElement>(":scope > .rx-row");
+const sameRows = (a: string[], b: string[]) => {
+  if (a.length !== b.length) return false;
+  const have = new Set(b);
+  return a.every((k) => have.has(k));
+};
 
 type Props<T> = {
   /** The rows in list order (the list's own sort). */
@@ -117,7 +126,21 @@ export function LiveRows<T>({
   const winRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const level = useLiveLevel(winRef, !reduced);
+  const heldRef = useRef(false);
+  /** The speed check (useLiveLevel) holds the list for a moment to compare. */
+  const suspendedRef = useRef(false);
+  const judgeRef = useRef<() => void>(() => {});
+  const levelTools = useMemo(
+    () => ({
+      busy: () => heldRef.current,
+      suspend: (on: boolean) => {
+        suspendedRef.current = on;
+        judgeRef.current();
+      },
+    }),
+    [],
+  );
+  const level = useLiveLevel(winRef, !reduced, levelTools);
   useLiveWave(trackRef, scrollRef, ".rx-row", !reduced && level === 0);
 
   const moving = moves && !reduced;
@@ -126,15 +149,17 @@ export function LiveRows<T>({
   const base = useMemo(() => items.map(keyOf), [items, keyOf]);
   const byKey = useMemo(() => new Map(items.map((t, i) => [base[i], t])), [items, base]);
   const [live, setLive] = useState<{ reset: string; keys: string[] } | null>(null);
-  const heldRef = useRef(false);
   /** The rows as they are on screen, and every row's newest data (also of rows that left the list). */
   const shownRef = useRef<{ reset: string; keys: string[] }>({ reset: "", keys: [] });
   const memoryRef = useRef(new Map<string, T>());
   const order = useMemo(() => {
     const shown = shownRef.current;
+    const mine = moving && live && live.reset === resetKey ? live.keys : null;
     // The trader is on the list: a token joining or leaving it waits until they are done.
-    if (heldRef.current && flow && shown.reset === resetKey && shown.keys.length) return shown.keys;
-    return moving && live && live.reset === resetKey ? reconcileOrder(live.keys, base) : base;
+    if (heldRef.current && flow && shown.reset === resetKey && shown.keys.length) {
+      return mine && sameRows(mine, shown.keys) ? mine : shown.keys;
+    }
+    return mine ? reconcileOrder(mine, base) : base;
     // the list is re-read at every refresh (`base`), so it catches up after the hold
   }, [moving, live, resetKey, base, flow]);
 
@@ -157,27 +182,28 @@ export function LiveRows<T>({
   const focusedRef = useRef(false);
   /** Told when `held` or the keyboard focus changes (the flow). */
   const onHeldRef = useRef<(() => void) | null>(null);
-  const judgeRef = useRef<() => void>(() => {});
+  /** Only the mouse holds the list (the moves go on, the rows at the mouse stay). */
+  const mouseOnlyRef = useRef(false);
   useEffect(() => {
     const win = winRef.current;
     const track = trackRef.current;
     if (!win || !track) return;
     let hovered = !!window.matchMedia?.("(hover: hover)").matches && win.matches(":hover");
     let touching = false;
-    let touchMode = false;
     let popup = false;
     let until = 0;
     let timer = 0;
     const judge = () => {
       const now = performance.now();
-      const next =
-        hovered ||
+      const stop =
         touching ||
         popup ||
         focusedRef.current ||
         ctxRef.current.hold ||
         document.hidden ||
         now < until;
+      const next = stop || hovered || suspendedRef.current;
+      mouseOnlyRef.current = next && !stop;
       if (now < until) {
         window.clearTimeout(timer);
         timer = window.setTimeout(judge, until - now + 10);
@@ -197,20 +223,19 @@ export function LiveRows<T>({
       hovered = false;
       judge();
     };
-    const onDown = (e: PointerEvent) => {
-      touchMode = e.pointerType === "touch";
-      if (!touchMode) return;
+    // touch events, not pointer events: a pointer is cancelled as soon as the finger scrolls
+    const onDown = () => {
       touching = true;
       judge();
     };
-    const onUp = () => {
-      if (!touching) return;
+    const onUp = (e: TouchEvent) => {
+      if (!touching || e.touches.length) return;
       touching = false;
-      until = performance.now() + TOUCH_HOLD_MS;
+      until = performance.now() + AFTER_MS;
       judge();
     };
     const onScroll = () => {
-      until = Math.max(until, performance.now() + (touchMode ? TOUCH_HOLD_MS : SCROLL_HOLD_MS));
+      until = performance.now() + AFTER_MS;
       judge();
     };
     const onFocusIn = (e: FocusEvent) => {
@@ -235,12 +260,12 @@ export function LiveRows<T>({
     };
     const scroller = scrollRef.current;
     const touchRoot = scroller ?? win;
-    const ups = ["pointerup", "pointercancel", "touchend", "touchcancel"] as const;
+    const ups = ["touchend", "touchcancel"] as const;
     win.addEventListener("pointerenter", onEnter);
     win.addEventListener("pointerleave", onLeave);
     win.addEventListener("focusin", onFocusIn);
     win.addEventListener("focusout", onFocusOut);
-    touchRoot.addEventListener("pointerdown", onDown, { capture: true, passive: true });
+    touchRoot.addEventListener("touchstart", onDown, { capture: true, passive: true });
     for (const t of ups) window.addEventListener(t, onUp, { passive: true });
     const scrollers = [scroller, ...(extraScrollRefs ?? []).map((r) => r.current)].filter(
       (el): el is HTMLElement => !!el,
@@ -263,7 +288,7 @@ export function LiveRows<T>({
       win.removeEventListener("pointerleave", onLeave);
       win.removeEventListener("focusin", onFocusIn);
       win.removeEventListener("focusout", onFocusOut);
-      touchRoot.removeEventListener("pointerdown", onDown, { capture: true });
+      touchRoot.removeEventListener("touchstart", onDown, { capture: true });
       for (const t of ups) window.removeEventListener(t, onUp);
       for (const el of scrollers) el.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", judge);
@@ -333,6 +358,8 @@ export function LiveRows<T>({
 
   /* ---------------- moves: planned at each price refresh, played one step after the other ---------------- */
   const stepsRef = useRef<Move[]>([]);
+  /** Which way each coin went, for as long as its price shows it in green / red. */
+  const dirsRef = useRef(new Map<string, { dir: MoveDir; at: number }>());
   const timerRef = useRef(0);
   /** Who moved in the step being rendered (glow + arrow). */
   const moversRef = useRef(new Map<string, MoveDir>());
@@ -347,28 +374,39 @@ export function LiveRows<T>({
     window.clearTimeout(timerRef.current);
   }, [resetKey, moving]);
 
-  const makeMove = useCallback((move: Move) => {
-    const keys = applyMove(orderRef.current, move);
-    if (keys === orderRef.current) return;
-    moversRef.current.set(move.key, move.dir);
-    orderRef.current = keys;
-    setLive({ reset: ctxRef.current.resetKey, keys });
+  /** Plays the next move that can be played (false: none). */
+  const step = useCallback((): boolean => {
+    const keys = orderRef.current;
+    let pinned: Set<string> | undefined;
+    const under = mouseOnlyRef.current && trackRef.current?.querySelector(":scope > .rx-flow__item:hover");
+    if (under && trackRef.current) {
+      const at = itemsOf(trackRef.current).indexOf(under as HTMLElement);
+      pinned = new Set(keys.slice(Math.max(0, at - PIN_AROUND), at + PIN_AROUND + 1));
+    }
+    const dirs = new Map<string, MoveDir>();
+    for (const [k, d] of dirsRef.current) dirs.set(k, d.dir);
+    const next = playNext(stepsRef.current, keys, dirs, pinned);
+    if (!next) return false;
+    moversRef.current.set(next.move.key, next.move.dir);
+    orderRef.current = next.order;
+    setLive({ reset: ctxRef.current.resetKey, keys: next.order });
+    return true;
   }, []);
 
   useEffect(() => {
     if (tick === undefined || tick === tickRef.current) return;
     tickRef.current = tick;
-    const dirs = new Map<string, MoveDir>();
+    const shifts = new Map<string, Shift>();
     const prices = new Map<string, number>();
     items.forEach((t, i) => {
       const value = priceOf(t);
       if (value == null || !Number.isFinite(value)) return;
       const key = base[i];
       const before = pricesRef.current.get(key);
-      const dir = before === undefined ? 0 : priceMove(before, value);
-      if (dir) dirs.set(key, dir);
+      const shift = before === undefined ? null : priceShift(before, value);
+      if (shift) shifts.set(key, shift);
       // less than a cent: measured from the same price next time, so slow moves add up
-      prices.set(key, dir || before === undefined ? value : before);
+      prices.set(key, shift || before === undefined ? value : before);
     });
     pricesRef.current = prices;
     if (!moving) return;
@@ -382,25 +420,27 @@ export function LiveRows<T>({
       const row = els[i] ? rowOf(els[i]) : null;
       if (row?.dataset.vis != null) seen.add(k);
     });
-    stepsRef.current = spreadMoves(planMoves(orderRef.current, dirs), (k) => seen.has(k));
+    for (const [k, d] of dirsRef.current) if (tick - d.at >= TONE_HOLD_MS) dirsRef.current.delete(k);
+    for (const [k, s] of shifts) dirsRef.current.set(k, { dir: s.dir, at: tick });
+    stepsRef.current = planMoves(orderRef.current, shifts, (k) => seen.has(k));
 
     window.clearTimeout(timerRef.current);
     if (!stepsRef.current.length) return;
-    const gap = Math.max(STEP_MIN_MS, Math.min(STEP_MAX_MS, SPREAD_MS / stepsRef.current.length));
+    const gap = Math.max(STEP_MIN_MS, Math.min(STEP_MAX_MS, PLAY_MS / stepsRef.current.length));
     const play = () => {
       if (!ctxRef.current.moving || !stepsRef.current.length) return;
-      if (heldRef.current) {
+      if (heldRef.current && !mouseOnlyRef.current) {
         timerRef.current = window.setTimeout(play, HELD_MS);
         return;
       }
-      const move = takePlayable(stepsRef.current, orderRef.current, dirs);
-      if (move) makeMove(move);
-      timerRef.current = window.setTimeout(play, gap);
+      if (step()) timerRef.current = window.setTimeout(play, gap);
+      // (the rows at the mouse are in the way: they may not be for long)
+      else if (mouseOnlyRef.current) timerRef.current = window.setTimeout(play, HELD_MS * 2);
     };
-    timerRef.current = window.setTimeout(play, 300);
+    timerRef.current = window.setTimeout(play, 60);
     // `order` only tells which rows are in view at this refresh
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, items, base, priceOf, moving, makeMove]);
+  }, [tick, items, base, priceOf, moving, step]);
 
   /* ---------------- slide the rows that changed places ---------------- */
   const topsRef = useRef<{ reset: string; tops: Map<string, number> }>({ reset: "", tops: new Map() });
@@ -427,7 +467,7 @@ export function LiveRows<T>({
       if (was === undefined || was === top || !row) return;
       // what the eye sees: both places on the flowing list
       let from = c?.on ? c.place(was, offset) - c.place(top, offset) : was - top;
-      if (c?.on && Math.abs(from) > c.wrapGap) from = 0; // one of them is wrapping round: no slide
+      if (c?.on && Math.abs(from) > c.wrapGap) from = 0; // it is wrapping round: no slide
       const running = slidesRef.current.get(row);
       if (from && running?.playState === "running") {
         from += new DOMMatrixReadOnly(getComputedStyle(row).transform).m42;
@@ -457,9 +497,10 @@ export function LiveRows<T>({
       }
       if (level === 2 || !from) continue;
       slidesRef.current.get(row)?.cancel();
+      const places = Math.max(1, Math.round(Math.abs(from) / (item.offsetHeight || 57)));
       const an = row.animate(
         [{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }],
-        SLIDE,
+        { duration: SLIDE_MS + SLIDE_PLACE_MS * (places - 1), easing: SLIDE_EASING },
       );
       slidesRef.current.set(row, an);
       if (dir) item.dataset.moving = "";
