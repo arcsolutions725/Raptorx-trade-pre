@@ -12,6 +12,8 @@ import {
 import { shouldKeepSolanaTrendingToken } from "@/lib/solanaTrendingQuality";
 
 export const dynamic = "force-dynamic";
+/** The first count of a chain's list (`count_only`) reads up to 100 upstream pages. */
+export const maxDuration = 60;
 
 // ------- Upstreams -------
 /** Uniblock Direct API (Birdeye provider) for token list + token data used by screener table. */
@@ -857,6 +859,158 @@ async function fetchBirdeyeTokenlist(opts: {
     // Error path: not cached — fetch directly so the caller sees the real error.
     return fetchBirdeyeTokenlistUncached(opts);
   }
+}
+
+// ------- Size of a chain's list, and where each page starts -------
+/*
+ * Birdeye's v3 list reports no total, and our quality filters drop rows after it, so neither "how many
+ * tokens are there" nor "where does page 80 start" can be read off one response. Both come from one
+ * count: for every upstream batch of 100, how many tokens pass the filters. It moves slowly, so each
+ * batch's number is cached for 6 hours on its own (a run that is cut short resumes where it stopped)
+ * and a chain costs at most 100 list calls per 6 hours, only when someone opens it.
+ */
+const LIST_COUNT_TTL_S = 6 * 60 * 60;
+const LIST_COUNT_CONCURRENCY = 3;
+const LIST_COUNT_MAX_BATCHES = Math.floor(
+  BIRDEYE_V3_OFFSET_LIMIT_MAX_SUM / BIRDEYE_V3_LIST_MAX
+);
+/** After a failed count, leave the upstream alone for a while (per instance). */
+const LIST_COUNT_RETRY_MS = 10 * 60 * 1000;
+
+type ListCount = {
+  /** Tokens that pass the filters in each upstream batch of 100, in order. */
+  passed: number[];
+  total: number;
+  /** The upstream stops at 10,000 rows: there are more tokens than `total`. */
+  capped: boolean;
+};
+type ListCountKey = {
+  chain: string;
+  sort_by: string;
+  sort_type: "asc" | "desc";
+  min_liquidity: number;
+  ui_amount_mode: "raw" | "scaled";
+};
+
+const countListBatchCached = unstable_cache(
+  async (
+    chain: string,
+    sort_by: string,
+    sort_type: "asc" | "desc",
+    min_liquidity: number,
+    ui_amount_mode: "raw" | "scaled",
+    batch: number
+  ): Promise<{ passed: number; ended: boolean }> => {
+    const listed = await fetchBirdeyeTokenlistUncached({
+      chain,
+      limit: BIRDEYE_V3_LIST_MAX,
+      offset: batch * BIRDEYE_V3_LIST_MAX,
+      sort_by,
+      sort_type,
+      min_liquidity,
+      ui_amount_mode,
+      apiKey: process.env.UNIBLOCK_API_KEY || "",
+    });
+    if (!listed.ok) throw new Error(`list-count:${listed.status}`); // not cached
+    const kept = filterValidMarketCap(
+      listed.tokens.map((t) => normalizeTokenlistToken(t, chain)),
+      chain
+    ).filter(shouldKeepSolanaTrendingToken);
+    return {
+      passed: dedupeByAddress(kept).length,
+      ended:
+        !listed.tokens.length ||
+        listed.meta.hasNext === false ||
+        listed.tokens.length < listed.meta.pageLimit,
+    };
+  },
+  ["trending-list-count-v1"],
+  { revalidate: LIST_COUNT_TTL_S, tags: ["trending-list-count"] }
+);
+
+async function buildListCount(k: ListCountKey): Promise<ListCount> {
+  const passed: number[] = [];
+  let ended = false;
+  for (
+    let start = 0;
+    start < LIST_COUNT_MAX_BATCHES && !ended;
+    start += LIST_COUNT_CONCURRENCY
+  ) {
+    const size = Math.min(LIST_COUNT_CONCURRENCY, LIST_COUNT_MAX_BATCHES - start);
+    const rows = await Promise.all(
+      Array.from({ length: size }, (_, i) =>
+        countListBatchCached(
+          k.chain,
+          k.sort_by,
+          k.sort_type,
+          k.min_liquidity,
+          k.ui_amount_mode,
+          start + i
+        )
+      )
+    );
+    for (const r of rows) {
+      passed.push(r.passed);
+      if (r.ended) {
+        ended = true;
+        break;
+      }
+    }
+  }
+  return { passed, total: passed.reduce((a, b) => a + b, 0), capped: !ended };
+}
+
+const listCounts = new Map<
+  string,
+  { value?: ListCount; at: number; running?: Promise<ListCount | null>; failedAt?: number }
+>();
+
+/** The count for a chain's list (null: not available now). Concurrent callers share one run. */
+function getListCount(k: ListCountKey): Promise<ListCount | null> {
+  const key = [k.chain, k.sort_by, k.sort_type, k.min_liquidity, k.ui_amount_mode].join("|");
+  const now = Date.now();
+  const hit = listCounts.get(key);
+  if (hit?.value && now - hit.at < LIST_COUNT_TTL_S * 1000) return Promise.resolve(hit.value);
+  if (hit?.running) return hit.running;
+  if (hit?.failedAt && now - hit.failedAt < LIST_COUNT_RETRY_MS) {
+    return Promise.resolve(hit.value ?? null);
+  }
+  const running = buildListCount(k)
+    .then((value) => {
+      listCounts.set(key, { value, at: Date.now() });
+      return value;
+    })
+    .catch((e) => {
+      console.warn("trending list count failed:", e instanceof Error ? e.message : e);
+      listCounts.set(key, { value: hit?.value, at: hit?.at ?? 0, failedAt: Date.now() });
+      return hit?.value ?? null;
+    });
+  listCounts.set(key, { value: hit?.value, at: hit?.at ?? 0, running });
+  return running;
+}
+
+/** The count if it is at hand within `ms` (it goes on in the background otherwise). */
+function getListCountSoon(k: ListCountKey, ms: number): Promise<ListCount | null> {
+  return Promise.race([
+    getListCount(k),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
+/** `{ total, capped }` of a chain's list (total null: unknown). */
+async function handleListTotal(k: ListCountKey) {
+  let total: number | null = null;
+  let capped = false;
+  if (k.chain === "robinhood") {
+    total = (await getRobinhoodTokens()).length;
+  } else if (k.chain !== "all") {
+    const count = await getListCount(k);
+    total = count?.total ?? null;
+    capped = count?.capped ?? false;
+  }
+  const res = NextResponse.json({ chain: k.chain, total, capped });
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }
 
 // ------- BNB Verified Tokens (Trust Wallet + PancakeSwap) -------
@@ -1951,6 +2105,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // How many tokens the chain's list holds ("25 tokens out of 4,760 tokens")
+  if (body?.count_only === true) {
+    return await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
+  }
+
   // Handle search functionality
   if (search_query && search_type) {
     return await handleTokenSearch({
@@ -2068,10 +2227,38 @@ export async function POST(request: NextRequest) {
   // Walk Birdeye pages until we have enough FILTERED items to satisfy offset+limit,
   // or until exhausted (or keep going if force_full_scan is true).
   let birdeyeOffset = 0;
-  const maxBatches = needVerifiedTotal ? 9999 : include_creation ? 40 : 2;
+  /** Position of this page inside `collected` (the batches we read, not always from the first one). */
+  let pageStart = offset;
+  // Past the first batch: start reading where this page is instead of at the top of the list.
+  if (!verified_only && offset >= BIRDEYE_V3_LIST_MAX) {
+    const count = await getListCountSoon(
+      { chain, sort_by, sort_type, min_liquidity, ui_amount_mode },
+      1500
+    );
+    if (count) {
+      let before = 0;
+      const lastBatch = Math.max(0, count.passed.length - 1);
+      for (let b = 0; b <= lastBatch; b++) {
+        const here = count.passed[b] ?? 0;
+        // a page past the end reads the last batch only (and comes back empty)
+        if (b === lastBatch || before + here > offset) {
+          birdeyeOffset = b * BIRDEYE_V3_LIST_MAX;
+          pageStart = offset - before;
+          break;
+        }
+        before += here;
+      }
+    }
+  }
+  const targetListLen = pageStart + limit;
+  // About half of a batch can be filtered out: enough batches to fill the page either way.
+  const maxBatches = needVerifiedTotal
+    ? 9999
+    : include_creation
+      ? 40
+      : Math.min(40, Math.max(2, Math.ceil(targetListLen / 50) + 1));
   let batches = 0;
   let exhausted = false;
-  const targetListLen = offset + limit;
 
   while (batches < maxBatches) {
     if (!needVerifiedTotal && collected.length >= targetListLen) break;
@@ -2154,7 +2341,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Slice the filtered collection for this page
-  const pageItems = collected.slice(offset, offset + limit);
+  const pageItems = collected.slice(pageStart, pageStart + limit);
 
   const pageWithPricePct = include_creation
     ? await enrichTokenlistPricePercent24h(pageItems, chain, apiKey)

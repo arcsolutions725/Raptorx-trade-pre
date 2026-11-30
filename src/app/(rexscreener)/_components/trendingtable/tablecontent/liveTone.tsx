@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "rea
 import clsx from "clsx";
 
 /**
- * Live number colours for the RexScreener list (owner request): at every refresh of a figure's source
+ * Live number colours for the RexScreener list and the Golden / Pump Reports (owner request): at every refresh of a figure's source
  * the shown number is compared with the one at the previous refresh — up: green, down: red (a short
  * flash, then the colour holds until the next refresh), unchanged (and first load): dark gold, with
  * the list's shine wave passing over it. Styles: styles/pages/screener-live.css.
@@ -13,7 +13,7 @@ import clsx from "clsx";
 export type LiveTone = "up" | "down" | "flat";
 
 /** The list's refresh counters: `list` = /api/trending, `market` = the Dex market overlay. */
-export type LiveTicks = { list: number; market: number };
+export type LiveTicks = { list: number; market: number | undefined };
 
 type ToneState = {
   tick: number | undefined;
@@ -66,7 +66,7 @@ export function useLiveTone(
 
 /**
  * The number itself: coloured by its tone; `col` staggers the shine across a row (left to right). The
- * flash is one opacity animation, only on rows in view (ListFlow's data-vis).
+ * flash is one opacity animation, only on rows / cards in view (liveWave's data-vis).
  */
 export function LiveText({
   tone,
@@ -90,7 +90,7 @@ export function LiveText({
     shownN.current = n;
     const el = ref.current;
     if (!el || tone === "flat" || typeof el.animate !== "function") return;
-    if (!el.closest(".rx-row[data-vis]")) return;
+    if (!el.closest("[data-vis]")) return;
     el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 900, easing: "ease-out" });
   }, [n, tone]);
   return (

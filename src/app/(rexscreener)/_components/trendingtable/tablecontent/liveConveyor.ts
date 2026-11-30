@@ -1,0 +1,176 @@
+/**
+ * The rows flowing from top to bottom (owner request: "constant flow of coins from top to bottom", slightly
+ * fast), as one transform animation per row, so the compositor moves them: no JavaScript, style, layout or
+ * paint per frame, and no copied rows.
+ *
+ * With total height L and the tallest row r, an item at `y` travels from -r to L - r and starts over. The
+ * window is L - r tall and clips, so the jump back to the top happens just outside it: 24 of 25 rows show,
+ * the 25th is on its way in. The page's scrollTop is never touched.
+ *
+ * All animations hang on one clock (`zero` while running, `elapsed` while paused), so an item can get a new
+ * animation at any moment (rows changing places) and still line up with the others to the pixel.
+ */
+
+/** Flow speed (px / s). "Slightly fast": a 25-row page takes ~50 s to go round. */
+export const LIST_FLOW_SPEED = 34;
+
+type Built = {
+  items: HTMLElement[];
+  ys: Map<HTMLElement, number>;
+  anims: Map<HTMLElement, Animation>;
+  /** Full cycle (px), tallest row (px), cycle (ms). */
+  L: number;
+  r: number;
+  T: number;
+};
+
+const itemsOf = (track: HTMLElement) =>
+  Array.from(track.children).filter((el) => el.classList.contains("rx-flow__item")) as HTMLElement[];
+
+/** Heights to the fraction of a pixel (phones have rows like 58.5 px; offsetTop is rounded). */
+function measure(items: HTMLElement[]) {
+  const heights = items.map((el) => el.getBoundingClientRect().height);
+  const ys = new Map<HTMLElement, number>();
+  let y = 0;
+  items.forEach((el, i) => {
+    ys.set(el, y);
+    y += heights[i];
+  });
+  return { ys, L: y, r: Math.ceil(Math.max(0, ...heights)) };
+}
+
+const clock = () => Number(document.timeline?.currentTime ?? performance.now());
+
+export class Conveyor {
+  private built: Built | null = null;
+  private running = false;
+  private zero = 0;
+  private elapsed = 0;
+
+  constructor(
+    private readonly win: HTMLElement,
+    private readonly track: HTMLElement,
+  ) {}
+
+  get on(): boolean {
+    return this.built != null;
+  }
+
+  /** Distance travelled (px, 0…L). */
+  offset(): number {
+    const b = this.built;
+    if (!b) return 0;
+    const t = this.running ? clock() - this.zero : this.elapsed;
+    const o = ((t / b.T) * b.L) % b.L;
+    return o < 0 ? o + b.L : o;
+  }
+
+  /** Where an item whose place in the list is at `y` shows now, from the top of the window (px). */
+  place(y: number, offset = this.offset()): number {
+    const b = this.built;
+    return b ? ((y + offset + b.r) % b.L) - b.r : y;
+  }
+
+  /** Taller than this apart, two neighbours sit on both ends of the window (one is wrapping round). */
+  get wrapGap(): number {
+    return this.built ? this.built.r * 2.5 : Infinity;
+  }
+
+  /** Builds it from the items now in the track (false: too few of them). Starts paused. */
+  build(offset = this.offset()): boolean {
+    this.drop();
+    const items = itemsOf(this.track);
+    if (items.length < 3 || typeof items[0].animate !== "function") return false;
+    // reads first, then writes: one layout
+    const { ys, L, r } = measure(items);
+    if (L <= r * 2) return false;
+    const T = (L / LIST_FLOW_SPEED) * 1000;
+    this.built = { items, ys, anims: new Map(), L, r, T };
+    this.running = false;
+    this.elapsed = (offset / L) * T;
+    for (const el of items) this.animate(el);
+    this.win.style.height = `${L - r}px`;
+    this.win.classList.add("is-on");
+    return true;
+  }
+
+  /** After a render: rows that changed places get their new path, anything else rebuilds. */
+  sync() {
+    const b = this.built;
+    if (!b) return;
+    const items = itemsOf(this.track);
+    const now = measure(items);
+    const same =
+      items.length === b.items.length &&
+      items.every((el) => b.ys.has(el)) &&
+      Math.abs(now.L - b.L) < 0.5;
+    if (!same) {
+      const was = this.running;
+      this.build();
+      if (was) this.play();
+      return;
+    }
+    const moved = items.filter(
+      (el) => Math.abs((now.ys.get(el) ?? 0) - (b.ys.get(el) ?? 0)) > 0.01,
+    );
+    b.items = items;
+    for (const el of moved) b.ys.set(el, now.ys.get(el) ?? 0);
+    for (const el of moved) this.animate(el);
+  }
+
+  play() {
+    const b = this.built;
+    if (!b || this.running) return;
+    this.zero = clock() - this.elapsed;
+    this.running = true;
+    for (const [el, a] of b.anims) a.startTime = this.zero - this.phase(b, el);
+  }
+
+  pause() {
+    const b = this.built;
+    if (!b || !this.running) return;
+    this.elapsed = clock() - this.zero;
+    this.running = false;
+    for (const [el, a] of b.anims) {
+      a.pause();
+      a.currentTime = this.elapsed + this.phase(b, el);
+    }
+  }
+
+  /** Every row back in its own place. */
+  drop() {
+    const b = this.built;
+    if (!b) return;
+    if (this.running) this.elapsed = clock() - this.zero;
+    this.running = false;
+    this.built = null;
+    for (const a of b.anims.values()) a.cancel();
+    this.win.style.height = "";
+    this.win.classList.remove("is-on");
+  }
+
+  private phase(b: Built, el: HTMLElement): number {
+    return (((b.ys.get(el) ?? 0) + b.r) / b.L) * b.T;
+  }
+
+  private animate(el: HTMLElement) {
+    const b = this.built;
+    if (!b) return;
+    const y = b.ys.get(el) ?? 0;
+    b.anims.get(el)?.cancel();
+    const a = el.animate(
+      [
+        { transform: `translateY(${-b.r - y}px)` },
+        { transform: `translateY(${b.L - b.r - y}px)` },
+      ],
+      { duration: b.T, iterations: Infinity },
+    );
+    b.anims.set(el, a);
+    if (this.running) {
+      a.startTime = this.zero - this.phase(b, el);
+    } else {
+      a.pause();
+      a.currentTime = this.elapsed + this.phase(b, el);
+    }
+  }
+}

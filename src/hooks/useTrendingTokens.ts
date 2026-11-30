@@ -153,6 +153,8 @@ export function useTrendingTokens(
     enabled?: boolean;
     /** Sort the table starts with (the screener list: Volume, highest first, like the design). */
     initialSort?: { field: SortField; dir: "asc" | "desc" };
+    /** Also ask how many tokens the chain's list holds (the screener list's "out of N tokens"). */
+    countTotal?: boolean;
   },
 ) {
   const [pageSize, setPageSize] = useState(25);
@@ -228,6 +230,45 @@ export function useTrendingTokens(
     placeholderData: keepPreviousData,
   });
 
+  /* The list itself reports no total (see /api/trending `count_only`). Asked once the page is there. */
+  const countChain = customBody?.chain ?? "solana";
+  const countQuery = useQuery({
+    queryKey: ["trending-total", countChain],
+    enabled:
+      Boolean(options?.countTotal) &&
+      options?.enabled !== false &&
+      !isSearch &&
+      !isVerified &&
+      countChain !== "all" &&
+      query.isSuccess,
+    queryFn: async () => {
+      const res = await fetch("/api/trending", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          count_only: true,
+          chain: countChain,
+          sort_by: "v24hUSD",
+          sort_type: "desc",
+          min_liquidity: 100,
+          ui_amount_mode: "scaled",
+        }),
+      });
+      if (!res.ok) throw new Error(`Trending total failed: ${res.statusText}`);
+      return res.json() as Promise<{ total?: number | null; capped?: boolean }>;
+    },
+    staleTime: 60 * 60_000,
+    gcTime: 2 * 60 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  const countedTotal =
+    !isSearch && !isVerified && typeof countQuery.data?.total === "number" && countQuery.data.total > 0
+      ? countQuery.data.total
+      : undefined;
+
   const rawItems = useMemo(() => normalizeArray(query.data), [query.data]);
   const upstreamTotal = (query.data as any)?.upstreamTotal as
     | number
@@ -271,10 +312,10 @@ export function useTrendingTokens(
         ? filteredTotal
         : undefined;
     } else {
-      // When verified_only is false, use upstreamTotal (all tokens)
-      return typeof upstreamTotal === "number" ? upstreamTotal : undefined;
+      // When verified_only is false: the counted list, else what the upstream reports (all tokens)
+      return countedTotal ?? (typeof upstreamTotal === "number" ? upstreamTotal : undefined);
     }
-  }, [isVerified, verifiedTotalExact, filteredTotal, upstreamTotal]);
+  }, [isVerified, verifiedTotalExact, filteredTotal, upstreamTotal, countedTotal]);
 
   const totalPages =
     typeof total === "number" && pageSize > 0
@@ -325,6 +366,8 @@ export function useTrendingTokens(
 
     // totals
     total,
+    /** The chain has more tokens than `total` (the upstream list stops at 10,000 rows). */
+    totalCapped: countedTotal != null && Boolean(countQuery.data?.capped),
     upstreamTotal,
     verifiedTotal: verifiedTotalExact ?? undefined,
     verifiedTotalLowerBound: verifiedTotalLowerBound ?? undefined,

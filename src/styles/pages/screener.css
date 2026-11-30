@@ -358,8 +358,9 @@
 .rx-screener .rx-rp-move__val.is-down {
   color: var(--rx-down);
 }
+/* unchanged: the live figures' dark gold (screener-live.css) */
 .rx-screener .rx-rp-move__val.is-flat {
-  color: var(--rx-text-2);
+  color: #c7a555;
 }
 .rx-screener .rx-rp-move__in {
   font-size: 13px;

@@ -34,7 +34,7 @@ import {
 import { TableHeader } from "./TableHeader";
 import { TableRow } from "./TableRow";
 import DexscreenerView from "./DexscreenerView";
-import { ListFlow } from "./ListFlow";
+import { LiveCards, LiveRows } from "./LiveRows";
 import { useLiveSparkSeries } from "./liveSeries";
 import type { LiveTicks } from "./liveTone";
 import "@/styles/pages/screener-live.css";
@@ -66,6 +66,7 @@ import {
   type ScreenerReportsType,
 } from "@/components/ui/layout/shellActions";
 import { pct24h } from "./tokenMeta";
+import { formatUsd } from "@/utils/format";
 
 /* ============================ Pager ============================ */
 
@@ -221,6 +222,84 @@ function ScreenerPager({
         </div>
       ) : null}
     </nav>
+  );
+}
+
+/**
+ * The list toolbar's pages (owner request): 25 / 50 tokens per page and Previous / Next, so traders don't
+ * have to go to the end of the list. The full pager stays there.
+ */
+function ToolbarPager({
+  page,
+  pageSize,
+  totalPages,
+  hasPrev,
+  hasNext,
+  busy,
+  onPage,
+  onSize,
+}: {
+  page: number;
+  pageSize: number;
+  totalPages?: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  /** The next page is on its way. */
+  busy: boolean;
+  onPage: (page: number) => void;
+  onSize: (size: number) => void;
+}) {
+  const of =
+    typeof totalPages === "number" ? ` of ${totalPages.toLocaleString("en-US")}` : "";
+  return (
+    <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Pages">
+      <div className="rx-seg rx-seg--mono shrink-0" role="group" aria-label="Tokens per page">
+        {SCREENER_PAGE_SIZES.map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={clsx("rx-seg__item", pageSize === n && "is-active")}
+            aria-pressed={pageSize === n}
+            title={`Show ${n} tokens per page`}
+            onClick={() => {
+              if (n !== pageSize) onSize(n);
+            }}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="rx-btn rx-btn--secondary rx-btn--s size-9 p-0"
+        onClick={() => onPage(page - 1)}
+        disabled={!hasPrev || busy}
+        aria-label={`Previous page (now on page ${page.toLocaleString("en-US")}${of})`}
+        title="Previous page"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="rx-btn rx-btn--secondary rx-btn--s h-9"
+        onClick={() => onPage(page + 1)}
+        disabled={!hasNext || busy}
+        aria-busy={busy || undefined}
+        aria-label={`Next page (now on page ${page.toLocaleString("en-US")}${of})`}
+        title={`Page ${page.toLocaleString("en-US")}${of}`}
+      >
+        Next
+        {busy ? (
+          <span className="rx-spin size-3 border-[1.5px]" aria-hidden="true" />
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </button>
+    </div>
   );
 }
 
@@ -541,6 +620,37 @@ function reportAddedAt(t: TrendingToken): number | null {
   const v = (t as TrendingToken & { reportCreatedAt?: unknown }).reportCreatedAt;
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
+
+const NO_ROWS: TrendingToken[] = [];
+/** Golden / Pump lists while open (their server list is kept for 60 s). */
+const REPORTS_LIST_REFRESH_MS = 60_000;
+
+/** Golden / Pump rows with the Dex overlay's live Mcap / Price (their own figures where it has none). */
+function mergeReportMarket(
+  rows: TrendingToken[],
+  overlay: TrendingToken[] | undefined,
+): TrendingToken[] {
+  if (!overlay?.length) return rows;
+  const byAddr = new Map(overlay.map((o) => [String(o.tokenAddress ?? "").toLowerCase(), o]));
+  return rows.map((row) => {
+    const o = byAddr.get(String(row.tokenAddress ?? "").toLowerCase());
+    if (!o) return row;
+    return {
+      ...row,
+      marketCap: o.marketCap ?? row.marketCap,
+      usdPrice: o.usdPrice ?? row.usdPrice,
+      pairAddress: o.pairAddress ?? row.pairAddress,
+      quoteSymbol: o.quoteSymbol ?? row.quoteSymbol,
+      dexWindows: o.dexWindows ?? row.dexWindows,
+      dexId: o.dexId ?? row.dexId,
+    };
+  });
+}
+
+/* The live list's row identity and price (LiveRows): the price as the Price cell shows it. */
+const liveRowKey = (t: TrendingToken, i: number) => t.tokenAddress ?? `${t.symbol ?? "row"}-${i}`;
+const liveRowPrice = (t: TrendingToken) => t.usdPrice;
+const liveRowPriceText = (t: TrendingToken) => formatUsd(t.usdPrice);
 
 function sortReportRows(rows: TrendingToken[], sort: ReportsSort): TrendingToken[] {
   if (sort.key !== "move" && sort.key !== "newest") {
@@ -1029,6 +1139,8 @@ export function TrendingTableContent({
     refetch,
     isFetching: listFetching,
 
+    total: listTotal,
+    totalCapped: listTotalCapped,
     pageIndex,
     pageSize,
     totalPages,
@@ -1056,6 +1168,7 @@ export function TrendingTableContent({
     {
       enabled: !goldenReportsOnly && !pumpReportsOnly,
       initialSort: { field: "volume", dir: "desc" },
+      countTotal: true,
     },
   );
 
@@ -1065,6 +1178,7 @@ export function TrendingTableContent({
     isFetching: goldenScreenerFetching,
     isError: goldenScreenerError,
     error: goldenScreenerErr,
+    dataUpdatedAt: goldenUpdatedAt,
     refetch: refetchGoldenScreener,
   } = useQuery({
     queryKey: ["golden-screener-tokens"],
@@ -1083,6 +1197,10 @@ export function TrendingTableContent({
     },
     enabled: goldenReportsOnly || reportListsPrefetchReady,
     staleTime: 5 * 60_000,
+    // Live colours (owner request): the server keeps this list for 60 s and a cron refreshes it every
+    // minute, so this reads its cache.
+    refetchInterval: goldenReportsOnly ? REPORTS_LIST_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -1094,6 +1212,7 @@ export function TrendingTableContent({
     isFetching: pumpScreenerFetching,
     isError: pumpScreenerError,
     error: pumpScreenerErr,
+    dataUpdatedAt: pumpUpdatedAt,
     refetch: refetchPumpScreener,
   } = useQuery({
     queryKey: ["pump-screener-tokens"],
@@ -1112,6 +1231,8 @@ export function TrendingTableContent({
     },
     enabled: pumpReportsOnly || reportListsPrefetchReady,
     staleTime: 5 * 60_000,
+    refetchInterval: pumpReportsOnly ? REPORTS_LIST_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -1335,15 +1456,60 @@ export function TrendingTableContent({
     pumpRegistryCount > 0 &&
     pumpBaseItems.length === 0;
 
-  /** Sorted, before the search filter: drives the sparkline request so typing doesn't refetch it. */
+  /* Golden / Pump: the same Dex market overlay as the main list (Mcap, Price, the pair's windows, every
+     20 s), so their figures turn green / red / gold too (owner request). */
+  const reportBaseRows = goldenReportsOnly
+    ? goldenRawItems
+    : pumpReportsOnly
+      ? pumpRawItems
+      : NO_ROWS;
+  const {
+    data: reportMarketPayload,
+    isFetched: reportMarketFetched,
+    isError: reportMarketError,
+    dataUpdatedAt: reportMarketUpdatedAt,
+  } = useQuery({
+    queryKey: [
+      "report-row-market",
+      goldenReportsOnly ? "golden" : "pump",
+      reportBaseRows.map((t) => t.tokenAddress ?? "").join("|"),
+    ],
+    queryFn: async () => {
+      const res = await fetch("/api/trending/market", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          chain: "all",
+          items: reportBaseRows.map((t) => ({
+            tokenAddress: t.tokenAddress,
+            chainId: t.chainId,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(`Report market overlay failed: ${res.statusText}`);
+      return res.json() as Promise<{ ok?: boolean; items?: TrendingToken[] }>;
+    },
+    enabled: reportBaseRows.length > 0,
+    staleTime: 15_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+  });
+  const reportLiveRows = useMemo(
+    () => mergeReportMarket(reportBaseRows, reportMarketPayload?.items),
+    [reportBaseRows, reportMarketPayload?.items],
+  );
+
+  /** Sorted, before the search filter. */
   const goldenSortedRows = useMemo(
-    () => (goldenReportsOnly ? sortReportRows(goldenRawItems, reportsSort) : []),
-    [goldenReportsOnly, goldenRawItems, reportsSort],
+    () => (goldenReportsOnly ? sortReportRows(reportLiveRows, reportsSort) : []),
+    [goldenReportsOnly, reportLiveRows, reportsSort],
   );
 
   const pumpSortedRows = useMemo(
-    () => (pumpReportsOnly ? sortReportRows(pumpRawItems, reportsSort) : []),
-    [pumpReportsOnly, pumpRawItems, reportsSort],
+    () => (pumpReportsOnly ? sortReportRows(reportLiveRows, reportsSort) : []),
+    [pumpReportsOnly, reportLiveRows, reportsSort],
   );
 
   const reportsQuery = normalizeReportsQuery(reportsFilter);
@@ -1489,17 +1655,14 @@ export function TrendingTableContent({
       ? pumpRowsWithRank
       : frameSortedRows;
 
-  const sparkRows = goldenReportsOnly
-    ? goldenSortedRows
-    : pumpReportsOnly
-      ? pumpSortedRows
-      : displayRows;
+  /* Reports: unsorted and unfiltered, so a new sort or a search doesn't ask for the lines again. */
+  const sparkRows = goldenReportsOnly || pumpReportsOnly ? reportLiveRows : displayRows;
   const { series: sparklineSeries, isFetching: sparklinesFetching } =
     useTrendingSparklines(sparkRows);
 
   /* Live list (owner request): the list's refreshes. `market` = the Dex overlay's last update (Mcap,
      Price, the pair's windows, the trend lines' new points); `list` = each /api/trending refetch
-     that settles (Liquidity, 24h change / volume). The Golden / Pump views don't refresh. */
+     that settles (Liquidity, 24h change / volume). Golden / Pump: their own list and overlay. */
   const [listTick, setListTick] = useState(0);
   const listWasFetchingRef = useRef(false);
   useEffect(() => {
@@ -1507,19 +1670,33 @@ export function TrendingTableContent({
     listWasFetchingRef.current = listFetching;
   }, [listFetching, isError]);
   const reportsView = goldenReportsOnly || pumpReportsOnly;
-  const liveTicks = useMemo<LiveTicks | undefined>(
+  const reportsListTick = goldenReportsOnly ? goldenUpdatedAt : pumpUpdatedAt;
+  const liveTicks = useMemo<LiveTicks>(
     () =>
-      reportsView ? undefined : { list: listTick, market: trendingMarketUpdatedAt },
-    [reportsView, listTick, trendingMarketUpdatedAt],
+      reportsView
+        ? {
+            list: reportsListTick,
+            // not before the first overlay: its first figures are a new source, not a move
+            market: reportMarketUpdatedAt || undefined,
+          }
+        : { list: listTick, market: trendingMarketUpdatedAt },
+    [reportsView, reportsListTick, reportMarketUpdatedAt, listTick, trendingMarketUpdatedAt],
   );
   /* Trend lines: 24h history + a new point per market refresh (liveSeries.ts). The list waits for the
      overlay (the pair's 6h / 1h / 5m figures) and the Birdeye history before building a row's line. */
   const liveSpark = useLiveSparkSeries(
     sparkRows,
     sparklineSeries,
-    (reportsView || marketOverlayReady) && !sparklinesFetching,
-    reportsView || !trendingMarketUpdatedAt ? null : trendingMarketUpdatedAt,
+    (reportsView ? reportMarketFetched || reportMarketError : marketOverlayReady) &&
+      !sparklinesFetching,
+    (reportsView ? reportMarketUpdatedAt : trendingMarketUpdatedAt) || null,
   );
+  /* Rows change places with their price in the list's default order (Volume, highest first). A column the
+     trader sorts by, and search results, keep their own order. */
+  const priceMoves =
+    !reportsView &&
+    !isSearchMode &&
+    (sortField == null || (sortField === "volume" && sortDirection === "desc"));
 
   /* The Reports filter starts empty on the way in and doesn't outlive the view (it would sit in the
      box as an unsent screener search). Switching Golden <-> Pump keeps it, like the design. */
@@ -2047,7 +2224,15 @@ export function TrendingTableContent({
     ? null
     : isLoading && rows.length === 0
       ? null
-      : `${displayRows.length} token${displayRows.length === 1 ? "" : "s"}`;
+      : `${displayRows.length.toLocaleString("en-US")} token${displayRows.length === 1 ? "" : "s"}`;
+  /** "out of 4,760 tokens" (owner request), once the chain's list has been counted. */
+  const tableTotalLabel =
+    tableCountLabel &&
+    !isSearchMode &&
+    typeof listTotal === "number" &&
+    listTotal >= displayRows.length
+      ? `${listTotal.toLocaleString("en-US")}${listTotalCapped ? "+" : ""}`
+      : null;
 
   /** Tab badges: the loaded list when we have it, else the registry size. */
   const goldenTabCount = Array.isArray(goldenScreenerPayload?.items)
@@ -2299,7 +2484,11 @@ export function TrendingTableContent({
                     : "Search tokens by name, ticker or contract address"
                 }
                 inputRef={searchInputRef}
-                className="md:w-[270px] md:flex-none min-[1536px]:w-[300px]"
+                // the list's pages, count and timeframe share this line: a slimmer box on small laptops
+                className={clsx(
+                  "md:flex-none min-[1536px]:w-[300px]",
+                  reportsMode ? "md:w-[270px]" : "md:w-[195px] min-[1400px]:w-[270px]",
+                )}
               />
               <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto">
                 <ReportShortcut
@@ -2343,13 +2532,37 @@ export function TrendingTableContent({
               </div>
             </div>
 
-            <div className="flex w-full min-w-0 items-center gap-3 md:ml-auto md:w-auto">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 md:ml-auto md:w-auto">
+              {/* 25 / 50 per page and Previous / Next (owner request), for lists longer than a page */}
+              {reportsMode || !tableCountLabel || !(hasPrev || hasNext || pageSize !== SCREENER_PAGE_SIZES[0]) ? null : (
+                <ToolbarPager
+                  page={pageIndex}
+                  pageSize={pageSize}
+                  totalPages={totalPages}
+                  hasPrev={hasPrev}
+                  hasNext={hasNext}
+                  busy={isPageLoading}
+                  onPage={(n) => {
+                    setPageIndex(n);
+                    scrollToTableTop();
+                  }}
+                  onSize={(n) => {
+                    setPageSize(n);
+                    scrollToTableTop();
+                  }}
+                />
+              )}
               {tableCountLabel ? (
-                <div
-                  className="rx-num hidden shrink-0 text-[13px] text-rx-text-3 md:block"
-                  aria-live="polite"
-                >
+                <div className="rx-num shrink-0 text-[13px] text-rx-text-3" aria-live="polite">
                   {tableCountLabel}
+                  {tableTotalLabel ? (
+                    <>
+                      {" "}
+                      <span className="md:hidden">of</span>
+                      <span className="max-md:hidden">out of</span> {tableTotalLabel}
+                      <span className="max-md:hidden"> tokens</span>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
               {/* Timeframe (design/screener.html): no chain buttons here; the chain lists are in the
@@ -2493,7 +2706,11 @@ export function TrendingTableContent({
                   : !isLoading && !isError) &&
                 displayRows.length > 0 &&
                 showReportCards && (
-                  <ul className="rx-rp-grid" aria-label={goldenReportsOnly ? "Golden Reports" : "Pump Reports"}>
+                  <LiveCards
+                    scrollRef={mainScrollRef}
+                    className="rx-rp-grid"
+                    aria-label={goldenReportsOnly ? "Golden Reports" : "Pump Reports"}
+                  >
                     {displayRows.map((t, i) => {
                       const sk = trendSparklineCacheKey(t);
                       return (
@@ -2508,6 +2725,7 @@ export function TrendingTableContent({
                           isAdmin={isAdmin}
                           index={i}
                           showChainBadge
+                          liveTicks={liveTicks}
                           sparkPoints={sk ? liveSpark.get(sk)?.points : undefined}
                           sparkVersion={sk ? liveSpark.get(sk)?.v : undefined}
                           sparklinesFetching={sparklinesFetching}
@@ -2522,7 +2740,7 @@ export function TrendingTableContent({
                         />
                       );
                     })}
-                  </ul>
+                  </LiveCards>
                 )}
 
               {(goldenReportsOnly
@@ -2532,12 +2750,19 @@ export function TrendingTableContent({
                   : !isLoading && !isError) &&
                 displayRows.length > 0 &&
                 !showReportCards && (
-                /* The rows flow top to bottom on the plain list (ListFlow.tsx); still in the Golden /
-                   Pump views. */
-                <ListFlow
-                  enabled={!reportsMode}
+                /* The plain list flows top to bottom and its rows change places with their price
+                   (LiveRows.tsx); the Golden / Pump views have the live figures only. */
+                <LiveRows
+                  items={displayRows}
+                  keyOf={liveRowKey}
+                  priceOf={liveRowPrice}
+                  priceText={liveRowPriceText}
+                  tick={liveTicks.market || undefined}
+                  flow={!reportsMode}
+                  moves={priceMoves}
                   hold={pendingChartToken != null || deepLinkTableOverlay !== null || isPageLoading}
                   resetKey={[
+                    reportsMode ? (goldenReportsOnly ? "golden" : "pump") : "list",
                     screenerChain,
                     pageIndex,
                     pageSize,
@@ -2549,7 +2774,7 @@ export function TrendingTableContent({
                   scrollRef={mainScrollRef}
                   extraScrollRefs={[horizScrollRef, topScrollRef]}
                 >
-                  {displayRows.map((t, i) => {
+                  {(t, i) => {
                     const sk = trendSparklineCacheKey(t);
                     const spark = sk ? liveSpark.get(sk) : undefined;
                     const registryKey = goldenRegistryKeyFromTrendingToken(t);
@@ -2564,10 +2789,14 @@ export function TrendingTableContent({
                           pumpProjectKeySet.has(registryKey)));
                     return (
                       <TableRow
-                        key={t.tokenAddress ?? `${t.symbol ?? "row"}-${i}`}
                         token={t}
                         frame={reportsMode ? "24h" : frame}
-                        rank={t._rank ?? (pageIndex - 1) * pageSize + i + 1}
+                        rank={
+                          // the place it is at now: rows change places with their price
+                          priceMoves
+                            ? (pageIndex - 1) * pageSize + i + 1
+                            : (t._rank ?? (pageIndex - 1) * pageSize + i + 1)
+                        }
                         liveTicks={liveTicks}
                         onOpenChart={handleOpenChart}
                         currentUserId={currentUserId}
@@ -2596,8 +2825,8 @@ export function TrendingTableContent({
                         }
                       />
                     );
-                  })}
-                </ListFlow>
+                  }}
+                </LiveRows>
               )}
             </div>
           </div>

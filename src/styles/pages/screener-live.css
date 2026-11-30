@@ -1,14 +1,15 @@
-/* RexScreener "alive" list (owner request, round 3): the rows flowing top to bottom (ListFlow.tsx),
-   the live colours of Mcap / change / Price / Volume / Liquidity (liveTone.tsx) and the live trend
-   lines (Token24hSparkline.tsx). Plain unlayered CSS, every rule under .rx-screener (the
+/* RexScreener "alive" list (owner requests): the rows flowing top to bottom and changing places with
+   their price (LiveRows.tsx, liveConveyor.ts), the live colours of Mcap / change / Price / Volume /
+   Liquidity (liveTone.tsx, also in the Golden / Pump Reports) and the live trend lines
+   (Token24hSparkline.tsx). Plain unlayered CSS, every rule under .rx-screener (the
    RexScreenerShell root). Imported from trendingtable/tablecontent/index.tsx.
 
-   What moves is started by ListFlow with the Web Animations API, opacity and transform only, so the
+   What moves is started by LiveRows / liveWave with the Web Animations API, opacity and transform only, so the
    compositor runs everything and the page sleeps in between. Keep it that way: no background-position,
    filter, clip-path, stroke, box-shadow or colour animations in the list (they repaint every frame and
    froze the page), and no CSS @keyframes there either (their events wake React). */
 
-/* ---------------- flow: the clipping window (rows are moved by ListFlow) ---------------- */
+/* ---------------- flow: the clipping window (the items are moved by liveConveyor) ---------------- */
 .rx-screener .rx-flow.is-on {
   /* clip, not hidden: no scroll container, so the sideways-pinned token cells still pin */
   overflow-x: visible;
@@ -21,6 +22,56 @@
 }
 .rx-screener .rx-flow__track {
   position: relative;
+}
+
+/* ---------------- moves: the row that changes places with its price ---------------- */
+.rx-screener .rx-flow__item {
+  position: relative;
+}
+.rx-screener .rx-flow__item[data-moving] {
+  z-index: 4;
+}
+.rx-screener .rx-flow__item[data-moving] > .rx-row {
+  background-color: #0d0d0d;
+}
+.rx-screener .rx-flow .rx-row {
+  position: relative;
+}
+/* its glow (LiveRows fades it out): green climbing, red dropping */
+.rx-screener .rx-flow .rx-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+}
+.rx-screener .rx-flow .rx-row[data-dir="up"]::after {
+  background: linear-gradient(90deg, rgba(69, 227, 163, 0.3), rgba(69, 227, 163, 0.1) 45%, rgba(69, 227, 163, 0.03));
+  box-shadow: inset 3px 0 0 var(--rx-up);
+}
+.rx-screener .rx-flow .rx-row[data-dir="down"]::after {
+  background: linear-gradient(90deg, rgba(255, 122, 122, 0.28), rgba(255, 122, 122, 0.09) 45%, rgba(255, 122, 122, 0.03));
+  box-shadow: inset 3px 0 0 var(--rx-down);
+}
+/* ▲ / ▼ beside the rank */
+.rx-screener .rx-mv {
+  margin-left: 4px;
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0;
+}
+.rx-screener .rx-row[data-dir="up"] .rx-mv {
+  color: var(--rx-up);
+}
+.rx-screener .rx-row[data-dir="up"] .rx-mv::before {
+  content: "▲";
+}
+.rx-screener .rx-row[data-dir="down"] .rx-mv {
+  color: var(--rx-down);
+}
+.rx-screener .rx-row[data-dir="down"] .rx-mv::before {
+  content: "▼";
 }
 
 /* ---------------- live numbers ---------------- */
@@ -39,7 +90,7 @@
   color: var(--rx-down);
 }
 /* unchanged: bright gold at 77% reads as dark gold (#c7a555, 8:1) on the list; the shine takes it to
-   full strength and back, figure after figure (ListFlow SHINE_KF) */
+   full strength and back, figure after figure (liveWave SHINE_KF) */
 .rx-screener .rx-live.is-flat {
   color: #ffd36b;
   opacity: 0.77;
@@ -63,7 +114,7 @@
   }
 }
 /* List: a faint line, and the full-strength line over it in a window. The window slides in from the
-   left while its content slides the other way (ListFlow DRAW_*_KF), so the line is drawn from left to
+   left while its content slides the other way (liveWave DRAW_*_KF), so the line is drawn from left to
    right without repainting. */
 .rx-screener .rx-spark__ghost {
   opacity: 0.3;

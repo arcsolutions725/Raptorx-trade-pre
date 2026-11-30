@@ -116,7 +116,7 @@ type Props = {
   sparklinesFetching?: boolean;
   /**
    * The list's refresh counters: the figures turn green / red / dark gold at each refresh and the
-   * trend line runs live. Not set in the Golden / Pump views (they don't refresh).
+   * trend line runs live (the list, and the Golden / Pump rows and cards).
    */
   liveTicks?: LiveTicks;
   /** Golden program token (registry) or Golden Reports filter — golden generate artwork */
@@ -250,7 +250,7 @@ function TableRowBase({
   /* Live colours (list only). Each figure is compared at its own source's refresh: Mcap / Price come
      with the market overlay; Liquidity, and the 24h change / volume, with the list (/api/trending);
      the 5m / 1h / 6h change / volume with the overlay (the pair's windows). */
-  const live = layout === "row" && liveTicks != null;
+  const live = liveTicks != null;
   const fromList24h = (listValue: unknown) =>
     frame === "24h" && typeof listValue === "number" && Number.isFinite(listValue);
   const chgTick = !live
@@ -684,13 +684,13 @@ function TableRowBase({
                 {marketLoading ? (
                   <span className="rx-skel block h-5 w-24" role="status" aria-label="Loading market cap" />
                 ) : (
-                  formatUsd(mcap)
+                  liveNum(mcapTone, mcapText, 0, mcap)
                 )}
               </dd>
             </div>
             <div>
               <dt>Volume 24h</dt>
-              <dd className="rx-num">{formatUsd(vol)}</dd>
+              <dd className="rx-num">{liveNum(volTone, volText, 1, frameVol)}</dd>
             </div>
           </dl>
 
@@ -720,24 +720,24 @@ function TableRowBase({
                 </div>
                 <div>
                   <dt>Price</dt>
-                  <dd className="rx-num" title={formatUsd(price)}>
-                    {formatUsd(price)}
+                  <dd className="rx-num" title={priceText}>
+                    {liveNum(priceTone, priceText, 2, price)}
                   </dd>
                 </div>
                 <div>
                   <dt>Liquidity</dt>
-                  <dd className="rx-num">{formatUsd(liq)}</dd>
+                  <dd className="rx-num">{liveNum(liqTone, liqText, 3, liq)}</dd>
                 </div>
               </dl>
             </>
           ) : (
             <div className="rx-rp-card__meta">
               <span title="Price">
-                <span className="rx-num text-rx-text-2">{formatUsd(price)}</span>
+                <span className="rx-num text-rx-text-2">{liveNum(priceTone, priceText, 2, price)}</span>
               </span>
               <span title="Liquidity">
                 <CardIco d={ICO_DROP} />
-                <span className="rx-num">{formatUsd(liq)}</span>
+                <span className="rx-num">{liveNum(liqTone, liqText, 3, liq)}</span>
               </span>
               <span title="Token age">
                 <CardIco d={ICO_CLOCK} />
@@ -770,7 +770,7 @@ function TableRowBase({
     <>
       <div
         className={clsx(
-          // rx-row: what ListFlow moves; it marks the rows in view (data-vis)
+          // rx-row: LiveRows slides it when it changes places; liveWave marks the ones in view (data-vis)
           "rx-row group grid items-center border-b border-[rgba(36,36,36,0.7)] text-[13px] text-rx-text transition-colors duration-150 hover:bg-[rgba(255,184,0,0.035)] sm:text-sm",
           SCREENER_GRID_COLS,
           SCREENER_ROW_MIN_W,
@@ -784,6 +784,8 @@ function TableRowBase({
           )}
         >
           {rank}
+          {/* ▲ / ▼ for a few seconds when the price moved the row up / down (LiveRows) */}
+          <span className="rx-mv" aria-hidden="true" />
         </div>
 
         {/* Token: avatar with chain badge, ticker / quote, copy + explorer, name */}
@@ -797,7 +799,8 @@ function TableRowBase({
           )}
           title={displayName}
         >
-          <span className="relative shrink-0">
+          {/* flex: no text line under the image, so rows with and without a logo are equally tall */}
+          <span className="relative flex shrink-0">
             <button
               type="button"
               onClick={openChart}
