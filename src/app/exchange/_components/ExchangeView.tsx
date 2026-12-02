@@ -8,7 +8,7 @@ import Footer from "@/components/ui/layout/Footer";
 import { AskClawFab } from "@/components/ui/AskClawFab";
 import { BuySellPanel } from "@/components/trading/BuySellPanel";
 import { useTrendingTokens, type TrendingToken } from "@/hooks/useTrendingTokens";
-import { PRICE_REFRESH_SECONDS } from "@/lib/contracts/trading";
+import { PRICE_REFRESH_SECONDS, findPayToken } from "@/lib/contracts/trading";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { hrefForExchange, hrefForTokenReport } from "@/lib/appRoutes";
 import { hrefForScreenerToken, isBaseChainId } from "@/lib/rexscreenerRoutes";
@@ -98,9 +98,11 @@ export default function ExchangeView({
   );
   const listSettled = !markets.isLoading;
 
-  // no ?to=: the top market (design: the first token is selected). Locked in once, so the list's
-  // refresh reordering by volume never swaps the token under the user.
-  const topAddress = items[0]?.tokenAddress ?? null;
+  // no ?to=: the top market (design: the first token is selected), skipping WETH / USDC, which are
+  // what you pay with and can't be bought here. Locked in once, so the list's refresh reordering by
+  // volume never swaps the token under the user.
+  const topAddress =
+    items.find((t) => !!t.tokenAddress && !findPayToken(t.tokenAddress))?.tokenAddress ?? null;
   useEffect(() => {
     if (!topAddress) return;
     setTarget((t) => (t.to ? t : { to: topAddress, onBase: true }));

@@ -101,8 +101,9 @@ export function BuySellPanel({
   const address = tokenAddress && ADDRESS_RE.test(tokenAddress) ? tokenAddress : null;
   const isPayment =
     !!address && findPayToken(address) !== undefined;
+  const notOnBase = !!tokenAddress && (!address || !onBase);
   const blocked =
-    tokenAddress && (!address || !onBase)
+    notOnBase
       ? "RaptorX trades Base tokens only. This token isn't on Base."
       : isPayment
         ? "ETH, WETH and USDC are what you pay with. Pick another token to buy or sell."
@@ -115,6 +116,7 @@ export function BuySellPanel({
         name={name ?? null}
         logoUrl={logoUrl ?? null}
         blocked={blocked}
+        notOnBase={notOnBase}
         onChooseToken={onChooseToken}
       />
     </div>
@@ -127,6 +129,7 @@ function SwapForm({
   name,
   logoUrl,
   blocked,
+  notOnBase,
   onChooseToken,
 }: {
   address: string | null;
@@ -134,6 +137,8 @@ function SwapForm({
   name: string | null;
   logoUrl: string | null;
   blocked: string | null;
+  /** the token is on another chain (blocked for that reason, not because it's ETH / WETH / USDC) */
+  notOnBase: boolean;
   onChooseToken?: () => void;
 }) {
   const id = useId();
@@ -407,7 +412,7 @@ function SwapForm({
           <span className="swap__sym">{address || symbolHint ? symbol : "Select token"}</span>
           {onChooseToken ? <ChevronDown className="size-3.5" aria-hidden="true" /> : null}
         </b>
-        <span title={name ?? undefined}>{address ? "Base" : blocked ? "Not on Base" : name || "Base"}</span>
+        <span title={name ?? undefined}>{notOnBase ? "Not on Base" : address || blocked ? "Base" : name || "Base"}</span>
       </span>
     </>
   );

@@ -19,13 +19,26 @@ import { readTokenMeta } from "./chain";
 import { WETH_BASE } from "./config";
 import { zeroExEthPriceUsd } from "./zeroex";
 
-const DEXSCREENER = "https://api.dexscreener.com/tokens/v1/base";
+const DEXSCREENER = "https://api.dexscreener.com";
 const MARKET_TTL_MS = 15_000;
 const FETCH_TIMEOUT_MS = 3_000;
+/**
+ * DexScreener's batch endpoint (tokens/v1) answers with one pool per token, and not always the
+ * deepest: a busy token can come back with a small side pool (the new AERO came back with a $4k
+ * pool while its main pools hold millions). A token whose pool there holds less than this is looked
+ * up again with all its pools (token-pairs/v1), so risk warnings, listing and prices don't rest on
+ * a side pool.
+ */
+const FULL_LOOKUP_BELOW_USD = 100_000;
+/** At most this many full lookups (one request each) per call, so a wallet of small tokens can't fan out. */
+const FULL_LOOKUP_MAX = 8;
 
 export interface MarketData {
   priceUsd: number | null;
-  /** Sum of the USD liquidity of the pools where this is the base token. */
+  /**
+   * Sum of the USD liquidity of the pools where this is the base token: all of them when the batch
+   * answer looked thin (under FULL_LOOKUP_BELOW_USD), else at least the batch pool's.
+   */
   liquidityUsd: number | null;
   logoUrl: string | null;
   /** When the oldest pool was created, if known. */
@@ -79,59 +92,85 @@ export function safeLogoUrl(value: unknown): string | null {
   }
 }
 
-async function fetchMarkets(addresses: string[]): Promise<void> {
+/**
+ * One token's market from DexScreener pools: liquidity summed over the pools where it is the base
+ * token (a pool where it is the quote prices the other token), price, logo and 24h change from the
+ * deepest of them, age from the oldest. NO_MARKET when none has it as the base token.
+ */
+export function marketFromPools(address: string, pools: readonly unknown[]): MarketData {
+  const a = address.toLowerCase();
+  let best: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let bestLiq = -1;
+  let liq = 0;
+  let created: number | null = null;
+  let found = false;
+  for (const p of pools as any[]) { // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (String(p?.baseToken?.address ?? "").toLowerCase() !== a) continue;
+    found = true;
+    const l = num(p?.liquidity?.usd) ?? 0;
+    const c = num(p?.pairCreatedAt);
+    liq += l;
+    if (c != null) created = created == null ? c : Math.min(created, c);
+    if (l > bestLiq) {
+      best = p;
+      bestLiq = l;
+    }
+  }
+  if (!found) return NO_MARKET;
+  return {
+    priceUsd: num(best?.priceUsd),
+    liquidityUsd: liq > 0 ? liq : null,
+    logoUrl: safeLogoUrl(best?.info?.imageUrl),
+    pairCreatedAt: created != null ? new Date(created) : null,
+    change24hPct: pct(best?.priceChange?.h24),
+    pairAddress: POOL_RE.test(String(best?.pairAddress ?? "")) ? String(best.pairAddress) : null,
+    answered: true,
+  };
+}
+
+async function getJson(url: string): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: ctrl.signal });
+    if (!res.ok) throw new Error(`dexscreener ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Up to 30 tokens in one request (tokens/v1): one pool each. */
+async function fetchMarkets(addresses: string[]): Promise<void> {
   const now = Date.now();
   try {
-    const res = await fetch(`${DEXSCREENER}/${addresses.join(",")}`, {
-      headers: { accept: "application/json" },
-      cache: "no-store",
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`dexscreener ${res.status}`);
-    const json: unknown = await res.json();
-    const pairs: any[] = Array.isArray(json) ? json : []; // eslint-disable-line @typescript-eslint/no-explicit-any
-    const wanted = new Set(addresses);
-    const acc = new Map<string, { best: any; bestLiq: number; liq: number; created: number | null }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
-    for (const p of pairs) {
-      const baseAddr = String(p?.baseToken?.address ?? "").toLowerCase();
-      if (!wanted.has(baseAddr)) continue;
-      const liq = num(p?.liquidity?.usd) ?? 0;
-      const created = num(p?.pairCreatedAt);
-      const cur = acc.get(baseAddr) ?? { best: null, bestLiq: -1, liq: 0, created: null };
-      cur.liq += liq;
-      if (created != null) cur.created = cur.created == null ? created : Math.min(cur.created, created);
-      if (liq > cur.bestLiq) {
-        cur.best = p;
-        cur.bestLiq = liq;
-      }
-      acc.set(baseAddr, cur);
-    }
-    for (const a of addresses) {
-      const hit = acc.get(a);
-      marketCache.set(a, {
-        at: now,
-        data: hit
-          ? {
-              priceUsd: num(hit.best?.priceUsd),
-              liquidityUsd: hit.liq > 0 ? hit.liq : null,
-              logoUrl: safeLogoUrl(hit.best?.info?.imageUrl),
-              pairCreatedAt: hit.created != null ? new Date(hit.created) : null,
-              change24hPct: pct(hit.best?.priceChange?.h24),
-              pairAddress: POOL_RE.test(String(hit.best?.pairAddress ?? "")) ? String(hit.best.pairAddress) : null,
-              answered: true,
-            }
-          : NO_MARKET,
-      });
-    }
+    const json = await getJson(`${DEXSCREENER}/tokens/v1/base/${addresses.join(",")}`);
+    const pools = Array.isArray(json) ? json : [];
+    for (const a of addresses) marketCache.set(a, { at: now, data: marketFromPools(a, pools) });
   } catch (err) {
     console.warn("[trading] market data unavailable:", describeError(err));
     // Cache the miss briefly so an outage doesn't make every request wait.
     for (const a of addresses) if (!marketCache.has(a)) marketCache.set(a, { at: now, data: EMPTY });
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/** All of one token's pools (token-pairs/v1). Keeps the batch answer if this fails or finds less. */
+async function fetchAllPools(address: string): Promise<void> {
+  try {
+    const json = await getJson(`${DEXSCREENER}/token-pairs/v1/base/${address}`);
+    if (!Array.isArray(json)) return;
+    const full = marketFromPools(address, json);
+    const prev = marketCache.get(address)?.data;
+    if ((full.liquidityUsd ?? 0) >= (prev?.liquidityUsd ?? 0)) marketCache.set(address, { at: Date.now(), data: full });
+  } catch (err) {
+    console.warn("[trading] pool lookup unavailable:", describeError(err));
+  }
+}
+
+/** Has a market, but the one pool the batch gave holds little: worth a look at all its pools. */
+function looksThin(address: string): boolean {
+  const d = marketCache.get(address)?.data;
+  return !!d && d.liquidityUsd != null && d.liquidityUsd < FULL_LOOKUP_BELOW_USD;
 }
 
 /** Market data for tokens, keyed by lowercase address. ETH maps to WETH's market. */
@@ -144,6 +183,8 @@ export async function getMarkets(addresses: readonly string[]): Promise<Map<stri
     return !hit || now - hit.at > MARKET_TTL_MS;
   });
   for (let i = 0; i < stale.length; i += 30) await fetchMarkets(stale.slice(i, i + 30));
+  // in the callers' order (traded tokens come first), so the cap keeps the ones that matter
+  await Promise.all(stale.filter(looksThin).slice(0, FULL_LOOKUP_MAX).map(fetchAllPools));
   if (marketCache.size > 5_000) {
     for (const [k, v] of marketCache) if (now - v.at > MARKET_TTL_MS * 20) marketCache.delete(k);
   }
