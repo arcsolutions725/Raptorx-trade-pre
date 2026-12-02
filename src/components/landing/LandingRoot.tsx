@@ -73,6 +73,45 @@ export default function LandingRoot({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // IMAGE RETRY: a network switch (VPN, Wi-Fi) cancels every open request, and an <img> cut off
+  // that way stays broken until a reload. Give each landing image two more tries, a little apart.
+  // Event-driven only: nothing runs unless an image fails.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const tries = new WeakMap<HTMLImageElement, number>();
+    const timers = new Set<number>();
+    const retry = (img: HTMLImageElement) => {
+      const n = tries.get(img) ?? 0;
+      const src = img.getAttribute("src");
+      if (n >= 2 || !src || src.startsWith("data:")) return;
+      tries.set(img, n + 1);
+      const t = window.setTimeout(() => {
+        timers.delete(t);
+        if (!img.isConnected) return;
+        // a new URL, so the browser fetches again instead of reusing the failed request
+        const u = new URL(src, window.location.href);
+        u.searchParams.set("retry", String(n + 1));
+        if (img.srcset) img.srcset = img.srcset; // a srcset image picks its file again
+        img.src = u.href;
+      }, 1500 * (n + 1));
+      timers.add(t);
+    };
+    const onError = (e: Event) => {
+      if (e.target instanceof HTMLImageElement) retry(e.target);
+    };
+    // `error` does not bubble; listening in the capture phase still sees it
+    root.addEventListener("error", onError, true);
+    // images that failed before this ran (during hydration)
+    root.querySelectorAll("img").forEach((img) => {
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) retry(img);
+    });
+    return () => {
+      root.removeEventListener("error", onError, true);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
   return (
     <div className="lp" ref={ref}>
       {children}

@@ -121,9 +121,14 @@ export const metadata: Metadata = {
   publisher: "RaptorX",
   category: "Finance",
   classification: "Cryptocurrency Trading Platform",
+  // the designer's icon set (frontend/design/assets): .ico for old browsers, PNGs for the rest
   icons: {
-    icon: "/favicon.png",
-    apple: "/favicon.png",
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-32.png", type: "image/png", sizes: "32x32" },
+      { url: "/favicon-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180" },
   },
   // PWA manifest served statically from /public/manifest.json (required at this
   // exact path by the PWA tooling; single source of truth for install metadata).
