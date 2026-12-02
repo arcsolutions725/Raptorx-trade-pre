@@ -39,7 +39,7 @@ export function TokenPhoneBar({
         <span className="rx-tk-mbar__doc" aria-hidden="true">
           <IconDoc size={14} />
         </span>
-        Intelligence report
+        Intelligence Report
       </button>
       <button
         type="button"

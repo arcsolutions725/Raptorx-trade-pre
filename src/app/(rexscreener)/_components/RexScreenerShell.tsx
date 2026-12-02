@@ -837,8 +837,8 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
               phoneSheetPane === "exchange"
                 ? "Exchange"
                 : phoneSheetPane === "report"
-                  ? "Intelligence report"
-                  : "Exchange and intelligence report"
+                  ? "Intelligence Report"
+                  : "Exchange and Intelligence Report"
             }
             aria-hidden={!showReportSidebar}
             inert={!showReportSidebar}

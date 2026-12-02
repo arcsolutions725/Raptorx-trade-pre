@@ -11,6 +11,14 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 /** The list goes on this long after the finger is up and the scrolling has stopped. */
 const AFTER_MS = 350;
 const POPUP_POLL_MS = 400;
+/**
+ * Scrolled up or down by hand (wheel, finger, scrollbar, owner 2026-12-02: "we should be able to manually
+ * scroll up and down"): the flow stops and the rows go back in order, so rows that already went by can be
+ * scrolled back to. It flows again this long after the last scroll, once the mouse / finger is off the list.
+ */
+const MANUAL_MS = 4000;
+/** A scroll this soon after a wheel / touch / press / key is the trader's (not the page resizing). */
+const INPUT_MS = 1000;
 
 /** Something on top of the page: the list holds still. */
 const POPUP_SEL =
@@ -52,6 +60,8 @@ export function useLiveHold({
   const onHeldRef = useRef<(() => void) | null>(null);
   /** Only the mouse holds the list (the moves go on, the rows at the mouse stay). */
   const mouseOnlyRef = useRef(false);
+  /** Scrolled by hand (MANUAL_MS): the flow shows the rows in order (Conveyor.release). */
+  const manualRef = useRef(false);
   const holdRef = useRef(hold);
   useLayoutEffect(() => {
     holdRef.current = hold;
@@ -64,20 +74,56 @@ export function useLiveHold({
     let touching = false;
     let popup = false;
     let until = 0;
+    let manualUntil = 0;
+    let lastInput = -Infinity;
     let timer = 0;
     const judge = () => {
       const now = performance.now();
+      const manual = now < manualUntil || (manualRef.current && (hovered || touching));
       const stop =
-        touching || popup || focusedRef.current || holdRef.current || document.hidden || now < until;
+        touching || popup || focusedRef.current || holdRef.current || document.hidden || now < until || manual;
       const next = stop || hovered || suspendedRef.current;
       mouseOnlyRef.current = next && !stop;
-      if (now < until) {
+      const wake = Math.max(until, manualUntil);
+      if (now < wake) {
         window.clearTimeout(timer);
-        timer = window.setTimeout(judge, until - now + 10);
+        timer = window.setTimeout(judge, wake - now + 10);
       }
-      if (next === heldRef.current) return;
+      const manualChanged = manual !== manualRef.current;
+      manualRef.current = manual;
+      if (next === heldRef.current) {
+        if (manualChanged) onHeldRef.current?.();
+        return;
+      }
       heldRef.current = next;
       onHeldRef.current?.();
+    };
+    /** The trader scrolls the list up or down by hand. */
+    const byHand = () => {
+      manualUntil = performance.now() + MANUAL_MS;
+      judge();
+    };
+    const onInput = () => {
+      lastInput = performance.now();
+    };
+    const onWheel = (e: WheelEvent) => {
+      onInput();
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) byHand();
+    };
+    let touchX = 0;
+    let touchY = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      onInput();
+      touchX = e.touches[0]?.clientX ?? 0;
+      touchY = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      onInput();
+      const t = e.touches[0];
+      if (!t) return;
+      const dx = Math.abs(t.clientX - touchX);
+      const dy = Math.abs(t.clientY - touchY);
+      if (dy > 6 && dy > dx) byHand();
     };
     judgeRef.current = judge;
     const onEnter = (e: PointerEvent) => {
@@ -104,6 +150,11 @@ export function useLiveHold({
     const onScroll = () => {
       until = performance.now() + AFTER_MS;
       judge();
+    };
+    /** The list's own scroll area (scrollbar dragged, keys): by hand when the trader just did something. */
+    const onVScroll = () => {
+      if (performance.now() - lastInput < INPUT_MS) byHand();
+      else onScroll();
     };
     const onFocusIn = (e: FocusEvent) => {
       // Mouse clicks focus buttons too; only keyboard focus stops the list.
@@ -133,10 +184,19 @@ export function useLiveHold({
     win.addEventListener("focusin", onFocusIn);
     win.addEventListener("focusout", onFocusOut);
     touchRoot.addEventListener("touchstart", onDown, { capture: true, passive: true });
+    touchRoot.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+    touchRoot.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+    // the wheel anywhere in the list's scroll area; a press on the scrollbar, or keys, before it moves
+    const inputRoot: EventTarget = scroller ?? window;
+    inputRoot.addEventListener("wheel", onWheel as EventListener, { passive: true });
+    inputRoot.addEventListener("pointerdown", onInput, { passive: true });
+    inputRoot.addEventListener("keydown", onInput);
     for (const t of ups) window.addEventListener(t, onUp, { passive: true });
-    const scrollers: EventTarget[] = [scroller ?? window, ...(extraScrollRefs ?? []).map((r) => r.current)].filter(
-      (el): el is HTMLElement => !!el,
-    );
+    const vScroller: EventTarget = scroller ?? window;
+    vScroller.addEventListener("scroll", onVScroll, { passive: true });
+    const scrollers: EventTarget[] = (extraScrollRefs ?? [])
+      .map((r) => r.current)
+      .filter((el): el is HTMLElement => !!el && el !== scroller);
     for (const el of scrollers) el.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", judge);
     const poll = window.setInterval(() => {
@@ -156,7 +216,13 @@ export function useLiveHold({
       win.removeEventListener("focusin", onFocusIn);
       win.removeEventListener("focusout", onFocusOut);
       touchRoot.removeEventListener("touchstart", onDown, { capture: true });
+      touchRoot.removeEventListener("touchstart", onTouchStart, { capture: true });
+      touchRoot.removeEventListener("touchmove", onTouchMove, { capture: true });
+      inputRoot.removeEventListener("wheel", onWheel as EventListener);
+      inputRoot.removeEventListener("pointerdown", onInput);
+      inputRoot.removeEventListener("keydown", onInput);
       for (const t of ups) window.removeEventListener(t, onUp);
+      vScroller.removeEventListener("scroll", onVScroll);
       for (const el of scrollers) el.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", judge);
     };
@@ -165,5 +231,5 @@ export function useLiveHold({
   }, [scrollRef, winRef]);
   useEffect(() => judgeRef.current(), [hold]);
 
-  return { heldRef, suspendedRef, judgeRef, focusedRef, onHeldRef, mouseOnlyRef };
+  return { heldRef, suspendedRef, judgeRef, focusedRef, onHeldRef, mouseOnlyRef, manualRef };
 }

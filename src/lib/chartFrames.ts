@@ -3,10 +3,13 @@
  * GeckoTerminal has 1m / 5m / 15m, 1h / 4h and 1D; the sizes between are put together from the next smaller
  * one. 1s is made from the pool's latest trades. The daily sizes use our own daily history (/api/token-candles),
  * which goes back to the token's start, and GeckoTerminal's 180 days when that has nothing.
+ * GeckoTerminal is called from the visitor's browser (~30 calls a minute each): when it refuses or fails, the
+ * minute and hour sizes come from our server (/api/token-candles, Birdeye, cached) instead of "busy".
  */
 import {
   fetchPoolCandles,
   fetchPoolTrades,
+  gtResting,
   type Candle,
   type PoolTrade,
 } from "@/lib/api/geckoterminal";
@@ -123,11 +126,29 @@ function allTime(daily: Candle[]): Candle[] {
   return mergeCandles(daily, 7 * D);
 }
 
-async function fetchDaily(network: string, pool: string, token: string, signal?: AbortSignal): Promise<Candle[]> {
-  const own = fetch(`/api/token-candles?address=${encodeURIComponent(token)}`, { signal })
+/** Our server's candles for a Base token (/api/token-candles): [] when it has none (another chain, no key…). */
+function fetchOwnCandles(token: string, type: string, signal?: AbortSignal): Promise<Candle[]> {
+  if (!/^0x[a-fA-F0-9]{40}$/.test(token)) return Promise.resolve([]);
+  return fetch(`/api/token-candles?address=${encodeURIComponent(token)}&type=${encodeURIComponent(type)}`, { signal })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => (Array.isArray(j?.candles) ? (j.candles as Candle[]) : []))
     .catch(() => [] as Candle[]);
+}
+
+/** Our server's size for each GeckoTerminal timeframe (Birdeye has them all, the in-between ones too). */
+const OWN_TYPE: Partial<Record<ChartFrameId, string>> = {
+  "1m": "1m",
+  "3m": "3m",
+  "5m": "5m",
+  "15m": "15m",
+  "30m": "30m",
+  "1h": "1H",
+  "4h": "4H",
+  "8h": "8H",
+};
+
+async function fetchDaily(network: string, pool: string, token: string, signal?: AbortSignal): Promise<Candle[]> {
+  const own = fetchOwnCandles(token, "1D", signal);
   const gt = fetchPoolCandles(network, pool, token, { unit: "day", aggregate: 1, limit: 1000 }, signal).catch(
     (e: unknown) => e as Error,
   );
@@ -172,16 +193,29 @@ export async function fetchFrameCandles(
   const s = frame.source;
   if (s.kind === "trades") return fetchTradeCandles(network, pool, token, s.step, signal);
   if (s.kind === "gt") {
+    const ownType = OWN_TYPE[frame.id];
+    const fromServer = async (err: unknown): Promise<Candle[]> => {
+      const own = ownType ? await fetchOwnCandles(token, ownType, signal) : [];
+      if (own.length >= 2) return own;
+      throw err;
+    };
+    // refused a moment ago: straight to the server, no waiting on another refusal
+    if (gtResting()) return fromServer(new Error("GeckoTerminal 429 (resting)"));
     const base = s.aggregate * (s.unit === "minute" ? M : H);
     const whole = base === s.step;
-    const list = await fetchPoolCandles(
-      network,
-      pool,
-      token,
-      { unit: s.unit, aggregate: s.aggregate, limit: whole ? 400 : 1000 },
-      signal,
-    );
-    return whole ? list : mergeCandles(list, s.step);
+    try {
+      const list = await fetchPoolCandles(
+        network,
+        pool,
+        token,
+        { unit: s.unit, aggregate: s.aggregate, limit: whole ? 400 : 1000 },
+        signal,
+      );
+      return whole ? list : mergeCandles(list, s.step);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return fromServer(err);
+    }
   }
   const daily = await fetchDaily(network, pool, token, signal);
   if (s.step === "all") {

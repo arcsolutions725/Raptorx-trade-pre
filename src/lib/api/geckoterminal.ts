@@ -35,11 +35,26 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : NaN;
 };
 
+/**
+ * After GeckoTerminal says "too many requests" (429), this visitor's minute is used up: calls fail at once
+ * for a while instead of waiting on another refusal, so the chart goes straight to its fallback
+ * (/api/token-candles) and the trades table to its last answer.
+ */
+const REST_MS = 30_000;
+let restUntil = 0;
+
+/** GeckoTerminal refused this visitor a moment ago (429): calls fail at once until it has rested. */
+export function gtResting(): boolean {
+  return Date.now() < restUntil;
+}
+
 async function gtGet(path: string, signal?: AbortSignal): Promise<any> {
+  if (gtResting()) throw new Error("GeckoTerminal 429 (resting)");
   const r = await fetch(`${GT_BASE}${path}`, {
     headers: { Accept: "application/json" },
     signal,
   });
+  if (r.status === 429) restUntil = Date.now() + REST_MS;
   if (!r.ok) throw new Error(`GeckoTerminal ${r.status}`);
   return r.json();
 }

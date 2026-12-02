@@ -161,6 +161,35 @@ export class Conveyor {
     }
   }
 
+  /**
+   * Every row back in its own place for the trader scrolling the list by hand (#1 at the top, so they can
+   * scroll up to rows that already went by), without the view jumping: the row at the top of the view
+   * stays where it is on screen and the scroll area (`scroller`, or the page) scrolls to it.
+   */
+  release(scroller: HTMLElement | null) {
+    const b = this.built;
+    if (!b) return;
+    // the first row showing: below the top of the scroll area and of the window (the row on its way round
+    // sits just above the window, clipped)
+    const viewTop = Math.max(scroller ? scroller.getBoundingClientRect().top : 0, this.win.getBoundingClientRect().top);
+    let anchor: HTMLElement | null = null;
+    let anchorTop = 0;
+    for (const el of b.items) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= viewTop + 1) continue; // above the view
+      if (!anchor || r.top < anchorTop) {
+        anchor = el;
+        anchorTop = r.top;
+      }
+    }
+    this.drop();
+    if (!anchor) return;
+    const delta = anchor.getBoundingClientRect().top - anchorTop;
+    if (Math.abs(delta) < 0.5) return;
+    if (scroller) scroller.scrollTop += delta;
+    else window.scrollBy(0, delta);
+  }
+
   /** Every row back in its own place. */
   drop() {
     const b = this.built;

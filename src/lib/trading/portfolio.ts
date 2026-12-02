@@ -405,6 +405,9 @@ export async function portfolioHistory(
   const v = await loadView(userId, privyId, wallet);
   const now = nowS(v.at);
   const key = v.wallet === ALL ? ALL : v.wallet.toLowerCase();
+  // This hour's value, recorded now if the hourly job hasn't yet (owner 2026-12-02: the chart was empty for
+  // hours, and for good when the job can't run): the chart starts on the first visit.
+  await recordThisHour(userId, key, v);
   const first = await prisma.portfolioSnapshot.findFirst({
     where: { userId, walletAddress: key },
     orderBy: { at: "asc" },
@@ -444,6 +447,12 @@ export async function portfolioHistory(
       pnlUsd: roundUsd(fresh?.pnlUsd ?? pnl[i]),
     };
   });
+  // the hours recorded since the last point of the grid (up to a step of it), so a new chart doesn't wait
+  // for the grid to reach them
+  const lastGrid = times.length ? times[times.length - 1] : -Infinity;
+  for (const r of rows.filter((x) => nowS(x.at) > lastGrid && nowS(x.at) < now).slice(-RECENT_POINTS)) {
+    points.push({ t: r.at.toISOString(), valueUsd: roundUsd(r.valueUsd), pnlUsd: roundUsd(r.pnlUsd ?? v.totals.totalPnlUsd) });
+  }
   points.push({ t: v.at.toISOString(), valueUsd: v.totals.valueUsd, pnlUsd: v.totals.totalPnlUsd });
   return {
     wallet: v.wallet,
@@ -540,6 +549,26 @@ export async function positionInView(userId: string, privyId: string, wallet: st
 }
 
 /* ---------------------------------------------------------------- snapshots */
+
+/** Recorded hours after the chart's last grid point that are shown as points of their own. */
+const RECENT_POINTS = 48;
+
+/**
+ * Saves this hour's value of the view being looked at, unless the hourly job (recordSnapshots) already did or
+ * something couldn't be read. Never fails the page.
+ */
+async function recordThisHour(userId: string, key: string, v: View): Promise<void> {
+  if (v.partial || !(v.totals.valueUsd > 0)) return;
+  const at = startOfHour(v.at);
+  try {
+    await prisma.portfolioSnapshot.createMany({
+      data: [{ userId, walletAddress: key, at, keep: snapshotKeep(at), valueUsd: v.totals.valueUsd, pnlUsd: v.totals.totalPnlUsd }],
+      skipDuplicates: true,
+    });
+  } catch (err) {
+    console.warn("[portfolio] snapshot on view failed:", describeError(err));
+  }
+}
 
 /** Saves this hour's value of each wallet and of all of them, unless something couldn't be read. */
 export async function recordSnapshots(userId: string, privyId: string): Promise<number> {

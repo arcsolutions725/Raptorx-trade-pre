@@ -459,6 +459,34 @@
   overscroll-behavior: contain;
   background: #0a0908;
 }
+/* Trades / Liquidity scrollbar (owner 2026-12-02): dark track, gold knob, no arrow buttons.
+   Chrome, Edge, Safari: the ::-webkit-scrollbar parts (they ignore them once scrollbar-color is set, so
+   that one is for Firefox only). */
+.rx-tk__tbody::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.rx-tk__tbody::-webkit-scrollbar-track,
+.rx-tk__tbody::-webkit-scrollbar-corner {
+  background: #141210;
+}
+.rx-tk__tbody::-webkit-scrollbar-thumb {
+  background: var(--rx-gold);
+  border: 2px solid #141210;
+  border-radius: 8px;
+}
+.rx-tk__tbody::-webkit-scrollbar-thumb:hover {
+  background: var(--rx-gold-hi);
+}
+.rx-tk__tbody::-webkit-scrollbar-button {
+  display: none;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .rx-tk__tbody {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rx-gold) #141210;
+  }
+}
 /* design css/token.css .trades */
 .rx-tk__table {
   width: 100%;

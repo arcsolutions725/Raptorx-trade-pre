@@ -142,7 +142,7 @@ type ReportPaneHeadProps = {
 
 /** Intelligence report pane head (prototype #report .panel__head). */
 export function ReportPaneHead({
-  title = "Intelligence report",
+  title = "Intelligence Report",
   gold = false,
   onBack,
   backLabel = "Back to Generate Report",
@@ -165,11 +165,11 @@ export function ReportPaneHead({
         </button>
       ) : null}
       <ClawMark size={17} />
-      <div className="panel__title">
+      {/* owner 2026-12-02: just the title, a little bigger (no "Rex Pilot ·" line under it) */}
+      <div className="panel__title panel__title--solo">
         <b>
           <span className={gold ? "t is-gold" : "t"}>{title}</span>
         </b>
-        <span className="panel__sub">Rex Pilot · your AI pilot for everything crypto</span>
       </div>
       {onHistory || onMinimize || onClose ? (
         <div className="sb-head__tools">

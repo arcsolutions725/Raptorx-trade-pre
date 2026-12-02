@@ -39,10 +39,10 @@ export function ParkedPanesRail({
         className="rail-tab"
         onClick={() => onRestore("report")}
         aria-controls={sidebarId}
-        title="Open the intelligence report"
+        title="Open the Intelligence Report"
       >
         <IconDoc size={14} />
-        Intelligence report
+        Intelligence Report
       </button>
       <button
         type="button"

@@ -49,7 +49,7 @@ export function LiveFlow({
   const winRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLElement | null>(null);
   const reduced = useReducedMotion();
-  const { heldRef, focusedRef, onHeldRef } = useLiveHold({ winRef, scrollRef, hold });
+  const { heldRef, focusedRef, onHeldRef, manualRef } = useLiveHold({ winRef, scrollRef, hold });
   const level = useLiveLevel(winRef, !reduced);
   useLiveWave(trackRef, scrollRef, ".rx-flow__item", !reduced && level === 0);
 
@@ -80,6 +80,8 @@ export function LiveFlow({
     conveyorRef.current = c;
     const apply = () => {
       if (focusedRef.current) c.drop();
+      // scrolled by hand: the markets in order, the view where it was
+      else if (manualRef.current) c.release(scrollRef.current);
       else if (!c.on) c.build(0);
       if (heldRef.current) c.pause();
       else c.play();
@@ -93,7 +95,7 @@ export function LiveFlow({
       conveyorRef.current = null;
       win.dataset.flow = "off";
     };
-  }, [flowing, grid, heldRef, focusedRef, onHeldRef]);
+  }, [flowing, grid, heldRef, focusedRef, onHeldRef, manualRef, scrollRef]);
 
   // a new page or list: from the top
   useLayoutEffect(() => {
@@ -141,12 +143,12 @@ export function LiveBar({
   ));
   return (
     <div
-      className={clsx(split ? "rx-split" : "rx-bar", "rx-pm-bar", className)}
+      className={clsx(split ? "rx-split" : "rx-bar", "rx-pm-odds", className)}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <div className="rx-pm-bar__ghost">{spans}</div>
+      <div className="rx-pm-odds__ghost">{spans}</div>
       <div className="rx-spark__win">
         <div className="rx-spark__in">{spans}</div>
       </div>

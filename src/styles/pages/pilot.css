@@ -42,6 +42,9 @@ body.is-resizing .rx-pilot .sb-pane{transition:none}
 .rx-pilot .panel__title b{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;font-weight:600;line-height:1.35;color:var(--rx-text);white-space:nowrap}
 .rx-pilot .panel__title b > .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rx-pilot .panel__sub{font-size:11px;line-height:1.4;color:var(--rx-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* a title on its own (owner 2026-12-02: "Intelligence Report", "Technical Report", no line under them), a little bigger */
+.rx-pilot .panel__title--solo,.rx-ss .panel__title--solo{justify-content:center}
+.rx-pilot .panel__title--solo b,.rx-ss .panel__title--solo b{font-size:16px;letter-spacing:-.005em}
 .rx-pilot .panel-ctl{width:32px;height:32px;border-radius:9px;flex-shrink:0}
 .rx-pilot .sb-head__tools{display:flex;align-items:center;gap:8px;flex-shrink:0}
 

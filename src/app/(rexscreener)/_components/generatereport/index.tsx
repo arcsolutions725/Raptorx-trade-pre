@@ -815,7 +815,7 @@ export function GenerateRexscreenerReport({
         <span className="empty__mark" aria-hidden="true">
           <ClawIco size={34} />
         </span>
-        <b>Intelligence report</b>
+        <b>Intelligence Report</b>
         <p>
           You have no report on {introSymbol || "this token"} yet. Open the Full Report and Claw
           writes one for you.
@@ -1025,12 +1025,12 @@ export function GenerateRexscreenerReport({
                   type="button"
                   className="sb-bar"
                   onClick={() => setContentMinimized(false)}
-                  aria-label="Expand intelligence report"
-                  title="Expand intelligence report"
+                  aria-label="Expand Intelligence Report"
+                  title="Expand Intelligence Report"
                 >
                   <ClawMark size={15} />
                   <span>
-                    Expand <b>Intelligence report</b>
+                    Expand <b>Intelligence Report</b>
                   </span>
                   <IconExpand />
                 </button>
@@ -1136,9 +1136,9 @@ export function GenerateRexscreenerReport({
                   inert={!taOpen}
                 >
                   <ReportPaneHead
-                    title="Technical analysis"
+                    title="Technical Report"
                     gold
-                    backLabel="Back to the intelligence report"
+                    backLabel="Back to the Intelligence Report"
                     onBack={() => setRepTab("report")}
                     onHistory={signedIn ? openHistory : undefined}
                     historyCount={historyCount}
@@ -1294,17 +1294,16 @@ export function GenerateRexscreenerReport({
                   type="button"
                   className="ss-tabbar"
                   onClick={() => setRepTab(taOpen ? "report" : "ta")}
-                  title={taOpen ? "Show the intelligence report" : "Show the technical analysis"}
+                  title={taOpen ? "Show the Intelligence Report" : "Show the Technical Report"}
                 >
                   <ClawMark size={15} />
-                  <span className="panel__title">
+                  <span className="panel__title panel__title--solo">
                     <b>
-                      <span className="t">{taOpen ? "Intelligence report" : "Technical analysis"}</span>
+                      <span className="t">{taOpen ? "Intelligence Report" : "Technical Report"}</span>
                     </b>
-                    <span className="panel__sub">Rex Pilot · your AI pilot for everything crypto</span>
                   </span>
                   {!taOpen && isGeneratingAny ? (
-                    <span className="rx-spin" aria-label="Technical analysis is being written" />
+                    <span className="rx-spin" aria-label="Technical Report is being written" />
                   ) : taOpen ? (
                     <IconDoc size={15} />
                   ) : (
@@ -1322,13 +1321,10 @@ export function GenerateRexscreenerReport({
           <div className="sb-head">
             {sheetPane ? null : closeButton}
             <ClawMark size={17} />
-            <div className="panel__title">
+            <div className="panel__title panel__title--solo">
               <b>
-                <span className="t">Intelligence report</span>
+                <span className="t">Intelligence Report</span>
               </b>
-              <span className="panel__sub">
-                Rex Pilot · your AI pilot for everything crypto
-              </span>
             </div>
             {sheetPane ? closeButton : null}
           </div>

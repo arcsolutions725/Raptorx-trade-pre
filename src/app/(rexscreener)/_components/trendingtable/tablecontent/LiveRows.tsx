@@ -109,7 +109,7 @@ export function LiveRows<T>({
   const winRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const { heldRef, suspendedRef, judgeRef, focusedRef, onHeldRef, mouseOnlyRef } = useLiveHold({
+  const { heldRef, suspendedRef, judgeRef, focusedRef, onHeldRef, mouseOnlyRef, manualRef } = useLiveHold({
     winRef,
     scrollRef,
     extraScrollRefs,
@@ -196,6 +196,9 @@ export function LiveRows<T>({
     const apply = () => {
       if (focusedRef.current) {
         c.drop();
+      } else if (manualRef.current) {
+        // scrolled by hand: the rows in order, the view where it was
+        c.release(scrollRef.current);
       } else if (!c.on) {
         c.build(0);
       }

@@ -152,7 +152,7 @@ export default function PortfolioView() {
         ? "Profit and loss of your RaptorX trades (average cost, fees included)."
         : "Buy or sell on RaptorX and your profit and loss shows here."
       : points.length < 2
-        ? "RaptorX records your value once an hour from now on. The chart appears after a few hours."
+        ? "RaptorX records your value every hour, starting now. The chart fills in from here."
         : valueSince && Date.parse(valueSince) / 1000 > points[0].t - 3600
           ? `Tracking since ${new Date(valueSince).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`
           : "Recorded once an hour.";
