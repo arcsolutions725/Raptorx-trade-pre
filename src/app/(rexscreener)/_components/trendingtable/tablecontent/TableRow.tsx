@@ -26,9 +26,7 @@ import {
 import { LiveText, TONE_HOLD_MS, useLiveTone, type LiveTicks } from "./liveTone";
 import { priceMove } from "./liveMoves";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
-import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
-import { chainFromToken } from "@/lib/rexscreenerRoutes";
 import { hrefForExchange, hrefForTokenReport } from "@/lib/appRoutes";
 import {
   SCREENER_GRID_COLS,
@@ -296,61 +294,10 @@ function TableRowBase({
       text
     );
 
-  const lowerChainId = token?.chainId?.toLowerCase();
-  const isBnbChain = lowerChainId === "bsc" || token?.chainId === "56";
-  const isBaseChain = lowerChainId === "base" || token?.chainId === "8453";
-  const isMonadChain = lowerChainId === "monad" || token?.chainId === "10143";
-  const isRobinhoodChain = lowerChainId === "robinhood";
-  const isEthereumChain =
-    lowerChainId === "ethereum" || lowerChainId === "eth" || token?.chainId === "1";
-
-  const baseCurrency = isBaseChain
-    ? "WETH"
-    : isEthereumChain
-      ? "ETH"
-    : isBnbChain
-      ? "WBNB"
-      : isMonadChain
-        ? "MON"
-        : isRobinhoodChain
-          ? ((token as { quoteSymbol?: string })?.quoteSymbol || "ETH")
-          : "SOL";
-
-  const explorerUrl = isBaseChain
-    ? `https://basescan.org/token/${token?.tokenAddress}`
-    : isEthereumChain
-      ? `https://etherscan.io/token/${token?.tokenAddress}`
-    : isBnbChain
-      ? `https://bscscan.com/token/${token?.tokenAddress}`
-      : isMonadChain
-        ? `https://monadscan.com/address/${token?.tokenAddress}`
-        : isRobinhoodChain
-          ? `https://robinhoodchain.blockscout.com/token/${token?.tokenAddress}`
-          : `https://solscan.io/token/${token?.tokenAddress}`;
-
-  const explorerName = isBaseChain
-    ? "BaseScan"
-    : isEthereumChain
-      ? "Etherscan"
-    : isBnbChain
-      ? "BSCScan"
-      : isMonadChain
-        ? "MonadScan"
-        : isRobinhoodChain
-          ? "Robinhood"
-          : "SolScan";
-
-  const chainBadge = isBaseChain
-    ? { src: "/images/brands/base.webp", label: "Base" as const }
-    : isEthereumChain
-      ? { src: "/images/ETH_light_logo.webp", label: "Ethereum" as const }
-    : isBnbChain
-      ? { src: "/images/bnbchain.png", label: "BNB Chain" as const }
-      : isMonadChain
-        ? { src: "/images/monad.png", label: "Monad" as const }
-        : isRobinhoodChain
-          ? { src: "/images/robinhood.png", label: "Robinhood" as const }
-          : { src: "/images/solana.png", label: "Solana" as const };
+  const baseCurrency = "WETH";
+  const explorerUrl = `https://basescan.org/token/${token?.tokenAddress}`;
+  const explorerName = "BaseScan";
+  const chainBadge = { src: "/images/brands/base.webp", label: "Base" };
 
   const openChart = () => {
     if (token?.tokenAddress && onOpenChart && token) onOpenChart(token);
@@ -464,10 +411,7 @@ function TableRowBase({
                 symbol: token.symbol,
                 name: token.name,
                 logo: logoSrc ?? token.logo,
-                chain: resolveSwapChain({
-                  swapTokenAddress: token.tokenAddress,
-                  token,
-                }),
+                chain: "base",
                 // Same page: chart this token, then open the panel's Exchange on it.
                 onTrade: () => {
                   openChart();
@@ -482,12 +426,11 @@ function TableRowBase({
 
   /* Designer's flow (design/js/app.js, pages.js): Full Report opens the token's Full Report page in a
      new tab; Trade opens the Exchange page on this token. */
-  const chainSeg = chainFromToken(token);
   const reportHref = token.tokenAddress
-    ? hrefForTokenReport(chainSeg, token.tokenAddress)
+    ? hrefForTokenReport("base", token.tokenAddress)
     : null;
   const tradeHref = token.tokenAddress
-    ? hrefForExchange({ to: token.tokenAddress, chain: chainSeg })
+    ? hrefForExchange({ to: token.tokenAddress })
     : null;
 
   /** Full Report + What's New: same controls in rows and cards.
@@ -767,6 +710,7 @@ function TableRowBase({
               version={sparkVersion}
               isFetching={sparklinesFetching}
               variant="area"
+              live={live}
             />
           </div>
         </article>

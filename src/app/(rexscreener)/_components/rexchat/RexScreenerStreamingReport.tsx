@@ -118,7 +118,7 @@ export function RexScreenerStreamingReport({
     [token?.chainId, tokenAddress],
   );
 
-  const dexChain = toDexChainSlug(token?.chainId) ?? "solana";
+  const dexChain = "base";
 
   const mdForDisplay = useMemo(
     () => stripBnbOnlyReportSectionsFromMarkdown(md, isBnbChain),

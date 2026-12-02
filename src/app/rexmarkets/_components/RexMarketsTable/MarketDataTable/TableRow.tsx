@@ -29,7 +29,6 @@ import {
   CheckIcon,
   MarketThumb,
   ReportIcon,
-  VenueBadge,
   formatCents,
 } from "./listUi";
 
@@ -376,7 +375,8 @@ function TableRow({
     [authenticated, handleSignIn, onGenerateClick, market]
   );
 
-  const showMeta = showSourceLogo || !!category;
+  // no venue names on the list (owner, 2026-12-02): they show inside the market
+  const showMeta = !!category;
 
   const cell =
     "flex items-center justify-end whitespace-nowrap px-2.5 py-3 font-mono text-[14px] font-medium tabular-nums tracking-[-.01em]";
@@ -408,7 +408,6 @@ function TableRow({
           </button>
           {showMeta && (
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-rx-text-2">
-              {showSourceLogo && <VenueBadge venue={marketSource} />}
               {category && <span className="truncate">{category}</span>}
             </div>
           )}
@@ -463,11 +462,7 @@ function TableRow({
       </div>
 
       {/* Source - only shown when showSourceColumn is true */}
-      {showSourceColumn && (
-        <div className="flex items-center justify-end px-2.5 py-3 pr-3 sm:pr-1">
-          <VenueBadge venue={marketSource} />
-        </div>
-      )}
+      {showSourceColumn && <div aria-hidden="true" />}
     </div>
     <PaywallModal
       open={showPaywall}

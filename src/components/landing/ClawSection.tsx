@@ -34,18 +34,18 @@ export default function ClawSection() {
       </figure>
       <ul className="pillars">
         <li className="reveal">
-          <b>Built on Proprietary Datasets</b>
+          <b className="lp-gold">Built on Proprietary Datasets</b>
           <span>
             When Claw AI is queried, it leverages data sourced from thousands of private trading telegram groups and
             combines it with open-source intel to give you the most relevant intel in real-time.
           </span>
         </li>
         <li className="reveal" style={cssVars({ "--d": ".08s" })}>
-          <b>On-Demand Research Reports covering Internet Markets 24/7</b>
+          <b className="lp-gold">On-Demand Research Reports covering Internet Markets 24/7</b>
           <span>Every response is a human-friendly research report that you can rely on to deploy capital intelligently.</span>
         </li>
         <li className="reveal" style={cssVars({ "--d": ".16s" })}>
-          <b>From Intel to Trade</b>
+          <b className="lp-gold">From Intel to Trade</b>
           <span>
             Every research report and intel is actionable, empowering traders to directly trade within the platform
             without jumping through multiple hoops or exiting the ecosystem.

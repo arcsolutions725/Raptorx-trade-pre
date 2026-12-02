@@ -1,5 +1,5 @@
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
-import { chainFromToken } from "@/lib/rexscreenerRoutes";
+import { isBaseToken } from "@/lib/rexscreenerRoutes";
 
 /** Align DB `GoldenReportProject.chain` with canonical segments (internal API + trending). */
 export function normGoldenDbChain(chain: string): string {
@@ -36,9 +36,5 @@ export function goldenRegistryKey(
 export function goldenRegistryKeyFromTrendingToken(
   t: TrendingToken,
 ): string | null {
-  const addr = (t.tokenAddress ?? "").trim();
-  if (!addr) return null;
-  const c = chainFromToken(t);
-  if (c === "all") return null;
-  return goldenRegistryKey(c, addr);
+  return isBaseToken(t) ? goldenRegistryKey("base", t.tokenAddress!) : null;
 }

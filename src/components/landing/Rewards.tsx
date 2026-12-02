@@ -17,13 +17,13 @@ export default function Rewards() {
     <section className="rewards" id="rewards" aria-labelledby="rw-title">
       <div className="sec-head reveal">
         <h2 id="rw-title">
-          Climb from Hatchling
+          Climb from
           <br />
-          to Apex.
+          <span className="lp-gold">Hatchling to Apex.</span>
         </h2>
         <p>
           Daily missions pay points for the research you&apos;d do anyway. Points move you up the tiers and up the season
-          leaderboard.
+          leaderboard for juicy rewards.
         </p>
       </div>
       <ol className="tiers reveal" aria-label="Tiers, scrolls sideways" tabIndex={0}>

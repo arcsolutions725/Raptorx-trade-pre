@@ -26,7 +26,7 @@ import { toDexChainSlug } from "@/lib/api/dexscreener";
 import { displayReportSectionTitle } from "@/lib/reportToc";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
 import { ACCOUNT_HUB, hrefForTokenReport } from "@/lib/appRoutes";
-import { normalizeSwapChain, resolveSwapChain } from "@/lib/swapChain";
+import { reportTokenChain, type TokenChain } from "@/lib/tokenChain";
 import {
   IN_SHORT_ID,
   ReportInShort,
@@ -65,7 +65,7 @@ export default function ReportPageView({
   chain,
   address,
 }: {
-  chain: Exclude<Chain, "all">;
+  chain: TokenChain;
   address: string;
 }) {
   const router = useRouter();
@@ -175,7 +175,7 @@ export default function ReportPageView({
     if (mode !== "report" && mode !== "generating") return [];
     return [
       ...(inShort ? [{ id: IN_SHORT_ID, title: "In short" }] : []),
-      ...sections.map((s) => ({ id: s.id, title: displayReportSectionTitle(s.title) })),
+      ...sections.filter((s) => !s.isReportTitle).map((s) => ({ id: s.id, title: displayReportSectionTitle(s.title) })),
     ];
   }, [mode, inShort, sections]);
 
@@ -240,9 +240,7 @@ export default function ReportPageView({
         });
         const j = await res.json().catch(() => ({}));
         const r = j?.report;
-        c =
-          resolveSwapChain({ swapTokenAddress: ca, reportChain: r?.chain, reportContractAddress: ca }) ??
-          normalizeSwapChain(r?.dexData?.chainId);
+        c = reportTokenChain({ contractAddress: ca, chain: r?.chain, dexChainId: r?.dexData?.chainId });
       } catch {
         /* fall through */
       }
@@ -275,15 +273,11 @@ export default function ReportPageView({
   }, [userId, rep.rows, addrN, openOtherReport, router]);
 
   /* ---------- Trade card: rail on desktop, under "In short" below 1024px ---------- */
-  const tradeCard = (inline: boolean) => (
-    <ReportTradeCard
-      symbol={sym}
-      address={address}
-      swapChain={token.swapChain}
-      userId={userId}
-      inline={inline}
-    />
-  );
+  // (Base only: an old report on another chain has nothing to trade here)
+  const tradeCard = (inline: boolean) =>
+    chain === "base" ? (
+      <ReportTradeCard symbol={sym} name={token.name} logo={token.logo} address={address} inline={inline} />
+    ) : null;
   const tradeInline = narrow ? tradeCard(true) : null;
 
   /* ---------- report area ---------- */

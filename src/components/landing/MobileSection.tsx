@@ -25,7 +25,11 @@ export default function MobileSection() {
   return (
     <section className="mobile" aria-labelledby="mb-title">
       <div className="sec-head sec-head--center reveal">
-        <h2 id="mb-title">Desktop or Mobile, the Raptor hunts with you.</h2>
+        <h2 id="mb-title">
+          Desktop or Mobile,
+          <br />
+          <span className="lp-gold">Raptor hunts with you.</span>
+        </h2>
         <p>Hunt with Claw AI 5.0 and trade wherever you go.</p>
       </div>
       <div className="phones" role="group" aria-label="RexScreener, Claw AI 5.0 and a prediction market on a phone">

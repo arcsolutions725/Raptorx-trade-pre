@@ -202,7 +202,9 @@ export function CancelOrderButton({
 
 /* ---------------- venues ---------------- */
 
+/** "crypto": Base tokens traded with the RaptorX wallet; the rest are prediction venues. */
 export type OrdersVenue =
+  | "crypto"
   | "polymarket"
   | "kalshi"
   | "limitless"
@@ -215,6 +217,7 @@ export const ORDERS_VENUES: readonly {
   short?: string;
   logo: string;
 }[] = [
+  { key: "crypto", label: "Crypto", logo: "/images/brands/base.webp" },
   { key: "polymarket", label: "Polymarket", logo: "/images/brands/polymarket.webp" },
   { key: "kalshi", label: "Kalshi", logo: "/images/brands/kalshi.webp" },
   { key: "limitless", label: "Limitless", logo: "/images/brands/limitless.webp" },
@@ -299,6 +302,8 @@ export function VenueTag({ venue }: { venue: OrdersVenue }) {
 /* ---------------- market name ---------------- */
 
 type MarketNameProps = {
+  /** Mark in front of the name (a coin's logo). */
+  icon?: ReactNode;
   title: string;
   /** Second line: outcome, ticker … The venue tag is appended when `venue` is set. */
   sub?: ReactNode;
@@ -317,6 +322,7 @@ type MarketNameProps = {
 
 /** Market title (bold) over an outcome / venue line. Renders a link, a button or plain text. */
 export function MarketName({
+  icon,
   title,
   sub,
   venue,
@@ -337,18 +343,21 @@ export function MarketName({
       </small>
     ) : null;
   const body = (
-    <span>
-      <b>
-        {loading ? (
-          <span
-            className="rx-spin mr-1.5 inline-block size-3 align-[-1px] text-rx-gold"
-            aria-hidden="true"
-          />
-        ) : null}
-        {title}
-      </b>
-      {subLine}
-    </span>
+    <>
+      {icon}
+      <span>
+        <b>
+          {loading ? (
+            <span
+              className="rx-spin mr-1.5 inline-block size-3 align-[-1px] text-rx-gold"
+              aria-hidden="true"
+            />
+          ) : null}
+          {title}
+        </b>
+        {subLine}
+      </span>
+    </>
   );
 
   if (href) {

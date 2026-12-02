@@ -21,7 +21,7 @@ export function gtNetwork(dexChainSlug: string | null | undefined): string | und
   return dexChainSlug ? GT_NETWORK[dexChainSlug.trim().toLowerCase()] : undefined;
 }
 
-/** The pool's page on GeckoTerminal (the "Data by GeckoTerminal" link). */
+/** The pool's page on GeckoTerminal (the links in the Liquidity table). */
 export function gtPoolUrl(network: string, pool: string): string {
   return `https://www.geckoterminal.com/${network}/pools/${pool}`;
 }
@@ -60,17 +60,17 @@ export async function fetchPoolCandles(
   network: string,
   pool: string,
   token: string,
-  opts: { minutes: 1 | 5 | 15; limit?: number },
+  opts: { unit: "minute" | "hour" | "day"; aggregate: number; limit?: number },
   signal?: AbortSignal,
 ): Promise<Candle[]> {
   const q = new URLSearchParams({
-    aggregate: String(opts.minutes),
+    aggregate: String(opts.aggregate),
     limit: String(opts.limit ?? 300),
     currency: "usd",
     token,
   });
   const j = await gtGet(
-    `/networks/${network}/pools/${encodeURIComponent(pool)}/ohlcv/minute?${q}`,
+    `/networks/${network}/pools/${encodeURIComponent(pool)}/ohlcv/${opts.unit}?${q}`,
     signal,
   );
   const list: unknown[] = j?.data?.attributes?.ohlcv_list ?? [];

@@ -12,6 +12,7 @@ import { GoldenTeamUpdatesEditor } from "@/components/golden-report/GoldenTeamUp
 import { ReferralShare } from "@/components/leaderboard/ReferralInput";
 import copy from "copy-to-clipboard";
 import { LogOut, RefreshCw } from "lucide-react";
+import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { useWallet } from "@/contexts/WalletContext";
 import { usePolymarketDepositAddresses } from "@/hooks/usePolymarketDepositAddresses";
 import useSafeDeployment from "@/hooks/useSafeDeployment";
@@ -105,6 +106,9 @@ export default function AccountModal({
   useEffect(() => {
     if (isOpen) setActiveTab(initialTab);
   }, [isOpen, initialTab]);
+  // the RaptorX wallet that trades; until it is known, the one saved on the account
+  const tradingWallet = useTradingWallet({ enabled: isOpen });
+  const baseWallet = tradingWallet.activeAddress ?? currentUser?.ethereumWallet ?? null;
   // "Rank #N" in the profile hero (fetched each time the popup opens)
   const myRank = useLeaderboardRank(currentUser?.id, isOpen);
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
@@ -422,15 +426,15 @@ export default function AccountModal({
                   <ProfileLinks onNavigate={onClose} />
                   <ProfileDetails
                     username={currentUser.username}
-                    baseWallet={currentUser.ethereumWallet}
+                    baseWallet={baseWallet}
                     email={currentUser.email}
                     memberSince={new Date(
                       currentUser.createdAt,
                     ).toLocaleDateString()}
                     copied={copiedAddress === "ethereum"}
                     onCopyWallet={() => {
-                      if (currentUser.ethereumWallet) {
-                        handleCopyAddress(currentUser.ethereumWallet, "ethereum");
+                      if (baseWallet) {
+                        handleCopyAddress(baseWallet, "ethereum");
                       }
                     }}
                   />

@@ -1,15 +1,91 @@
 "use client";
 
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type React from "react";
 import Image from "next/image";
+import copy from "copy-to-clipboard";
+import { cleanReportMarkdown } from "@/lib/reportClean";
+
+/** A contract address in a report: short, the whole one in the tooltip, a click copies it. */
+function ReportAddress({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  return (
+    <button
+      type="button"
+      className="rx-rep-addr"
+      title={copied ? "Copied" : `${address} (click to copy)`}
+      aria-label={copied ? "Address copied" : `Copy address ${address}`}
+      onClick={() => {
+        if (!copy(address)) return;
+        setCopied(true);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1400);
+      }}
+    >
+      {address.slice(0, 6)}…{address.slice(-4)}
+      <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d={copied ? "M5 12l5 5 9-10" : "M9 9h11v11H9zM5 15H4V4h11v1"}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={copied ? 2.6 : 2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
+/** [label](url) · **bold** · *bold* · EVM address or hash · Solana address */
+const INLINE_RE =
+  /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*(.+?)\*\*|\*(\S(?:[^*]*?\S)?)\*|\b(0x[a-fA-F0-9]{40,64})\b|\b(?=[1-9A-HJ-NP-Za-km-z]*\d)(?=[1-9A-HJ-NP-Za-km-z]*[A-Z])(?=[1-9A-HJ-NP-Za-km-z]*[a-z])([1-9A-HJ-NP-Za-km-z]{32,44})\b/g;
+
+/** Report text (already cleaned) as React nodes: nothing from the model reaches the page as HTML. */
+export function renderReportInline(text: string): ReactNode {
+  const s = text.replace(/<\/?[a-z][^>]*>/gi, "");
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of s.matchAll(INLINE_RE)) {
+    const i = m.index ?? 0;
+    if (i > at) out.push(s.slice(at, i));
+    if (m[2]) {
+      out.push(
+        <a key={i} href={m[2]} target="_blank" rel="noopener noreferrer nofollow">
+          {m[1]}
+        </a>,
+      );
+    } else if (m[3] || m[4]) out.push(<strong key={i}>{renderReportInline(m[3] || m[4])}</strong>);
+    else out.push(<ReportAddress key={i} address={m[5] || m[6]} />);
+    at = i + m[0].length;
+  }
+  if (at < s.length) out.push(s.slice(at));
+  return out.length === 1 ? out[0] : out;
+}
+
+/** "**Chain:** Base · **DEX:** Uniswap (v3)": a line of facts, shown as label / value pairs. */
+function factsOf(line: string): { k: string; v: string }[] | null {
+  const parts = line.trim().split(/\s+[·•|]\s+/);
+  if (parts.length < 2) return null;
+  const out: { k: string; v: string }[] = [];
+  for (const p of parts) {
+    const m = /^\*\*([^*]{1,40}?):?\*\*:?\s*(\S.*)$/.exec(p);
+    if (!m) return null;
+    out.push({ k: m[1], v: m[2] });
+  }
+  return out;
+}
 
 /** Same body rendering as Rex Pilot / ChatInterface (not ReactMarkdown). */
 export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
-  const lines = body.split("\n");
-  const toHtml = (s: string) =>
-    s
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*(.*?)\*/g, "<strong>$1</strong>");
+  const lines = cleanReportMarkdown(body).split("\n");
 
   return lines.map((line, idx) => {
     if (!line.trim()) return <div key={idx} className="h-3" />;
@@ -18,8 +94,9 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
         <h3
           key={idx}
           className="rex-report-chat-h3 mt-4 mb-2"
-          dangerouslySetInnerHTML={{ __html: toHtml(line.slice(4)) }}
-        />
+        >
+          {renderReportInline(line.slice(4))}
+        </h3>
       );
     }
     if (line.startsWith("## ")) {
@@ -27,8 +104,9 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
         <h2
           key={idx}
           className="rex-pilot-section-heading mt-4 mb-2"
-          dangerouslySetInnerHTML={{ __html: toHtml(line.slice(3)) }}
-        />
+        >
+          {renderReportInline(line.slice(3))}
+        </h2>
       );
     }
 
@@ -45,16 +123,13 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
           >
             {numbered[1]}.
           </div>
-          <span
-            className="min-w-0 flex-1"
-            dangerouslySetInnerHTML={{ __html: toHtml(numbered[2]) }}
-          />
+          <span className="min-w-0 flex-1">{renderReportInline(numbered[2])}</span>
         </div>
       );
     }
 
     if (/^\*\s+/.test(line)) {
-      const bullet = toHtml(line.replace(/^\*\s+/, ""));
+      const bullet = renderReportInline(line.replace(/^\*\s+/, ""));
       return (
         <div
           key={idx}
@@ -66,17 +141,14 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
           >
             <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
           </div>
-          <span
-            className="min-w-0 flex-1"
-            dangerouslySetInnerHTML={{ __html: bullet }}
-          />
+          <span className="min-w-0 flex-1">{bullet}</span>
         </div>
       );
     }
 
     const trimmed = line.trimStart();
     if (trimmed.startsWith("- ")) {
-      const bullet = toHtml(trimmed.slice(2));
+      const bullet = renderReportInline(trimmed.slice(2));
       return (
         <div
           key={idx}
@@ -88,20 +160,15 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
           >
             <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
           </div>
-          <span
-            className="min-w-0 flex-1"
-            dangerouslySetInnerHTML={{ __html: bullet }}
-          />
+          <span className="min-w-0 flex-1">{bullet}</span>
         </div>
       );
     }
 
     return (
-      <p
-        key={idx}
-        className="rex-pilot-body-text mb-3"
-        dangerouslySetInnerHTML={{ __html: toHtml(line) }}
-      />
+      <p key={idx} className="rex-pilot-body-text mb-3">
+        {renderReportInline(line)}
+      </p>
     );
   });
 }
@@ -110,6 +177,7 @@ type MdBlock =
   | { k: "p" | "h2" | "h3"; text: string }
   | { k: "ul"; items: string[] }
   | { k: "ol"; items: { n: string; text: string }[] }
+  | { k: "facts"; items: { k: string; v: string }[] }
   | { k: "table"; head: string[] | null; rows: string[][] };
 
 const isTableLine = (line: string) => {
@@ -136,12 +204,7 @@ const tableCells = (line: string) =>
  * (styles/pages/screener-side.css `.ss-md`). Claw keeps the original renderer above.
  */
 export function renderScreenerReportMarkdown(body: string): React.ReactNode {
-  const toHtml = (s: string) =>
-    s
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*(.*?)\*/g, "<strong>$1</strong>");
-
-  const lines = body.split("\n");
+  const lines = cleanReportMarkdown(body).split("\n");
   const blocks: MdBlock[] = [];
   const last = () => blocks[blocks.length - 1];
 
@@ -195,6 +258,11 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
       else blocks.push({ k: "ul", items: [bullet] });
       continue;
     }
+    const facts = factsOf(line);
+    if (facts) {
+      blocks.push({ k: "facts", items: facts });
+      continue;
+    }
     blocks.push({ k: "p", text: line });
   }
 
@@ -203,15 +271,34 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
     <div className="ss-md">
       {out.map((b, idx) => {
         if (b.k === "h3")
-          return <h3 key={idx} className="ss-h3" dangerouslySetInnerHTML={{ __html: toHtml(b.text) }} />;
+          return (
+            <h3 key={idx} className="ss-h3">
+              {renderReportInline(b.text)}
+            </h3>
+          );
         if (b.k === "h2")
-          return <h2 key={idx} className="ss-h2" dangerouslySetInnerHTML={{ __html: toHtml(b.text) }} />;
+          return (
+            <h2 key={idx} className="ss-h2">
+              {renderReportInline(b.text)}
+            </h2>
+          );
+        if (b.k === "facts")
+          return (
+            <dl key={idx} className="ss-facts">
+              {b.items.map((f, n) => (
+                <div key={n}>
+                  <dt>{f.k}</dt>
+                  <dd>{renderReportInline(f.v)}</dd>
+                </div>
+              ))}
+            </dl>
+          );
         if (b.k === "ul")
           return (
             <ul key={idx}>
               {b.items.map((it, n) => (
                 <li key={n}>
-                  <span dangerouslySetInnerHTML={{ __html: toHtml(it) }} />
+                  <span>{renderReportInline(it)}</span>
                 </li>
               ))}
             </ul>
@@ -224,7 +311,7 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
                   <span className="ss-ol__n" aria-hidden="true">
                     {it.n}.
                   </span>
-                  <span dangerouslySetInnerHTML={{ __html: toHtml(it.text) }} />
+                  <span>{renderReportInline(it.text)}</span>
                 </li>
               ))}
             </ol>
@@ -242,12 +329,9 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
                   <thead>
                     <tr>
                       {b.head.map((c, n) => (
-                        <th
-                          key={n}
-                          scope="col"
-                          className={numeric[n] ? "n" : undefined}
-                          dangerouslySetInnerHTML={{ __html: toHtml(c) }}
-                        />
+                        <th key={n} scope="col" className={numeric[n] ? "n" : undefined}>
+                          {renderReportInline(c)}
+                        </th>
                       ))}
                     </tr>
                   </thead>
@@ -256,11 +340,9 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
                   {b.rows.map((r, rn) => (
                     <tr key={rn}>
                       {r.map((c, n) => (
-                        <td
-                          key={n}
-                          className={numeric[n] ? "n" : undefined}
-                          dangerouslySetInnerHTML={{ __html: toHtml(c) }}
-                        />
+                        <td key={n} className={numeric[n] ? "n" : undefined}>
+                          {renderReportInline(c)}
+                        </td>
                       ))}
                     </tr>
                   ))}
@@ -269,7 +351,7 @@ export function renderScreenerReportMarkdown(body: string): React.ReactNode {
             </div>
           );
         }
-        return <p key={idx} dangerouslySetInnerHTML={{ __html: toHtml(b.text) }} />;
+        return <p key={idx}>{renderReportInline(b.text)}</p>;
       })}
     </div>
   );

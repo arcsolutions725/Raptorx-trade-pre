@@ -20,9 +20,9 @@ export default function Compare() {
     <section className="compare" aria-labelledby="cmp-title">
       <div className="sec-head sec-head--center reveal">
         <h2 id="cmp-title">
-          Terminals and Social Trading cover specific parts.
+          Stop following.
           <br />
-          RaptorX does it all.
+          Start knowing.
         </h2>
         <p>
           Social trading cannot live with KOL pumps and dumps. Terminals are too complex and built for specific trader

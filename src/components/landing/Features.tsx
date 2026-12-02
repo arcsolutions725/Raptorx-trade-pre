@@ -12,7 +12,9 @@ export default function Features() {
   return (
     <section className="feats" aria-labelledby="feats-title">
       <div className="sec-head reveal">
-        <h2 id="feats-title">Our Flagship Listings Program.</h2>
+        <h2 id="feats-title">
+          Our Flagship <span className="lp-gold">Listings Program.</span>
+        </h2>
         <p>
           We hand-pick tokenized projects across memes and use-cases to list them in our prestigious Golden Reports and
           Pump Reports categories to help traders make better sense of the market. RaptorX holds the Alpha.

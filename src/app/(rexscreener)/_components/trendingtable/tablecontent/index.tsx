@@ -57,7 +57,7 @@ import {
   applyScreenerRowRichCache,
   mergeScreenerTokenMarket,
 } from "@/utils/screenerRowMerge";
-import { hrefForScreenerChain } from "@/lib/rexscreenerRoutes";
+import { hrefForScreenerChain, isBaseToken } from "@/lib/rexscreenerRoutes";
 import {
   REX_SCREENER_REPORTS_EVENT,
   REX_SCREENER_REPORTS_PARAM,
@@ -713,6 +713,75 @@ function mergeReportMarket(
   });
 }
 
+/** Rows with their place in the view (`_rank`); a row whose place didn't change stays the same object. */
+function withRanks(
+  rows: TrendingToken[],
+  known: WeakMap<TrendingToken, { rank: number; row: TrendingToken }>,
+): TrendingToken[] {
+  return rows.map((row, i) => {
+    const was = known.get(row);
+    if (was && was.rank === i + 1) return was.row;
+    const next = { ...row, _rank: i + 1 };
+    known.set(row, { rank: i + 1, row: next });
+    return next;
+  });
+}
+
+/**
+ * The prices of a page of tokens (GET /api/trending/prices): the list's, or a Golden / Pump view's. Read on chain
+ * every PRICE_REFRESH_MS; while the chain can't be read, less often.
+ */
+function useListPrices(
+  chain: string,
+  addresses: string,
+  enabled: boolean,
+  lastLivePricesRef: { current: Map<string, { at: number; usdPrice?: number; marketCap?: number }> },
+) {
+  const lastLiveReadRef = useRef({ chain, at: 0 });
+  return useQuery({
+    queryKey: ["trending-live-prices", chain, addresses],
+    queryFn: async (): Promise<ListPrices> => {
+      const res = await fetch(
+        `/api/trending/prices?chain=${encodeURIComponent(chain)}&a=${encodeURIComponent(addresses)}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) throw new Error(`List prices failed: ${res.status}`);
+      const json = (await res.json()) as {
+        items?: { a: string; p?: number; m?: number; l?: 1 }[];
+      };
+      const items = keepLivePrices(
+        (json.items ?? []).map((it) => ({
+          tokenAddress: it.a,
+          chainId: chain,
+          usdPrice: it.p,
+          marketCap: it.m,
+          livePriced: it.l === 1,
+        })) as OverlayToken[],
+        lastLivePricesRef.current,
+      );
+      const read = lastLiveReadRef.current;
+      if (json.items?.some((it) => it.l === 1)) {
+        lastLiveReadRef.current = { chain, at: Date.now() };
+      }
+      return {
+        live:
+          lastLiveReadRef.current !== read ||
+          (read.chain === chain && Date.now() - read.at < LIVE_READ_KEEP_MS),
+        byAddress: new Map(items.map((it) => [String(it.tokenAddress).toLowerCase(), it])),
+      };
+    },
+    enabled,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === chain ? prev : undefined),
+    structuralSharing: false,
+    retry: false,
+    staleTime: PRICE_REFRESH_MS - 1_000,
+    // (the chain can't be read right now: no need to ask that often)
+    refetchInterval: (q) => (q.state.data?.live ? PRICE_REFRESH_MS : PRICE_REFRESH_SLOW_MS),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /* The live list's row identity and price (LiveRows). */
 const liveRowKey = (t: TrendingToken, i: number) => t.tokenAddress ?? `${t.symbol ?? "row"}-${i}`;
 const liveRowPrice = (t: TrendingToken) => t.usdPrice;
@@ -1064,25 +1133,7 @@ interface TrendingTableContentProps {
 }
 
 function buildChartTitle(t: TrendingToken): string {
-  const lowerChainId = t?.chainId?.toLowerCase();
-  const isBaseChain = lowerChainId === "base" || t?.chainId === "8453";
-  const isBnbChain = lowerChainId === "bsc" || t?.chainId === "56";
-  const isMonadChain = lowerChainId === "monad" || t?.chainId === "10143";
-  const isRobinhoodChain = lowerChainId === "robinhood";
-  const isEthereumChain =
-    lowerChainId === "ethereum" || lowerChainId === "eth" || t?.chainId === "1";
-  const baseCurrency = isBaseChain
-    ? "WETH"
-    : isEthereumChain
-      ? "ETH"
-    : isBnbChain
-      ? "WBNB"
-      : isMonadChain
-        ? "MON"
-        : isRobinhoodChain
-          ? ((t as { quoteSymbol?: string })?.quoteSymbol || "ETH")
-          : "SOL";
-  return `${t?.name ?? t?.symbol ?? "Token"} / ${baseCurrency}`;
+  return `${t?.name ?? t?.symbol ?? "Token"} / WETH`;
 }
 
 export function TrendingTableContent({
@@ -1362,9 +1413,8 @@ export function TrendingTableContent({
   const goldenBaseItems = useMemo(() => {
     const raw = goldenScreenerPayload?.items;
     if (!Array.isArray(raw)) return [];
-    const incoming = raw.filter(
-      (x) => x && typeof x === "object",
-    ) as TrendingToken[];
+    // Base only: RaptorX has no pages for tokens on other chains.
+    const incoming = (raw as TrendingToken[]).filter((x) => isBaseToken(x));
     return applyScreenerRowRichCache(
       incoming,
       goldenRowRichCacheRef.current,
@@ -1374,9 +1424,8 @@ export function TrendingTableContent({
   const pumpBaseItems = useMemo(() => {
     const raw = pumpScreenerPayload?.items;
     if (!Array.isArray(raw)) return [];
-    const incoming = raw.filter(
-      (x) => x && typeof x === "object",
-    ) as TrendingToken[];
+    // Base only: RaptorX has no pages for tokens on other chains.
+    const incoming = (raw as TrendingToken[]).filter((x) => isBaseToken(x));
     return applyScreenerRowRichCache(incoming, pumpRowRichCacheRef.current);
   }, [pumpScreenerPayload]);
 
@@ -1529,6 +1578,9 @@ export function TrendingTableContent({
      20 s), so their figures turn green / red / gold too (owner request). */
   /** The first figures are in: the refreshes may read prices on chain. */
   const reportLiveReadyRef = useRef(false);
+  const lastLivePricesRef = useRef(
+    new Map<string, { at: number; usdPrice?: number; marketCap?: number }>(),
+  );
   const reportBaseRows = goldenReportsOnly
     ? goldenRawItems
     : pumpReportsOnly
@@ -1574,9 +1626,36 @@ export function TrendingTableContent({
   useEffect(() => {
     reportLiveReadyRef.current = reportMarketPayload !== undefined;
   }, [reportMarketPayload]);
+  /* …and their prices read on chain every few seconds, like the list's (owner: the same row and colour rules). */
+  const reportPriceAddresses = useMemo(
+    () =>
+      reportBaseRows
+        .filter((t) => String(t.chainId ?? "base").toLowerCase() === "base")
+        .map((t) => String(t.tokenAddress ?? "").toLowerCase())
+        .filter(Boolean)
+        .sort()
+        .join(","),
+    [reportBaseRows],
+  );
+  const {
+    data: reportPrices,
+    dataUpdatedAt: reportPricesAt,
+    isError: reportPricesFailed,
+  } = useListPrices(
+    "base",
+    reportPriceAddresses,
+    (goldenReportsOnly || pumpReportsOnly) && reportPriceAddresses !== "" && reportMarketFetched,
+    lastLivePricesRef,
+  );
+  const reportPricedRef = useRef(new WeakMap<TrendingToken, PricedRow>());
   const reportLiveRows = useMemo(
-    () => mergeReportMarket(reportBaseRows, reportMarketPayload?.items),
-    [reportBaseRows, reportMarketPayload?.items],
+    () =>
+      withListPrices(
+        mergeReportMarket(reportBaseRows, reportMarketPayload?.items),
+        reportPrices,
+        reportPricedRef.current,
+      ),
+    [reportBaseRows, reportMarketPayload?.items, reportPrices],
   );
 
   /** Sorted, before the search filter. */
@@ -1592,19 +1671,15 @@ export function TrendingTableContent({
 
   const reportsQuery = normalizeReportsQuery(reportsFilter);
 
+  /** (a row whose figures and place didn't change stays the same object: it doesn't render again) */
+  const rankedRef = useRef(new WeakMap<TrendingToken, { rank: number; row: TrendingToken }>());
   const goldenRowsWithRank = useMemo(
-    () =>
-      goldenSortedRows
-        .filter((row) => reportMatches(row, reportsQuery))
-        .map((row, i) => ({ ...row, _rank: i + 1 })),
+    () => withRanks(goldenSortedRows.filter((row) => reportMatches(row, reportsQuery)), rankedRef.current),
     [goldenSortedRows, reportsQuery],
   );
 
   const pumpRowsWithRank = useMemo(
-    () =>
-      pumpSortedRows
-        .filter((row) => reportMatches(row, reportsQuery))
-        .map((row, i) => ({ ...row, _rank: i + 1 })),
+    () => withRanks(pumpSortedRows.filter((row) => reportMatches(row, reportsQuery)), rankedRef.current),
     [pumpSortedRows, reportsQuery],
   );
 
@@ -1632,10 +1707,6 @@ export function TrendingTableContent({
       ] as const,
     [screenerChain, rows],
   );
-  const lastLivePricesRef = useRef(
-    new Map<string, { at: number; usdPrice?: number; marketCap?: number }>(),
-  );
-
   /* The pair's figures (which pool, its windows, first prices); the prices themselves: below. */
   const {
     data: trendingMarketPayload,
@@ -1684,7 +1755,6 @@ export function TrendingTableContent({
   );
 
   /* The prices (owner request: the rows move with every cent, fast): small and often, after the first paint. */
-  const lastLiveReadRef = useRef({ chain: screenerChain, at: 0 });
   const priceAddresses = useMemo(
     () =>
       rows
@@ -1698,54 +1768,16 @@ export function TrendingTableContent({
     data: listPrices,
     dataUpdatedAt: listPricesAt,
     isError: listPricesFailed,
-  } = useQuery({
-    queryKey: ["trending-live-prices", screenerChain, priceAddresses],
-    queryFn: async (): Promise<ListPrices> => {
-      const res = await fetch(
-        `/api/trending/prices?chain=${encodeURIComponent(screenerChain)}&a=${encodeURIComponent(priceAddresses)}`,
-        { cache: "no-store" },
-      );
-      if (!res.ok) throw new Error(`List prices failed: ${res.status}`);
-      const json = (await res.json()) as {
-        items?: { a: string; p?: number; m?: number; l?: 1 }[];
-      };
-      const items = keepLivePrices(
-        (json.items ?? []).map((it) => ({
-          tokenAddress: it.a,
-          chainId: screenerChain,
-          usdPrice: it.p,
-          marketCap: it.m,
-          livePriced: it.l === 1,
-        })) as OverlayToken[],
-        lastLivePricesRef.current,
-      );
-      const read = lastLiveReadRef.current;
-      if (json.items?.some((it) => it.l === 1)) {
-        lastLiveReadRef.current = { chain: screenerChain, at: Date.now() };
-      }
-      return {
-        live:
-          lastLiveReadRef.current !== read ||
-          (read.chain === screenerChain && Date.now() - read.at < LIVE_READ_KEEP_MS),
-        byAddress: new Map(items.map((it) => [String(it.tokenAddress).toLowerCase(), it])),
-      };
-    },
-    enabled:
-      rows.length > 0 &&
+  } = useListPrices(
+    screenerChain,
+    priceAddresses,
+    rows.length > 0 &&
       priceAddresses !== "" &&
       trendingMarketFetched &&
       !goldenReportsOnly &&
       !pumpReportsOnly,
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === screenerChain ? prev : undefined,
-    structuralSharing: false,
-    retry: false,
-    staleTime: PRICE_REFRESH_MS - 1_000,
-    // (the chain can't be read right now: no need to ask that often)
-    refetchInterval: (q) => (q.state.data?.live ? PRICE_REFRESH_MS : PRICE_REFRESH_SLOW_MS),
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-  });
+    lastLivePricesRef,
+  );
 
   const pendingAgeItems = useMemo(() => {
     if (goldenReportsOnly || pumpReportsOnly) return [];
@@ -1839,16 +1871,26 @@ export function TrendingTableContent({
     marketStepRef.current = pricesAt;
   }
   const marketStep = marketStepRef.current;
+  const reportPricesStep = reportPrices
+    ? reportPricesAt
+    : reportPricesFailed || !reportPriceAddresses
+      ? reportMarketUpdatedAt
+      : 0;
+  const reportStepRef = useRef(0);
+  if (reportPricesStep - reportStepRef.current >= PRICE_STEP_MIN_MS) {
+    reportStepRef.current = reportPricesStep;
+  }
+  const reportStep = reportStepRef.current;
   const liveTicks = useMemo<LiveTicks>(
     () =>
       reportsView
         ? {
             list: reportsListTick,
-            // not before the first overlay: its first figures are a new source, not a move
-            market: reportMarketUpdatedAt || undefined,
+            // not before the first prices: they are a new source, not a move
+            market: reportStep || undefined,
           }
         : { list: listTick, market: marketStep || undefined },
-    [reportsView, reportsListTick, reportMarketUpdatedAt, listTick, marketStep],
+    [reportsView, reportsListTick, reportStep, listTick, marketStep],
   );
   /* Trend lines: 24h history + a new point per market refresh (liveSeries.ts). The list waits for the
      overlay (the pair's 6h / 1h / 5m figures) and the Birdeye history before building a row's line. */
@@ -1858,21 +1900,22 @@ export function TrendingTableContent({
     (reportsView ? reportMarketFetched || reportMarketError : marketOverlayReady) &&
       !sparklinesFetching,
     // (not at every price refresh: the line would lose its 24 h to a few minutes of live points)
-    Math.floor((reportsView ? reportMarketUpdatedAt : marketStep) / SPARK_POINT_MS) || null,
+    Math.floor((reportsView ? reportStep : marketStep) / SPARK_POINT_MS) || null,
   );
   const rowTicks = useRowTicks(
     displayRows,
     liveRowKey,
     liveTicks,
-    trendingMarketUpdatedAt,
-    !reportsView,
+    reportsView ? reportMarketUpdatedAt : trendingMarketUpdatedAt,
+    true,
   );
-  /* Rows change places with their price in the list's default order (Volume, highest first). A column the
-     trader sorts by, and search results, keep their own order. */
-  const priceMoves =
-    !reportsView &&
-    !isSearchMode &&
-    (sortField == null || (sortField === "volume" && sortDirection === "desc"));
+  /* Rows change places with their price in the list's default order (Volume, highest first; Golden / Pump:
+     Market cap, highest first). A column the trader sorts by, and search results, keep their own order. */
+  const priceMoves = reportsView
+    ? reportsSort.key === REPORTS_DEFAULT_SORT.key &&
+      reportsSort.dir === REPORTS_DEFAULT_SORT.dir &&
+      !reportsQuery
+    : !isSearchMode && (sortField == null || (sortField === "volume" && sortDirection === "desc"));
 
   /* The Reports filter starts empty on the way in and doesn't outlive the view (it would sit in the
      box as an unsent screener search). Switching Golden <-> Pump keeps it, like the design. */
@@ -2401,7 +2444,7 @@ export function TrendingTableContent({
     : isLoading && rows.length === 0
       ? null
       : `${displayRows.length.toLocaleString("en-US")} token${displayRows.length === 1 ? "" : "s"}`;
-  /** "out of 4,760 tokens" (owner request), once the chain's list has been counted. */
+  /** The 4,760 of "25/4,760 tokens" (owner request), once the chain's list has been counted. */
   const tableTotalLabel =
     tableCountLabel &&
     !isSearchMode &&
@@ -2729,20 +2772,22 @@ export function TrendingTableContent({
                 />
               )}
               {tableCountLabel ? (
-                <div className="rx-num shrink-0 text-[13px] text-rx-text-3" aria-live="polite">
-                  {tableCountLabel}
+                <div className="rx-num shrink-0 whitespace-nowrap text-[13px] text-rx-text-3" aria-live="polite">
                   {tableTotalLabel ? (
                     <>
-                      {" "}
-                      <span className="md:hidden">of</span>
-                      <span className="max-md:hidden">out of</span> {tableTotalLabel}
-                      <span className="max-md:hidden"> tokens</span>
+                      <span aria-hidden="true">
+                        {displayRows.length.toLocaleString("en-US")}/{tableTotalLabel} tokens
+                      </span>
+                      <span className="sr-only">
+                        {displayRows.length.toLocaleString("en-US")} of {tableTotalLabel} tokens
+                      </span>
                     </>
-                  ) : null}
+                  ) : (
+                    tableCountLabel
+                  )}
                 </div>
               ) : null}
-              {/* Timeframe (design/screener.html): no chain buttons here; the chain lists are in the
-                  header search ("RexScreener · Solana", …) and at /base, /solana, … */}
+              {/* Timeframe (design/screener.html): no chain buttons here, RaptorX lists Base only */}
               {reportsMode ? null : <TimeframeSeg value={frame} onChange={setFrame} />}
             </div>
           </div>
@@ -2885,15 +2930,21 @@ export function TrendingTableContent({
                 displayRows.length > 0 &&
                 showReportCards && (
                   <LiveCards
+                    items={displayRows}
+                    keyOf={liveRowKey}
+                    priceOf={liveRowPrice}
+                    tick={liveTicks.market}
+                    moves={priceMoves}
+                    hold={pendingChartToken != null}
+                    resetKey={[goldenReportsOnly ? "golden" : "pump", reportsSort.key, reportsSort.dir, reportsQuery].join("|")}
                     scrollRef={mainScrollRef}
                     className="rx-rp-grid"
                     aria-label={goldenReportsOnly ? "Golden Reports" : "Pump Reports"}
                   >
-                    {displayRows.map((t, i) => {
+                    {(t, i) => {
                       const sk = trendSparklineCacheKey(t);
                       return (
                         <TableRow
-                          key={t.tokenAddress ?? `${t.symbol ?? "card"}-${i}`}
                           layout="card"
                           cardKind={goldenReportsOnly ? "golden" : "pump"}
                           token={t}
@@ -2903,7 +2954,7 @@ export function TrendingTableContent({
                           isAdmin={isAdmin}
                           index={i}
                           showChainBadge
-                          liveTicks={liveTicks}
+                          liveTicks={rowTicks?.get(liveRowKey(t, i)) ?? liveTicks}
                           sparkPoints={sk ? liveSpark.get(sk)?.points : undefined}
                           sparkVersion={sk ? liveSpark.get(sk)?.v : undefined}
                           sparklinesFetching={sparklinesFetching}
@@ -2917,7 +2968,7 @@ export function TrendingTableContent({
                           marketLoading={false}
                         />
                       );
-                    })}
+                    }}
                   </LiveCards>
                 )}
 
@@ -2928,18 +2979,20 @@ export function TrendingTableContent({
                   : !isLoading && !listFailed) &&
                 displayRows.length > 0 &&
                 !showReportCards && (
-                /* The plain list flows top to bottom (#1, #2, #3 …) and its rows change places with their price
-                   (LiveRows.tsx); the Golden / Pump views have the live figures only. */
+                /* The list flows top to bottom (#1, #2, #3 …) and its rows change places with their price
+                   (LiveRows.tsx); the Golden / Pump lists too (owner, 2026-12-02). */
                 <LiveRows
                   items={displayRows}
                   keyOf={liveRowKey}
                   priceOf={liveRowPrice}
                   tick={liveTicks.market}
-                  flow={!reportsMode}
+                  flow
                   moves={priceMoves}
                   hold={pendingChartToken != null || deepLinkTableOverlay !== null || isPageLoading}
                   resetKey={[
-                    reportsMode ? (goldenReportsOnly ? "golden" : "pump") : "list",
+                    reportsMode
+                      ? [goldenReportsOnly ? "golden" : "pump", reportsSort.key, reportsSort.dir, reportsQuery].join(":")
+                      : "list",
                     screenerChain,
                     pageIndex,
                     pageSize,
@@ -2971,7 +3024,7 @@ export function TrendingTableContent({
                         rank={
                           // the place it is at now: rows change places with their price
                           priceMoves
-                            ? (pageIndex - 1) * pageSize + i + 1
+                            ? (reportsMode ? 0 : (pageIndex - 1) * pageSize) + i + 1
                             : (t._rank ?? (pageIndex - 1) * pageSize + i + 1)
                         }
                         liveTicks={rowTicks?.get(liveRowKey(t, i)) ?? liveTicks}
@@ -3011,7 +3064,7 @@ export function TrendingTableContent({
           {/* Pager (shared .rx-pgr) at the end of the list, scrolling with it like the design's page;
               hidden when everything fits on one page. */}
           {!goldenReportsOnly && !pumpReportsOnly && displayRows.length > 0 ? (
-            <div className="px-[var(--rx-gutter)] py-2.5 md:px-0">
+            <div className="px-[var(--rx-gutter)] py-2.5 md:px-0 md:pb-0">
               <ScreenerPager
                 page={pageIndex}
                 pageSize={pageSize}
@@ -3036,9 +3089,9 @@ export function TrendingTableContent({
               />
             </div>
           ) : null}
-          {/* Room for the floating Ask Claw pill below the end of the list (screener.css), so the
+          {/* Room for the floating Ask Claw pill below the end of the list (ask-claw.css), so the
               pager's Next button isn't under it when scrolled to the bottom */}
-          <div aria-hidden="true" className="rx-list-fab-room" />
+          <div aria-hidden="true" className="rx-claw-room" />
         </div>
       </div>
 

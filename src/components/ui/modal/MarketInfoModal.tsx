@@ -67,6 +67,7 @@ import {
   showSuccessNotification,
 } from "@/components/ui/notification";
 import PredictFunMarketInfoPanel from "@/components/ui/modal/PredictFunMarketInfoPanel";
+import { CryptoOrdersPanel, useCryptoOrders } from "@/components/trading/CryptoOrders";
 import { AcctModal, AcctTabs } from "@/components/ui/modal/accountUi";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import {
@@ -114,8 +115,16 @@ const SOLANA_RPC =
   "https://api.mainnet-beta.solana.com";
 
 /** View tabs. "open" (open orders) exists for Polymarket only: it is the one venue with both an
- *  open-orders feed (useActiveOrders) and a cancel call (useClobOrder.cancelOrder). */
-export type OrdersView = "open" | "positions" | "trades";
+ *  open-orders feed (useActiveOrders) and a cancel call (useClobOrder.cancelOrder). "withdrawals"
+ *  exists for Crypto only (the RaptorX wallet). */
+export type OrdersView = "open" | "positions" | "trades" | "withdrawals";
+
+/** The nearest view a venue has. */
+export function viewFor(venue: OrdersVenue, view: OrdersView): OrdersView {
+  if (view === "open" && venue !== "polymarket") return "positions";
+  if (view === "withdrawals" && venue !== "crypto") return "trades";
+  return view;
+}
 
 interface MarketInfoModalProps {
   isOpen: boolean;
@@ -131,6 +140,10 @@ type OrdersPanelProps = MarketInfoModalProps & {
   layout: "modal" | "page";
   /** Page only: venue shown first (default Polymarket). */
   initialVenue?: OrdersVenue;
+  /** Page only: Crypto history of one coin. */
+  token?: string | null;
+  /** Page only: the user picked a venue, a view or cleared the coin (the page keeps the address bar in step). */
+  onSelect?: (venue: OrdersVenue, view: OrdersView, token: string | null) => void;
 };
 
 /** The My orders popup (Header's "My orders", Rex Predictions). */
@@ -145,22 +158,10 @@ const noop = () => {};
  * actions without the dialog frame. Needs WalletProvider + TradingProvider above it for
  * Polymarket (the route's layout mounts them, as Rex Predictions does).
  */
-export function OrdersPagePanel({
-  initialTab,
-  initialVenue,
-}: {
-  initialTab?: OrdersView;
-  initialVenue?: OrdersVenue;
-}) {
-  return (
-    <OrdersPanel
-      isOpen
-      onClose={noop}
-      layout="page"
-      initialTab={initialTab}
-      initialVenue={initialVenue}
-    />
-  );
+export function OrdersPagePanel(
+  props: Pick<OrdersPanelProps, "initialTab" | "initialVenue" | "token" | "onSelect">,
+) {
+  return <OrdersPanel {...props} isOpen onClose={noop} layout="page" />;
 }
 
 const formatDate = (timestamp: number | string) => {
@@ -240,6 +241,8 @@ function OrdersPanel({
   initialTab,
   layout,
   initialVenue,
+  token = null,
+  onSelect,
 }: OrdersPanelProps) {
   const isPage = layout === "page";
   const modalRef = useRef<HTMLDivElement>(null);
@@ -279,17 +282,22 @@ function OrdersPanel({
       : null;
   const [isInitializing, setIsInitializing] = useState(false);
   const [loadingMarketId, setLoadingMarketId] = useState<string | null>(null);
-  const [platformTab, setPlatformTab] = useState<
-    "polymarket" | "kalshi" | "limitless" | "myriad" | "predictfun"
-  >(() => (isPage && initialVenue ? initialVenue : "polymarket"));
+  const [platformTab, setPlatformTab] = useState<OrdersVenue>(() =>
+    isPage && initialVenue ? initialVenue : "polymarket",
+  );
   // Popup: Trades first. Page (design/orders.html): Open orders first, or the tab the link names
   // (open orders exist for Polymarket only, so other venues fall back to Positions).
   const [activeTab, setActiveTab] = useState<OrdersView>(() => {
     if (!isPage) return "trades";
-    const venue = initialVenue ?? "polymarket";
-    const want = initialTab ?? "open";
-    return want === "open" && venue !== "polymarket" ? "positions" : want;
+    return viewFor(initialVenue ?? "polymarket", initialTab ?? "open");
   });
+  // Page: a link to another venue or view while the page is open ("Trade history" in the account popup)
+  useEffect(() => {
+    if (!isPage) return;
+    const venue = initialVenue ?? "polymarket";
+    setPlatformTab(venue);
+    setActiveTab(viewFor(venue, initialTab ?? "open"));
+  }, [isPage, initialVenue, initialTab]);
   // Popup opened from an account link: start on the tab it names.
   useEffect(() => {
     if (!isPage && isOpen && initialTab) setActiveTab(initialTab);
@@ -715,6 +723,8 @@ function OrdersPanel({
   } = useLimitlessPortfolioPositions({
     enabled: isOpen && platformTab === "limitless",
   });
+
+  const crypto = useCryptoOrders(isOpen && platformTab === "crypto");
 
   const myriadModalEnabled = isOpen && platformTab === "myriad";
   const {
@@ -1446,13 +1456,14 @@ function OrdersPanel({
   const selectVenue = (venue: OrdersVenue) => {
     setPlatformTab(venue);
     setConfirmCancelId(null);
-    if (isPage) {
-      if (venue !== "polymarket" && activeTab === "open") setActiveTab("positions");
-    } else if (venue !== "polymarket") setActiveTab("trades");
+    const view = isPage ? viewFor(venue, activeTab) : venue !== "polymarket" ? "trades" : viewFor(venue, activeTab);
+    setActiveTab(view);
+    onSelect?.(venue, view, null);
   };
   const selectView = (view: OrdersView) => {
     setActiveTab(view);
     setConfirmCancelId(null);
+    onSelect?.(platformTab, view, view === "trades" ? token : null);
   };
   /** Market links inside the dialog close it, then route in-app. */
   const openMarket = (href: string) => {
@@ -1494,7 +1505,9 @@ function OrdersPanel({
             ? eoaAddress && !isLoadingMyriadUserMarkets && !myriadUserMarketsError
               ? myriadUserMarketsVisible.length
               : null
-            : null;
+            : platformTab === "crypto"
+              ? crypto.openPositions
+              : null;
 
   const viewTabs: (readonly [OrdersView, ReactNode])[] = [
     ...(platformTab === "polymarket"
@@ -1526,13 +1539,16 @@ function OrdersPanel({
         </>
       ),
     ],
+    ...(platformTab === "crypto" ? [["withdrawals", "Withdrawals"] as const] : []),
   ];
 
   /* Summary strip: only figures the selected venue's data supports. Polymarket has all four
      (positions carry value and P&L, open orders their size and price, the Safe its USDC.e);
      the other venues' position feeds carry no live prices, so they show cash only. */
   const summaryItems: SummaryItem[] = [];
-  if (platformTab === "polymarket") {
+  if (platformTab === "crypto") {
+    summaryItems.push(...crypto.summary);
+  } else if (platformTab === "polymarket") {
     if (polymarketReady) {
       if (!positionsError) {
         summaryItems.push(
@@ -1685,7 +1701,14 @@ function OrdersPanel({
 
   /* The selected venue's list for the selected view (popup body and page board alike). */
   const venueContent =
-        platformTab === "kalshi" ? (
+        platformTab === "crypto" ? (
+          <CryptoOrdersPanel
+            view={activeTab === "open" ? "positions" : activeTab}
+            token={isPage ? token : null}
+            onTokenClear={() => onSelect?.("crypto", "trades", null)}
+            onNavigate={openMarket}
+          />
+        ) : platformTab === "kalshi" ? (
           <>
             {/* Kalshi Trades: user's fill history (PortfolioApi.getFills) */}
             {activeTab === "trades" &&
@@ -2225,7 +2248,7 @@ function OrdersPanel({
           <PredictFunMarketInfoPanel
             isOpen={isOpen}
             onClose={onClose}
-            activeTab={activeTab === "open" ? "positions" : activeTab}
+            activeTab={activeTab === "positions" || activeTab === "open" ? "positions" : "trades"}
             setActiveTab={setActiveTab}
             eoaAddress={eoaAddress}
             signer={ethersSigner}
@@ -2639,7 +2662,7 @@ function OrdersPanel({
         id="orders-title"
         eyebrow="Account"
         title="My orders and positions"
-        description="Your open orders, positions and trade history on Polymarket, Kalshi, Limitless, Myriad and Predict.fun."
+        description="Your open orders, positions and trade history: Base tokens, Polymarket, Kalshi, Limitless, Myriad and Predict.fun."
         tools={<DepositButton onClick={openDeposit} />}
         onClose={onClose}
       />

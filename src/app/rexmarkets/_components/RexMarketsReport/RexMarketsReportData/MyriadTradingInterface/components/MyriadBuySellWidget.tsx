@@ -399,11 +399,7 @@ export default function MyriadBuySellWidget({
       <div className="mk-ticket">
         {/* Mini market head */}
         {marketTitle ? (
-          <TicketHead
-            imageUrl={symbolImageUrl || "/images/myriad.webp"}
-            title={marketTitle}
-            sub="Myriad"
-          />
+          <TicketHead imageUrl={symbolImageUrl} title={marketTitle} />
         ) : null}
 
         {/* Buy / Sell (and the outcome picker on multi-outcome markets) */}

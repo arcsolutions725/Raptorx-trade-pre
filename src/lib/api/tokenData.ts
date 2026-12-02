@@ -22,7 +22,7 @@ export async function getTokenData(
 
     // Fetch DexScreener + CoinGecko data in parallel for speed
     const [dexData, coingeckoData] = await Promise.all([
-      getDexscreenerData(contractAddress),
+      getDexscreenerData(contractAddress, "base"),
       getCoinGeckoData(contractAddress),
     ]);
 

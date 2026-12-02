@@ -4,12 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { enrichWithCreation } from "@/lib/birdeyeTokenCreationInfo";
 import { applyDexMarketOverlay } from "@/lib/dexscreenerMarketData";
-import {
-  getRobinhoodTokens,
-  getRobinhoodTokenByAddress,
-  searchRobinhoodTokens,
-} from "@/lib/robinhoodTokens";
-import { shouldKeepSolanaTrendingToken } from "@/lib/solanaTrendingQuality";
+import { shouldKeepTrendingToken } from "@/lib/trendingQuality";
 
 export const dynamic = "force-dynamic";
 /** The first count of a chain's list (`count_only`) reads up to 100 upstream pages. */
@@ -18,16 +13,10 @@ export const maxDuration = 60;
 // ------- Upstreams -------
 /** Uniblock Direct API (Birdeye provider) for token list + token data used by screener table. */
 const UNIBLOCK_BIRDEYE_BASE = "https://api.uniblock.dev/direct/v1/Birdeye";
-/** Token list: V3 (Base / EVM + Solana). */
+/** Token list: V3. */
 const BIRDEYE_TOKENLIST_V3 = `${UNIBLOCK_BIRDEYE_BASE}/defi/v3/token/list`;
 const BIRDEYE_V3_SEARCH = `${UNIBLOCK_BIRDEYE_BASE}/defi/v3/search`;
 const BIRDEYE_TOKEN_OVERVIEW = `${UNIBLOCK_BIRDEYE_BASE}/defi/token_overview`;
-/** Jupiter Tokens V2 — full verified catalog (one response; avoids Birdeye list rate limits). */
-const JUP_TAG_VERIFIED_PRIMARY =
-  "https://api.jup.ag/tokens/v2/tag?query=verified";
-const JUP_TAG_VERIFIED_LITE =
-  "https://lite-api.jup.ag/tokens/v2/tag?query=verified";
-
 // Birdeye token list V3: https://docs.birdeye.so/reference/get-defi-v3-token-list
 const BIRDEYE_V3_LIST_MAX = 100; // limit 1..100
 const BIRDEYE_V3_OFFSET_LIMIT_MAX_SUM = 10000; // offset + limit <= 10000
@@ -130,17 +119,6 @@ type ListOk = {
 };
 type ListErr = { ok: false; error: string; status: number };
 type ListResult = ListOk | ListErr;
-
-// ------- Caches -------
-/** Cache normalized Jupiter verified rows (shared by set + Solana verified table). */
-const JUP_VERIFIED_CATALOG_TTL_MS = 2 * 60 * 1000; // 2 min — large payload; lowers repeat traffic
-let jupiterVerifiedCatalogCache: { rows: any[]; expiresAt: number } | null =
-  null;
-
-// BNB verified tokens cache (Trust Wallet + PancakeSwap lists)
-const BNB_VERIFIED_TTL_MS = 10 * 60 * 1000; // 10 min
-let BNB_VERIFIED_CACHE: { set: Set<string>; expiresAt: number } | null = null;
-
 // ------- Utils -------
 function createLimiter(concurrency: number) {
   let active = 0;
@@ -203,24 +181,15 @@ function applyTickerSearchResultFilter(rows: any[]): any[] {
   return rows.filter(passesSearchLiquiditySanity);
 }
 
-function filterValidMarketCap(tokens: any[], chain: string): any[] {
-  if (
-    chain === "bsc" ||
-    chain === "base" ||
-    chain === "monad" ||
-    chain === "ethereum"
-  ) {
-    return tokens.filter((token) => {
-      const mc = coerceFiniteNumber(token?.marketCap);
-      if (mc !== undefined && mc > 0) return true;
-      if (chain === "bsc") return false;
-      const liq = coerceFiniteNumber(token?.liquidityUsd);
-      if (liq !== undefined && liq > 0) return true;
-      const vol = coerceFiniteNumber(token?.totalVolume?.["24h"]);
-      return vol !== undefined && vol > 0;
-    });
-  }
-  return tokens;
+function filterValidMarketCap(tokens: any[]): any[] {
+  return tokens.filter((token) => {
+    const mc = coerceFiniteNumber(token?.marketCap);
+    if (mc !== undefined && mc > 0) return true;
+    const liq = coerceFiniteNumber(token?.liquidityUsd);
+    if (liq !== undefined && liq > 0) return true;
+    const vol = coerceFiniteNumber(token?.totalVolume?.["24h"]);
+    return vol !== undefined && vol > 0;
+  });
 }
 
 function toInt(val: any, def: number, min = 0, max = Number.MAX_SAFE_INTEGER) {
@@ -229,18 +198,8 @@ function toInt(val: any, def: number, min = 0, max = Number.MAX_SAFE_INTEGER) {
   return def;
 }
 
-/** Solana mints are base58 and case-sensitive; lowercasing breaks Birdeye (400). EVM = lowercase. */
-function tokenAddressLookupKey(chain: string, address: string): string {
-  const a = String(address || "").trim();
-  if (!a) return "";
-  return chain === "solana" ? a : a.toLowerCase();
-}
-
-/** Param value for Birdeye `address` query (preserve valid Solana casing). */
-function birdeyeTokenAddressParam(chain: string, address: string): string {
-  const a = String(address || "").trim();
-  if (!a) return a;
-  return chain === "solana" ? a : a.toLowerCase();
+function addressKey(address: string): string {
+  return String(address || "").trim().toLowerCase();
 }
 
 function dedupeByAddress(items: any[]) {
@@ -393,81 +352,7 @@ function normalizeTokenlistToken(t: any, chain: string) {
     rank: coerceFiniteNumber(t?.rank),
     verified,
   } as any;
-}
-
-function volumeFromJupiterStats(stats: any): number | undefined {
-  if (!stats || typeof stats !== "object") return undefined;
-  const b = coerceFiniteNumber(stats.buyVolume);
-  const s = coerceFiniteNumber(stats.sellVolume);
-  const sum = (b ?? 0) + (s ?? 0);
-  return sum > 0 ? sum : undefined;
-}
-
-/** Map Jupiter Tokens V2 tag row → same shape as Birdeye token list rows for downstream enrich/sort. */
-function normalizeJupiterVerifiedToken(j: any): any | null {
-  const id = j?.id;
-  if (!id || typeof id !== "string") return null;
-
-  const s5 = j?.stats5m;
-  const s1h = j?.stats1h;
-  const s6h = j?.stats6h;
-  const s24 = j?.stats24h;
-
-  let createdAt: number | undefined;
-  const fp = j?.firstPool?.createdAt;
-  if (typeof fp === "string") {
-    const ms = Date.parse(fp);
-    if (Number.isFinite(ms)) createdAt = Math.floor(ms / 1000);
-  }
-
-  let lastTradeUnixTime: number | undefined;
-  if (typeof j?.updatedAt === "string") {
-    const ms = Date.parse(j.updatedAt);
-    if (Number.isFinite(ms)) lastTradeUnixTime = Math.floor(ms / 1000);
-  }
-
-  const mcap = coerceFiniteNumber(j?.mcap);
-  const fdv = coerceFiniteNumber(j?.fdv);
-
-  return {
-    chainId: "solana",
-    tokenAddress: id,
-    name: j?.name,
-    symbol: j?.symbol,
-    decimals:
-      typeof j?.decimals === "number" && Number.isFinite(j.decimals)
-        ? Math.trunc(j.decimals)
-        : undefined,
-    logo: j?.icon,
-    usdPrice: coerceFiniteNumber(j?.usdPrice),
-    marketCap: mcap ?? fdv,
-    fdv,
-    liquidityUsd: coerceFiniteNumber(j?.liquidity),
-    holders:
-      typeof j?.holderCount === "number" && Number.isFinite(j.holderCount)
-        ? Math.trunc(j.holderCount)
-        : undefined,
-    verified: true,
-    pricePercentChange: {
-      "1h": coerceFiniteNumber(s1h?.priceChange),
-      "24h": coerceFiniteNumber(s24?.priceChange),
-    },
-    volumePercentChange: {
-      "1h": coerceFiniteNumber(s1h?.volumeChange),
-      "24h": coerceFiniteNumber(s24?.volumeChange),
-    },
-    totalVolume: {
-      "5m": volumeFromJupiterStats(s5),
-      "1h": volumeFromJupiterStats(s1h),
-      "6h": volumeFromJupiterStats(s6h),
-      "24h": volumeFromJupiterStats(s24),
-    },
-    createdAt,
-    lastTradeUnixTime,
-  } as any;
-}
-
-function trendingMetricForV3Sort(row: any, sortV3: string): number {
+}function trendingMetricForV3Sort(row: any, sortV3: string): number {
   const tv = row?.totalVolume ?? {};
   const ppc = row?.pricePercentChange ?? {};
   const vpc = row?.volumePercentChange ?? {};
@@ -551,130 +436,7 @@ async function applyLiveMarketData(
     sortTrendingRowsForV3(overlaid, sortV3, sort_type);
   }
   return overlaid;
-}
-
-async function getJupiterVerifiedCatalogNormalized(): Promise<any[] | null> {
-  const now = Date.now();
-  if (
-    jupiterVerifiedCatalogCache &&
-    jupiterVerifiedCatalogCache.expiresAt > now
-  ) {
-    return jupiterVerifiedCatalogCache.rows;
-  }
-
-  const apiKey = process.env.JUPITER_API_KEY || process.env.JUP_API_KEY || "";
-
-  const tryFetch = async (
-    url: string,
-    headers: Record<string, string>
-  ): Promise<any[] | null> => {
-    try {
-      const res = await fetch(url, { cache: "no-store", headers });
-      if (!res.ok) return null;
-      const json = await res.json();
-      return Array.isArray(json) && json.length ? json : null;
-    } catch {
-      return null;
-    }
-  };
-
-  let raw: any[] | null = null;
-  if (apiKey) {
-    raw = await tryFetch(JUP_TAG_VERIFIED_PRIMARY, {
-      "x-api-key": apiKey,
-    });
-  }
-  if (!raw?.length) {
-    raw = await tryFetch(JUP_TAG_VERIFIED_LITE, {});
-  }
-  if (!raw?.length) return null;
-
-  const rows = raw
-    .map((j) => normalizeJupiterVerifiedToken(j))
-    .filter(Boolean) as any[];
-
-  jupiterVerifiedCatalogCache = {
-    rows,
-    expiresAt: now + JUP_VERIFIED_CATALOG_TTL_MS,
-  };
-  return rows;
-}
-
-async function getJupiterVerifiedSet(): Promise<Set<string>> {
-  const rows = await getJupiterVerifiedCatalogNormalized();
-  if (!rows?.length) return new Set();
-  return new Set(
-    rows
-      .map((r) => String(r?.tokenAddress || "").toLowerCase())
-      .filter(Boolean)
-  );
-}
-
-async function loadSolanaVerifiedPageFromJupiter(opts: {
-  offset: number;
-  limit: number;
-  sort_by: string;
-  sort_type: "asc" | "desc";
-  min_liquidity: number;
-  include_creation: boolean;
-  creation_concurrency: number;
-  apiKey: string;
-}): Promise<{
-  finalItems: any[];
-  catalogTotal: number;
-  filteredTotal: number;
-} | null> {
-  const {
-    offset,
-    limit,
-    sort_by,
-    sort_type,
-    min_liquidity,
-    include_creation,
-    creation_concurrency,
-    apiKey,
-  } = opts;
-
-  const catalog = await getJupiterVerifiedCatalogNormalized();
-  if (!catalog?.length) return null;
-
-  const filtered = catalog.filter(
-    (n) =>
-      (n?.liquidityUsd ?? 0) >= min_liquidity &&
-      shouldKeepSolanaTrendingToken(n)
-  );
-  const sortV3 = birdeyeV3SortBy(sort_by);
-  const sorted = [...filtered];
-  sortTrendingRowsForV3(sorted, sortV3, sort_type);
-
-  const pageItems = sorted.slice(offset, offset + limit);
-  const withPricePct = include_creation
-    ? await enrichTokenlistPricePercent24h(pageItems, "solana", apiKey)
-    : pageItems;
-  const enriched = include_creation
-    ? await enrichWithCreation(
-        withPricePct,
-        "solana",
-        apiKey,
-        creation_concurrency
-      )
-    : withPricePct;
-
-  const deduped = dedupeByAddress(enriched);
-  const live = include_creation
-    ? (
-        await applyLiveMarketData(deduped, "solana", sort_by, sort_type)
-      ).filter(shouldKeepSolanaTrendingToken)
-    : deduped.filter(shouldKeepSolanaTrendingToken);
-
-  return {
-    finalItems: live,
-    catalogTotal: catalog.length,
-    filteredTotal: sorted.length,
-  };
-}
-
-// ------- Upstream fetchers -------
+}// ------- Upstream fetchers -------
 async function fetchBirdeyeTokenlistUncached(opts: {
   chain: string;
   limit: number;
@@ -684,6 +446,8 @@ async function fetchBirdeyeTokenlistUncached(opts: {
   min_liquidity: number;
   ui_amount_mode: "raw" | "scaled";
   apiKey: string;
+  /** Give up on a call that takes longer. */
+  timeoutMs?: number;
 }): Promise<ListResult> {
   const {
     chain,
@@ -720,6 +484,7 @@ async function fetchBirdeyeTokenlistUncached(opts: {
           "x-api-key": apiKey,
         },
         cache: "no-store",
+        ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
       });
       if (res.status === 429 && attempt < 2) {
         await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
@@ -866,16 +631,24 @@ async function fetchBirdeyeTokenlist(opts: {
  * Birdeye's v3 list reports no total, and our quality filters drop rows after it, so neither "how many
  * tokens are there" nor "where does page 80 start" can be read off one response. Both come from one
  * count: for every upstream batch of 100, how many tokens pass the filters. It moves slowly, so each
- * batch's number is cached for 6 hours on its own (a run that is cut short resumes where it stopped)
- * and a chain costs at most 100 list calls per 6 hours, only when someone opens it.
+ * batch's number is cached for 6 hours on its own and a chain costs at most 100 list calls per 6 hours.
+ * The whole count may not fit in one request (slow or rate-limited upstream): a request stops at
+ * LIST_COUNT_BUDGET_MS and the next one resumes after the batches already counted.
  */
 const LIST_COUNT_TTL_S = 6 * 60 * 60;
-const LIST_COUNT_CONCURRENCY = 3;
+/** Upstream calls at once; few, so the count doesn't rate-limit the lists people are looking at. */
+const LIST_COUNT_CONCURRENCY = 2;
+const LIST_COUNT_BUDGET_MS = 40_000;
+const LIST_COUNT_CALL_TIMEOUT_MS = 10_000;
+/** Waits before a failed batch is tried again. */
+const LIST_COUNT_BACKOFF_MS = [1_500, 3_000, 6_000];
+/** Upstream answers that mean "the list doesn't go this far", not "try again". */
+const LIST_COUNT_END_STATUSES = new Set([400, 404, 416, 422]);
 const LIST_COUNT_MAX_BATCHES = Math.floor(
   BIRDEYE_V3_OFFSET_LIMIT_MAX_SUM / BIRDEYE_V3_LIST_MAX
 );
 /** After a failed count, leave the upstream alone for a while (per instance). */
-const LIST_COUNT_RETRY_MS = 10 * 60 * 1000;
+const LIST_COUNT_RETRY_MS = 30_000;
 
 type ListCount = {
   /** Tokens that pass the filters in each upstream batch of 100, in order. */
@@ -892,6 +665,24 @@ type ListCountKey = {
   ui_amount_mode: "raw" | "scaled";
 };
 
+let listCountRunning = 0;
+const listCountQueue: (() => void)[] = [];
+/** At most LIST_COUNT_CONCURRENCY upstream calls at once, also when old batches are refreshed together. */
+async function inListCountSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (listCountRunning >= LIST_COUNT_CONCURRENCY) {
+    await new Promise<void>((resolve) => listCountQueue.push(resolve)); // the slot is handed over
+  } else {
+    listCountRunning++;
+  }
+  try {
+    return await run();
+  } finally {
+    const next = listCountQueue.shift();
+    if (next) next();
+    else listCountRunning--;
+  }
+}
+
 const countListBatchCached = unstable_cache(
   async (
     chain: string,
@@ -901,21 +692,23 @@ const countListBatchCached = unstable_cache(
     ui_amount_mode: "raw" | "scaled",
     batch: number
   ): Promise<{ passed: number; ended: boolean }> => {
-    const listed = await fetchBirdeyeTokenlistUncached({
-      chain,
-      limit: BIRDEYE_V3_LIST_MAX,
-      offset: batch * BIRDEYE_V3_LIST_MAX,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      apiKey: process.env.UNIBLOCK_API_KEY || "",
-    });
+    const listed = await inListCountSlot(() =>
+      fetchBirdeyeTokenlistUncached({
+        chain,
+        limit: BIRDEYE_V3_LIST_MAX,
+        offset: batch * BIRDEYE_V3_LIST_MAX,
+        sort_by,
+        sort_type,
+        min_liquidity,
+        ui_amount_mode,
+        apiKey: process.env.UNIBLOCK_API_KEY || "",
+        timeoutMs: LIST_COUNT_CALL_TIMEOUT_MS,
+      })
+    );
     if (!listed.ok) throw new Error(`list-count:${listed.status}`); // not cached
     const kept = filterValidMarketCap(
-      listed.tokens.map((t) => normalizeTokenlistToken(t, chain)),
-      chain
-    ).filter(shouldKeepSolanaTrendingToken);
+      listed.tokens.map((t) => normalizeTokenlistToken(t, chain))
+    ).filter(shouldKeepTrendingToken);
     return {
       passed: dedupeByAddress(kept).length,
       ended:
@@ -928,36 +721,62 @@ const countListBatchCached = unstable_cache(
   { revalidate: LIST_COUNT_TTL_S, tags: ["trending-list-count"] }
 );
 
-async function buildListCount(k: ListCountKey): Promise<ListCount> {
+/** One batch, tried again while there is time. `cut`: the upstream lists no further than this. */
+async function countListBatch(
+  k: ListCountKey,
+  batch: number,
+  deadline: number
+): Promise<{ passed: number; ended: boolean; cut?: boolean }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await countListBatchCached(
+        k.chain,
+        k.sort_by,
+        k.sort_type,
+        k.min_liquidity,
+        k.ui_amount_mode,
+        batch
+      );
+    } catch (e) {
+      const status = Number(/^list-count:(\d+)$/.exec(e instanceof Error ? e.message : "")?.[1]);
+      if (batch > 0 && LIST_COUNT_END_STATUSES.has(status)) {
+        return { passed: 0, ended: true, cut: true };
+      }
+      const wait = LIST_COUNT_BACKOFF_MS[attempt];
+      if (wait === undefined || Date.now() + wait >= deadline) throw e;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+/** The count, or null when the time ran out (what was counted is cached: call again to go on). */
+async function buildListCount(k: ListCountKey): Promise<ListCount | null> {
+  const deadline = Date.now() + LIST_COUNT_BUDGET_MS;
   const passed: number[] = [];
   let ended = false;
+  let capped = false;
   for (
     let start = 0;
     start < LIST_COUNT_MAX_BATCHES && !ended;
     start += LIST_COUNT_CONCURRENCY
   ) {
+    if (Date.now() >= deadline) return null;
     const size = Math.min(LIST_COUNT_CONCURRENCY, LIST_COUNT_MAX_BATCHES - start);
-    const rows = await Promise.all(
-      Array.from({ length: size }, (_, i) =>
-        countListBatchCached(
-          k.chain,
-          k.sort_by,
-          k.sort_type,
-          k.min_liquidity,
-          k.ui_amount_mode,
-          start + i
-        )
-      )
+    // settled, not all: a batch that was counted is cached even when the one beside it failed
+    const rows = await Promise.allSettled(
+      Array.from({ length: size }, (_, i) => countListBatch(k, start + i, deadline))
     );
     for (const r of rows) {
-      passed.push(r.passed);
-      if (r.ended) {
+      if (r.status === "rejected") throw r.reason;
+      passed.push(r.value.passed);
+      if (r.value.ended) {
         ended = true;
+        capped = r.value.cut === true;
         break;
       }
     }
   }
-  return { passed, total: passed.reduce((a, b) => a + b, 0), capped: !ended };
+  return { passed, total: passed.reduce((a, b) => a + b, 0), capped: capped || !ended };
 }
 
 const listCounts = new Map<
@@ -965,9 +784,12 @@ const listCounts = new Map<
   { value?: ListCount; at: number; running?: Promise<ListCount | null>; failedAt?: number }
 >();
 
+const listCountKey = (k: ListCountKey) =>
+  [k.chain, k.sort_by, k.sort_type, k.min_liquidity, k.ui_amount_mode].join("|");
+
 /** The count for a chain's list (null: not available now). Concurrent callers share one run. */
 function getListCount(k: ListCountKey): Promise<ListCount | null> {
-  const key = [k.chain, k.sort_by, k.sort_type, k.min_liquidity, k.ui_amount_mode].join("|");
+  const key = listCountKey(k);
   const now = Date.now();
   const hit = listCounts.get(key);
   if (hit?.value && now - hit.at < LIST_COUNT_TTL_S * 1000) return Promise.resolve(hit.value);
@@ -977,8 +799,13 @@ function getListCount(k: ListCountKey): Promise<ListCount | null> {
   }
   const running = buildListCount(k)
     .then((value) => {
-      listCounts.set(key, { value, at: Date.now() });
-      return value;
+      if (value) {
+        listCounts.set(key, { value, at: Date.now() });
+        return value;
+      }
+      // out of time: the last count until the next call finishes this one
+      listCounts.set(key, { value: hit?.value, at: hit?.at ?? 0 });
+      return hit?.value ?? null;
     })
     .catch((e) => {
       console.warn("trending list count failed:", e instanceof Error ? e.message : e);
@@ -997,101 +824,18 @@ function getListCountSoon(k: ListCountKey, ms: number): Promise<ListCount | null
   ]);
 }
 
-/** `{ total, capped }` of a chain's list (total null: unknown). */
+/** `{ total, capped }` of a chain's list (total null: not counted yet, ask again in `retryAfter` seconds). */
 async function handleListTotal(k: ListCountKey) {
-  let total: number | null = null;
-  let capped = false;
-  if (k.chain === "robinhood") {
-    total = (await getRobinhoodTokens()).length;
-  } else if (k.chain !== "all") {
-    const count = await getListCount(k);
-    total = count?.total ?? null;
-    capped = count?.capped ?? false;
-  }
-  const res = NextResponse.json({ chain: k.chain, total, capped });
+  const count = await getListCount(k);
+  const failed = listCounts.get(listCountKey(k))?.failedAt !== undefined;
+  const res = NextResponse.json({
+    chain: k.chain,
+    total: count?.total ?? null,
+    capped: count?.capped ?? false,
+    ...(count ? {} : { retryAfter: failed ? LIST_COUNT_RETRY_MS / 1000 : 2 }),
+  });
   res.headers.set("Cache-Control", "no-store");
   return res;
-}
-
-// ------- BNB Verified Tokens (Trust Wallet + PancakeSwap) -------
-async function getBnbVerifiedSet(): Promise<Set<string>> {
-  const now = Date.now();
-  if (BNB_VERIFIED_CACHE && BNB_VERIFIED_CACHE.expiresAt > now) {
-    return BNB_VERIFIED_CACHE.set;
-  }
-
-  try {
-    const addresses = new Set<string>();
-
-    // Fetch Trust Wallet's BNB token list
-    const trustWalletUrl =
-      "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/smartchain/tokenlist.json";
-
-    // Fetch PancakeSwap's default token list
-    const pancakeSwapUrl =
-      "https://tokens.pancakeswap.finance/pancakeswap-extended.json";
-
-    const [trustRes, pancakeRes] = await Promise.allSettled([
-      fetch(trustWalletUrl, { cache: "no-store" }),
-      fetch(pancakeSwapUrl, { cache: "no-store" }),
-    ]);
-
-    // Parse Trust Wallet list
-    if (trustRes.status === "fulfilled" && trustRes.value.ok) {
-      try {
-        const data = await trustRes.value.json();
-        const tokens = data?.tokens || [];
-        for (const token of tokens) {
-          const addr = token?.address;
-          if (addr && typeof addr === "string") {
-            addresses.add(addr.toLowerCase());
-          }
-        }
-      } catch (e) {
-        console.warn("Failed to parse Trust Wallet BNB list:", e);
-      }
-    }
-
-    // Parse PancakeSwap list
-    if (pancakeRes.status === "fulfilled" && pancakeRes.value.ok) {
-      try {
-        const data = await pancakeRes.value.json();
-        const tokens = data?.tokens || [];
-        for (const token of tokens) {
-          // Only BNB chain tokens (chainId 56)
-          if (token?.chainId === 56) {
-            const addr = token?.address;
-            if (addr && typeof addr === "string") {
-              addresses.add(addr.toLowerCase());
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("Failed to parse PancakeSwap BNB list:", e);
-      }
-    }
-
-    BNB_VERIFIED_CACHE = {
-      set: addresses,
-      expiresAt: now + BNB_VERIFIED_TTL_MS,
-    };
-    return addresses;
-  } catch (error) {
-    console.error("Error fetching BNB verified lists:", error);
-    // Fallback to stale cache or empty set
-    return BNB_VERIFIED_CACHE?.set ?? new Set<string>();
-  }
-}
-
-/** Birdeye `chain` query param for /defi/v3/search (not always same as `x-chain` token routes). */
-function birdeyeSearchChainQuery(chain: string): string {
-  const c = (chain || "solana").toLowerCase();
-  if (c === "bsc" || c === "56") return "bsc";
-  if (c === "base" || c === "8453") return "base";
-  if (c === "ethereum" || c === "eth" || c === "1") return "ethereum";
-  if (c === "monad" || c === "10143") return "monad";
-  if (c === "all") return "all";
-  return "solana";
 }
 
 function extractBirdeyeSearchTokenRows(json: any): any[] {
@@ -1146,11 +890,9 @@ async function birdeyeSearchPage(opts: {
   strategy: BirdeyeSearchStrategy;
   verifiedOnly: boolean;
 }): Promise<any[]> {
-  const chainQ = birdeyeSearchChainQuery(opts.chain);
-  const xChain = chainQ === "all" ? "solana" : chainQ;
   const url = new URL(BIRDEYE_V3_SEARCH);
   url.searchParams.set("keyword", opts.keyword);
-  url.searchParams.set("chain", chainQ);
+  url.searchParams.set("chain", "base");
   url.searchParams.set("target", "token");
   url.searchParams.set("search_mode", opts.strategy.search_mode);
   url.searchParams.set("search_by", opts.strategy.search_by);
@@ -1158,12 +900,6 @@ async function birdeyeSearchPage(opts: {
   url.searchParams.set("sort_type", "desc");
   url.searchParams.set("limit", String(opts.limit));
   url.searchParams.set("offset", String(opts.offset));
-  if (chainQ === "solana" || chainQ === "all") {
-    url.searchParams.set("ui_amount_mode", "scaled");
-  }
-  if (opts.verifiedOnly && (chainQ === "solana" || chainQ === "all")) {
-    url.searchParams.set("verify_token", "true");
-  }
 
   try {
     const res = await fetch(url.toString(), {
@@ -1171,7 +907,7 @@ async function birdeyeSearchPage(opts: {
       headers: {
         accept: "application/json",
         "x-api-key": opts.apiKey,
-        "x-chain": xChain,
+        "x-chain": "base",
       },
       cache: "no-store",
     });
@@ -1253,17 +989,6 @@ async function fetchBirdeyeSearchWindow(opts: {
   }
   return out;
 }
-
-function chainFromBirdeyeSearchNetwork(net: unknown): string {
-  const n = String(net || "solana").toLowerCase();
-  if (n === "solana") return "solana";
-  if (n === "bsc" || n === "bnb") return "bsc";
-  if (n === "base") return "base";
-  if (n === "ethereum" || n === "eth") return "ethereum";
-  if (n === "monad") return "monad";
-  return "solana";
-}
-
 function preferExactTickerMatch(rows: any[], keyword: string): any[] {
   const q = keyword.trim().toLowerCase().replace(/^\$/, "");
   if (!q) return rows;
@@ -1328,45 +1053,6 @@ async function collectTickerSearchPage(opts: {
 
   return { items: [], hasMore: false };
 }
-
-async function buildSolanaTickerSearchPage(
-  search_query: string,
-  apiKey: string,
-  limit: number,
-  offset: number
-): Promise<{ items: any[]; hasMore: boolean }> {
-  return collectTickerSearchPage({
-    keyword: search_query,
-    apiKey,
-    birdeyeOffset: offset,
-    limit,
-    chainFetch: "solana",
-    sort_by: "volume_24h_usd",
-    normalizeRows: (rows) =>
-      rows.map((r) => normalizeTokenlistToken(r, "solana")),
-  });
-}
-
-async function buildAllChainsTickerSearchPage(
-  search_query: string,
-  apiKey: string,
-  limit: number,
-  offset: number
-): Promise<{ items: any[]; hasMore: boolean }> {
-  return collectTickerSearchPage({
-    keyword: search_query,
-    apiKey,
-    birdeyeOffset: offset,
-    limit,
-    chainFetch: "all",
-    sort_by: "volume_24h_usd",
-    normalizeRows: (rows) =>
-      rows.map((r) =>
-        normalizeTokenlistToken(r, chainFromBirdeyeSearchNetwork(r?.network))
-      ),
-  });
-}
-
 async function tickerSearchRowsFromBirdeyeV3Paged(
   search_query: string,
   chain: string,
@@ -1383,31 +1069,12 @@ async function tickerSearchRowsFromBirdeyeV3Paged(
     sort_by: "volume_24h_usd",
     normalizeRows: (rows) => {
       let normalized = rows.map((t) => normalizeTokenlistToken(t, chain));
-      let filtered = filterValidMarketCap(normalized, chain);
+      let filtered = filterValidMarketCap(normalized);
       if (!filtered.length && normalized.length) filtered = normalized;
       return filtered;
     },
   });
 }
-
-// ------- Batch Birdeye Overview fetch for mints -------
-async function fetchOverviewsForMints(opts: {
-  mints: string[];
-  chain: string;
-  apiKey: string;
-  concurrency?: number;
-}): Promise<any[]> {
-  const { mints, chain, apiKey, concurrency = 8 } = opts;
-  const limiter = createLimiter(concurrency);
-  const out = await Promise.all(
-    mints.map((mint) =>
-      limiter(() => fetchBirdeyeTokenOverview(mint, chain, apiKey))
-    )
-  );
-  // filter nulls
-  return out.filter(Boolean);
-}
-
 function hasUsableCreationTimestamp(ts: unknown): boolean {
   return typeof ts === "number" && Number.isFinite(ts) && ts > 946684800;
 }
@@ -1442,10 +1109,10 @@ async function enrichTokenlistPricePercent24h(
   for (const n of need) {
     const raw = String(n.tokenAddress || "").trim();
     if (!raw) continue;
-    const dedupeKey = tokenAddressLookupKey(chain, raw);
+    const dedupeKey = addressKey(raw);
     if (!dedupeKey || mintSeen.has(dedupeKey)) continue;
     mintSeen.add(dedupeKey);
-    mintList.push(birdeyeTokenAddressParam(chain, raw));
+    mintList.push(addressKey(raw));
   }
   if (!mintList.length) return items;
 
@@ -1464,12 +1131,12 @@ async function enrichTokenlistPricePercent24h(
   for (const { mint, data } of pairs) {
     if (!data) continue;
     const norm = normalizeBirdeyeTokenOverview(data, chain);
-    const keyFromMint = tokenAddressLookupKey(chain, mint);
+    const keyFromMint = addressKey(mint);
     const keys: string[] = [];
     if (keyFromMint) keys.push(keyFromMint);
     const ret = norm?.tokenAddress;
     if (ret) {
-      const k2 = tokenAddressLookupKey(chain, ret);
+      const k2 = addressKey(ret);
       if (k2 && k2 !== keyFromMint) keys.push(k2);
     }
     if (!keys.length) continue;
@@ -1487,7 +1154,7 @@ async function enrichTokenlistPricePercent24h(
   if (!byAddrPrice.size && !byAddrCreated.size) return items;
 
   return items.map((row) => {
-    const key = tokenAddressLookupKey(chain, String(row?.tokenAddress || ""));
+    const key = addressKey(String(row?.tokenAddress || ""));
     const p24 = key ? byAddrPrice.get(key) : undefined;
     const createdFromOv = key ? byAddrCreated.get(key) : undefined;
 
@@ -1554,43 +1221,6 @@ async function fetchBirdeyeTokenOverview(
 }
 
 // ------- Search Handler -------
-/**
- * Search response for Robinhood Chain rows (already in trending-row shape —
- * no Birdeye enrichment applies, so this skips handleTokenSearch's tail).
- */
-function robinhoodSearchResponse(opts: {
-  items: any[];
-  search_query: string;
-  search_type: "ticker" | "address";
-  limit: number;
-  offset: number;
-}): NextResponse {
-  const { items, search_query, search_type, limit, offset } = opts;
-  const page = items.slice(offset, offset + limit);
-  const res = NextResponse.json({
-    items: page,
-    uniqueCount: page.length,
-    offset,
-    limit,
-    chain: "robinhood",
-    upstreamTotal: items.length,
-    exhausted: offset + limit >= items.length,
-    searchQuery: search_query,
-    searchType: search_type,
-    searchResults: true,
-    ...(page.length
-      ? {}
-      : {
-          message:
-            search_type === "address"
-              ? `No token found for address: ${search_query}`
-              : `No tokens found for: ${search_query}`,
-        }),
-  });
-  res.headers.set("Cache-Control", "no-store");
-  return res;
-}
-
 async function handleTokenSearch(opts: {
   search_query: string;
   search_type: "ticker" | "address";
@@ -1611,67 +1241,17 @@ async function handleTokenSearch(opts: {
   } = opts;
 
   try {
-    // Robinhood Chain: Birdeye/Uniblock doesn't support it — search the
-    // DexScreener-built list instead (see robinhoodTokens.ts).
-    if (chain === "robinhood") {
-      const items =
-        search_type === "address"
-          ? [await getRobinhoodTokenByAddress(search_query)].filter(Boolean)
-          : await searchRobinhoodTokens(search_query);
-      return robinhoodSearchResponse({
-        items,
-        search_query,
-        search_type,
-        limit,
-        offset,
-      });
-    }
-
     let searchResults: any[] = [];
     /** Ticker search: false when Birdeye returned a full page+1 probe (more rows exist). */
     let searchExhausted = true;
 
     if (search_type === "address") {
       const q = search_query.trim();
-      const isEvm = /^0x[a-fA-F0-9]{40}$/.test(q);
-
-      let targetChain: string = chain;
-      let tokenData: any | null = null;
-
-      if (chain !== "all") {
-        targetChain = chain;
-        tokenData = await fetchBirdeyeTokenOverview(q, targetChain, apiKey);
-      } else if (isEvm) {
-        // Try EVM chains in order — previously only BSC, which mis-resolved Base contracts.
-        const evmCandidates = ["ethereum", "bsc", "base", "monad"] as const;
-        const hits = await Promise.all(
-          evmCandidates.map(async (c) => {
-            const data = await fetchBirdeyeTokenOverview(q, c, apiKey);
-            return data ? { data, chain: c } : null;
-          }),
-        );
-        const hit = hits.find(Boolean);
-        if (hit) {
-          tokenData = hit.data;
-          targetChain = hit.chain;
-        }
-        // Robinhood Chain is not on Birdeye — try DexScreener before giving up.
-        if (!tokenData) {
-          const rh = await getRobinhoodTokenByAddress(q);
-          if (rh) {
-            return robinhoodSearchResponse({
-              items: [rh],
-              search_query,
-              search_type,
-              limit,
-              offset,
-            });
-          }
-        }
-      } else {
-        targetChain = "solana";
-        tokenData = await fetchBirdeyeTokenOverview(q, targetChain, apiKey);
-      }
+      const targetChain = chain;
+      // Only Base contracts: anything else can't be found here.
+      const tokenData = /^0x[a-fA-F0-9]{40}$/.test(q)
+        ? await fetchBirdeyeTokenOverview(q, targetChain, apiKey)
+        : null;
 
       if (!tokenData) {
         return NextResponse.json({
@@ -1692,40 +1272,15 @@ async function handleTokenSearch(opts: {
       const searchResult = normalizeBirdeyeTokenOverview(tokenData, targetChain);
       searchResults = [searchResult];
     } else if (search_type === "ticker") {
-      if (
-        chain === "bsc" ||
-        chain === "base" ||
-        chain === "monad" ||
-        chain === "ethereum"
-      ) {
-        const page = await tickerSearchRowsFromBirdeyeV3Paged(
-          search_query,
-          chain,
-          apiKey,
-          limit,
-          offset
-        );
-        searchResults = page.items;
-        searchExhausted = !page.hasMore;
-      } else if (chain === "all") {
-        const page = await buildAllChainsTickerSearchPage(
-          search_query,
-          apiKey,
-          limit,
-          offset
-        );
-        searchResults = page.items;
-        searchExhausted = !page.hasMore;
-      } else {
-        const page = await buildSolanaTickerSearchPage(
-          search_query,
-          apiKey,
-          limit,
-          offset
-        );
-        searchResults = page.items;
-        searchExhausted = !page.hasMore;
-      }
+      const page = await tickerSearchRowsFromBirdeyeV3Paged(
+        search_query,
+        chain,
+        apiKey,
+        limit,
+        offset
+      );
+      searchResults = page.items;
+      searchExhausted = !page.hasMore;
 
       if (!searchResults.length) {
         return NextResponse.json({
@@ -1775,255 +1330,9 @@ async function handleTokenSearch(opts: {
   }
 }
 
-// ------- Mixed Chain Handler (Solana + BNB + Base) -------
-async function handleMixedChainTokens(opts: {
-  limit: number;
-  offset: number;
-  sort_by: string;
-  sort_type: "asc" | "desc";
-  min_liquidity: number;
-  ui_amount_mode: "raw" | "scaled";
-  include_creation: boolean;
-  creation_concurrency: number;
-  verified_only: boolean;
-  apiKey: string;
-}): Promise<NextResponse> {
-  const {
-    limit,
-    offset,
-    sort_by,
-    sort_type,
-    min_liquidity,
-    ui_amount_mode,
-    include_creation,
-    creation_concurrency,
-    verified_only,
-    apiKey,
-  } = opts;
-
-  // Proportional split across four chains
-  const perChain = Math.ceil(limit / 4);
-  const solanaLimit = perChain;
-  const bnbLimit = perChain;
-  const ethereumLimit = perChain;
-  const baseLimit = perChain;
-  const solanaOffset = Math.floor(offset / 4);
-  const bnbOffset = Math.floor(offset / 4);
-  const ethereumOffset = Math.floor(offset / 4);
-  const baseOffset = Math.floor(offset / 4);
-
-  // Fetch all four chains in parallel
-  const [solanaTokens, bnbTokens, ethereumTokens, baseTokens] = await Promise.all([
-    fetchChainTokens({
-      chain: "solana",
-      limit: solanaLimit,
-      offset: solanaOffset,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      include_creation,
-      creation_concurrency,
-      verified_only,
-      apiKey,
-    }),
-    fetchChainTokens({
-      chain: "bsc",
-      limit: bnbLimit,
-      offset: bnbOffset,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      include_creation,
-      creation_concurrency,
-      verified_only,
-      apiKey,
-    }),
-    fetchChainTokens({
-      chain: "ethereum",
-      limit: ethereumLimit,
-      offset: ethereumOffset,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      include_creation,
-      creation_concurrency,
-      verified_only,
-      apiKey,
-    }),
-    fetchChainTokens({
-      chain: "base",
-      limit: baseLimit,
-      offset: baseOffset,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      include_creation,
-      creation_concurrency,
-      verified_only,
-      apiKey,
-    }),
-  ]);
-
-  // Interleave: round-robin base, ethereum, bnb, solana
-  const mixed: any[] = [];
-  const maxLength = Math.max(
-    solanaTokens.length,
-    bnbTokens.length,
-    ethereumTokens.length,
-    baseTokens.length
-  );
-  for (let i = 0; i < maxLength; i++) {
-    if (i < baseTokens.length) mixed.push(baseTokens[i]);
-    if (i < ethereumTokens.length) mixed.push(ethereumTokens[i]);
-    if (i < bnbTokens.length) mixed.push(bnbTokens[i]);
-    if (i < solanaTokens.length) mixed.push(solanaTokens[i]);
-  }
-
-  return NextResponse.json(
-    {
-      items: mixed.slice(0, limit),
-      uniqueCount: mixed.length,
-      offset,
-      limit,
-      chain: "all",
-      chainDistribution: {
-        solana: solanaTokens.length,
-        ethereum: ethereumTokens.length,
-        bnb: bnbTokens.length,
-        base: baseTokens.length,
-      },
-      upstreamTotal: undefined,
-      exhausted: false,
-    },
-    { status: 200 }
-  );
-}
-
-// Helper to fetch tokens for a single chain
-async function fetchChainTokens(opts: {
-  chain: string;
-  limit: number;
-  offset: number;
-  sort_by: string;
-  sort_type: "asc" | "desc";
-  min_liquidity: number;
-  ui_amount_mode: "raw" | "scaled";
-  include_creation: boolean;
-  creation_concurrency: number;
-  verified_only: boolean;
-  apiKey: string;
-}): Promise<any[]> {
-  const {
-    chain,
-    limit,
-    offset,
-    sort_by,
-    sort_type,
-    min_liquidity,
-    ui_amount_mode,
-    include_creation,
-    creation_concurrency,
-    verified_only,
-    apiKey,
-  } = opts;
-
-  try {
-    // Get verified set based on chain (Base/Ethereum/Monad have no verified list here)
-    let verifiedSet: Set<string> | null = null;
-    if (verified_only) {
-      if (chain === "solana") {
-        const jPage = await loadSolanaVerifiedPageFromJupiter({
-          offset,
-          limit,
-          sort_by,
-          sort_type,
-          min_liquidity,
-          include_creation,
-          creation_concurrency,
-          apiKey,
-        });
-        if (jPage) return jPage.finalItems;
-        verifiedSet = await getJupiterVerifiedSet();
-      } else if (chain === "bsc") {
-        verifiedSet = await getBnbVerifiedSet();
-      }
-      // base/ethereum/monad: no verified list, verifiedSet stays null so we return all
-    }
-
-    const collected: any[] = [];
-    let birdeyeOffset = offset;
-    const batchLimit = BIRDEYE_V3_LIST_MAX;
-    const maxBatches = include_creation ? 8 : 2;
-    let batches = 0;
-
-    while (batches < maxBatches && collected.length < limit) {
-      batches++;
-
-      const listed = await fetchBirdeyeTokenlist({
-        chain,
-        limit: batchLimit,
-        offset: birdeyeOffset,
-        sort_by,
-        sort_type,
-        min_liquidity,
-        ui_amount_mode,
-        apiKey,
-      });
-
-      if (!listed.ok || !listed.tokens.length) break;
-
-      const normalized = listed.tokens.map((t) =>
-        normalizeTokenlistToken(t, chain)
-      );
-
-      // Apply verified filter based on chain
-      const filtered = verifiedSet
-        ? normalized.filter((n) =>
-            verifiedSet.has((n?.tokenAddress || "").toLowerCase())
-          )
-        : normalized;
-
-      // Drop dust mcaps and brand impersonators on every chain (search is unfiltered).
-      const marketCapFiltered = filterValidMarketCap(filtered, chain);
-      const qualityFiltered = marketCapFiltered.filter(
-        shouldKeepSolanaTrendingToken
-      );
-
-      collected.push(...qualityFiltered);
-
-      if (listed.meta.hasNext === false) break;
-      if (listed.tokens.length < listed.meta.pageLimit) break;
-      birdeyeOffset += listed.tokens.length;
-      if (birdeyeOffset >= BIRDEYE_V3_OFFSET_LIMIT_MAX_SUM) break;
-    }
-
-    // Enrich with creation info
-    const pageItems = collected.slice(0, limit);
-    const withPricePct = include_creation
-      ? await enrichTokenlistPricePercent24h(pageItems, chain, apiKey)
-      : pageItems;
-    const enriched = include_creation
-      ? await enrichWithCreation(withPricePct, chain, apiKey, creation_concurrency)
-      : withPricePct;
-
-    const deduped = dedupeByAddress(enriched);
-    const live = include_creation
-      ? await applyLiveMarketData(deduped, chain, sort_by, sort_type)
-      : deduped;
-    return live.filter(shouldKeepSolanaTrendingToken);
-  } catch (error) {
-    console.error(`Error fetching ${chain} tokens:`, error);
-    return [];
-  }
-}
-
 // ------- Defaults -------
 const DEFAULTS = {
-  chain: "solana",
+  chain: "base",
   limit: 25,
   offset: 0, // filtered-offset
   sort_by: "v24hUSD",
@@ -2036,27 +1345,6 @@ const DEFAULTS = {
 };
 
 // ------- POST -------
-async function handleRobinhoodTokens(opts: { limit: number; offset: number }) {
-  const { limit, offset } = opts;
-  const all = await getRobinhoodTokens();
-  const page = all.slice(offset, offset + limit);
-  const res = NextResponse.json({
-    items: page,
-    uniqueCount: page.length,
-    offset,
-    limit,
-    chain: "robinhood",
-    updateUnixTime: undefined,
-    updateTime: undefined,
-    upstreamTotal: all.length,
-    filteredTotal: all.length,
-    verifiedTotal: all.length,
-    exhausted: offset + limit >= all.length,
-  });
-  res.headers.set("Cache-Control", "no-store");
-  return res;
-}
-
 export async function POST(request: NextRequest) {
   let body: any = {};
   try {
@@ -2065,7 +1353,15 @@ export async function POST(request: NextRequest) {
     body = {};
   }
 
-  const chain = (body?.chain || DEFAULTS.chain) as string;
+  // RaptorX lists Base only. "all" (no chain chosen) means Base too.
+  const asked = String(body?.chain || DEFAULTS.chain).toLowerCase();
+  if (asked !== "base" && asked !== "8453" && asked !== "all") {
+    return NextResponse.json(
+      { error: "RaptorX lists Base tokens only." },
+      { status: 400 }
+    );
+  }
+  const chain = "base";
   const limit = toInt(body?.limit, DEFAULTS.limit, 1, 200);
   const offset = toInt(body?.offset, DEFAULTS.offset, 0);
   const sort_by = (body?.sort_by || DEFAULTS.sort_by) as string;
@@ -2105,7 +1401,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // How many tokens the chain's list holds ("25 tokens out of 4,760 tokens")
+  // How many tokens the chain's list holds ("25/4,760 tokens")
   if (body?.count_only === true) {
     return await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
   }
@@ -2122,98 +1418,6 @@ export async function POST(request: NextRequest) {
       include_creation,
       creation_concurrency,
     });
-  }
-
-  // NEW: Handle "all" chain - fetch both Solana and BNB and mix them
-  if (chain === "all") {
-    return await handleMixedChainTokens({
-      limit,
-      offset,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      ui_amount_mode,
-      include_creation,
-      creation_concurrency,
-      verified_only,
-      apiKey,
-    });
-  }
-
-  // Robinhood Chain: Birdeye/Uniblock doesn't support it — serve from DexScreener.
-  if (chain === "robinhood") {
-    return await handleRobinhoodTokens({ limit, offset });
-  }
-
-  // Solana + verified: serve from Jupiter catalog (cached) — avoids hammering Birdeye /token/list (429).
-  if (chain === "solana" && verified_only) {
-    const jPage = await loadSolanaVerifiedPageFromJupiter({
-      offset,
-      limit,
-      sort_by,
-      sort_type,
-      min_liquidity,
-      include_creation,
-      creation_concurrency,
-      apiKey,
-    });
-    if (jPage) {
-      const res = NextResponse.json(
-        {
-          items: jPage.finalItems,
-          uniqueCount: jPage.finalItems.length,
-          offset,
-          limit,
-          chain,
-          updateUnixTime: undefined,
-          updateTime: undefined,
-          min_liquidity,
-          sort_by,
-          sort_type,
-          ui_amount_mode,
-          verified_only,
-          force_full_scan,
-          upstreamTotal: jPage.filteredTotal,
-          verifiedTotal: jPage.filteredTotal,
-          jupVerifiedTotal: jPage.catalogTotal,
-          filteredTotal: jPage.filteredTotal,
-          verifiedTotalFiltered: jPage.filteredTotal,
-          verifiedTotalLowerBound: null,
-          exhausted: true,
-        },
-        { status: 200 }
-      );
-      res.headers.set("Cache-Control", "no-store");
-      return res;
-    }
-  }
-
-  // Get verified set based on chain
-  let verifiedSet: Set<string> | null = null;
-  let verifiedTotal: number | undefined;
-
-  if (chain === "solana") {
-    if (verified_only) {
-      const jupVerifiedSet = await getJupiterVerifiedSet();
-      verifiedSet = jupVerifiedSet;
-      verifiedTotal = jupVerifiedSet.size;
-    } else {
-      verifiedSet = null;
-      verifiedTotal = undefined;
-    }
-  } else if (chain === "bsc") {
-    if (verified_only) {
-      const bnbVerifiedSet = await getBnbVerifiedSet();
-      verifiedSet = bnbVerifiedSet;
-      verifiedTotal = bnbVerifiedSet.size;
-    } else {
-      verifiedSet = null;
-      verifiedTotal = undefined;
-    }
-  } else if (chain === "base" || chain === "monad" || chain === "ethereum") {
-    // Base / Monad / Ethereum: no verified list; show all tokens
-    verifiedSet = null;
-    verifiedTotal = undefined;
   }
 
   // Always over-fetch: we drop dust mcaps and impersonators after Birdeye
@@ -2296,18 +1500,10 @@ export async function POST(request: NextRequest) {
       normalizeTokenlistToken(t, chain)
     );
 
-    // Apply verified filter here when requested
-    const afterVerified =
-      needPostFilterPagination && verifiedSet
-        ? normalized.filter((n) =>
-            verifiedSet.has((n?.tokenAddress || "").toLowerCase())
-          )
-        : normalized;
-
-    // Drop dust mcaps and brand impersonators on every chain.
-    const afterMarketCapFilter = filterValidMarketCap(afterVerified, chain);
+    // Drop dust mcaps and brand impersonators.
+    const afterMarketCapFilter = filterValidMarketCap(normalized);
     const afterQuality = afterMarketCapFilter.filter(
-      shouldKeepSolanaTrendingToken
+      shouldKeepTrendingToken
     );
 
     // Optimized de-duplication using Set for O(1) lookups
@@ -2362,7 +1558,7 @@ export async function POST(request: NextRequest) {
     include_creation
       ? await applyLiveMarketData(deduped, chain, sort_by, sort_type)
       : deduped
-  ).filter(shouldKeepSolanaTrendingToken);
+  ).filter(shouldKeepTrendingToken);
 
   // Totals semantics:
   // - verifiedTotalFiltered: exact count of Birdeye + verified intersection if we exhausted upstream (or forced full scan).
@@ -2396,7 +1592,6 @@ export async function POST(request: NextRequest) {
 
       // totals
       upstreamTotal, // Birdeye's unfiltered total (for transparency)
-      verifiedTotal, // Global size of verified set (Jupiter for Solana, Trust Wallet + PancakeSwap for BNB)
       verifiedTotalFiltered, // Exact count when exhausted upstream
       verifiedTotalLowerBound, // Lower bound if we stopped early
       exhausted, // true if we reached end of upstream while collecting

@@ -10,18 +10,18 @@ export type CryptoToolIntent =
   | {
       kind: "technical_report";
       rawTokenQuery: string;
-      chainHint?: "solana" | "ethereum" | "bsc" | "base" | "monad" | "all";
+      chainHint?: "base" | "all";
     }
   | {
       kind: "indicator";
       indicatorType: CryptoIndicatorType;
       rawTokenQuery: string;
       timeframe?: string;
-      chainHint?: "solana" | "ethereum" | "bsc" | "base" | "monad" | "all";
+      chainHint?: "base" | "all";
     };
 
 export type ResolvedToken = {
-  chainId: string; // "solana" | "bsc"
+  chainId: string; // "base"
   tokenAddress: string;
   symbol?: string;
   name?: string;
@@ -69,23 +69,8 @@ function looksLikeEvmAddress(s: string) {
   return /^0x[a-fA-F0-9]{40}$/.test(s.trim());
 }
 
-function looksLikeSolanaAddress(s: string) {
-  // Loose check: base58-ish and common Solana mint lengths (32..44)
-  const t = s.trim();
-  if (t.length < 32 || t.length > 44) return false;
-  return /^[1-9A-HJ-NP-Za-km-z]+$/.test(t);
-}
-
 function extractAddressFromText(text: string): string | null {
-  // EVM
-  const evmMatch = text.match(/0x[a-fA-F0-9]{40}/);
-  if (evmMatch) return evmMatch[0];
-
-  // Solana (base58, allow suffix text)
-  const solMatch = text.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
-  if (solMatch) return solMatch[0];
-
-  return null;
+  return text.match(/0x[a-fA-F0-9]{40}/)?.[0] ?? null;
 }
 
 /** True when a technical_report intent was triggered by an explicit mint/contract (not ticker/name heuristics). */
@@ -94,7 +79,7 @@ export function isAddressDrivenTechnicalIntent(
 ): boolean {
   if (!intent || intent.kind !== "technical_report") return false;
   const q = intent.rawTokenQuery.trim();
-  return looksLikeEvmAddress(q) || looksLikeSolanaAddress(q);
+  return looksLikeEvmAddress(q);
 }
 
 export function detectCryptoToolIntent(
@@ -116,7 +101,7 @@ export function detectCryptoToolIntent(
   // -----------------------------
   // 1️⃣ Address-only → FULL REPORT
   // -----------------------------
-  if (looksLikeEvmAddress(text) || looksLikeSolanaAddress(text)) {
+  if (looksLikeEvmAddress(text)) {
     return {
       kind: "technical_report",
       rawTokenQuery: text,
@@ -222,15 +207,14 @@ export function detectCryptoToolIntent(
 export async function resolveTokenFromQuery(opts: {
   baseUrl: string;
   rawTokenQuery: string;
-  chainHint?: "solana" | "ethereum" | "bsc" | "base" | "monad" | "all";
+  chainHint?: "base" | "all";
 }): Promise<ResolvedToken | null> {
-  const chain = opts.chainHint || "all";
+  const chain = "base";
   const qRaw = stripTickerPrefix(opts.rawTokenQuery);
 
   // If address-like, resolve by address
   const maybeAddr = qRaw.trim();
-  const isAddr =
-    looksLikeEvmAddress(maybeAddr) || looksLikeSolanaAddress(maybeAddr);
+  const isAddr = looksLikeEvmAddress(maybeAddr);
   const search_type = isAddr ? "address" : "ticker";
   const search_query = maybeAddr;
 
@@ -358,7 +342,7 @@ export async function fetchTechnicalReport(opts: {
   ticker: string;
   projectName?: string;
   forceRefresh?: boolean;
-  /** Matches generate-report body `chain` (e.g. solana, base, bsc, monad). */
+  /** Matches generate-report body `chain` ("base"). */
   chain?: string;
 }): Promise<TechnicalReportResult> {
   const req = new Request("http://internal/api/generate-report", {
@@ -479,25 +463,13 @@ export async function fetchTechnicalReportStream(opts: {
   };
 }
 
-function trendingChainFromUiClaw(
-  chain: "solana" | "ethereum" | "base" | "bnb" | "monad",
-): "solana" | "ethereum" | "bsc" | "base" | "monad" {
-  return chain === "bnb" ? "bsc" : chain;
-}
-
-function reportChainFromUiClaw(
-  chain: "solana" | "ethereum" | "base" | "bnb" | "monad"
-): string {
-  return chain === "bnb" ? "bsc" : chain;
-}
-
 export async function getCryptoToolOutputsForQuery(opts: {
   baseUrl: string;
   userId: string;
   userText: string;
   forceRefresh?: boolean;
-  /** When set (Claw Crypto tab + chain), resolution and reports stay on this network. */
-  forcedUiCryptoChain?: "solana" | "ethereum" | "base" | "bnb" | "monad";
+  /** Resolution and reports stay on Base. */
+  forcedUiCryptoChain?: "base";
   /** When set, full reports stream tokens (e.g. Claw NDJSON reportDelta) instead of blocking on JSON. */
   onTechnicalReportToken?: (text: string) => void;
 }): Promise<
@@ -519,38 +491,17 @@ export async function getCryptoToolOutputsForQuery(opts: {
   const intent = detectCryptoToolIntent(opts.userText);
   if (!intent) return { kind: "none" };
 
-  const forcedTrending = opts.forcedUiCryptoChain
-    ? trendingChainFromUiClaw(opts.forcedUiCryptoChain)
-    : undefined;
-  const forcedReportChain = opts.forcedUiCryptoChain
-    ? reportChainFromUiClaw(opts.forcedUiCryptoChain)
-    : undefined;
-
-  const resolveChainHint:
-    | "solana"
-    | "ethereum"
-    | "bsc"
-    | "base"
-    | "monad"
-    | "all" =
-    forcedTrending ??
-    (intent.chainHint === "bsc"
-      ? "bsc"
-      : intent.chainHint === "solana"
-        ? "solana"
-        : "all");
-
   const token = await resolveTokenFromQuery({
     baseUrl: opts.baseUrl,
     rawTokenQuery: intent.rawTokenQuery,
-    chainHint: resolveChainHint,
+    chainHint: "base",
   });
 
   if (!token) {
     return {
       kind: "needs_token",
       reason:
-        "I couldn’t resolve the token. Please provide a token mint/contract address or a clearer ticker (e.g. $SOL, $WIF, or the mint address).",
+        "I couldn’t resolve the token. I cover Base tokens: send the token’s 0x contract address on Base, or a clearer ticker (e.g. $VVV, $AERO).",
     };
   }
 
@@ -567,7 +518,7 @@ export async function getCryptoToolOutputsForQuery(opts: {
           ticker,
           projectName: token.name,
           forceRefresh: opts.forceRefresh ?? false,
-          explicitChain: forcedReportChain,
+          explicitChain: "base",
           onToken: opts.onTechnicalReportToken,
         })
       : await fetchTechnicalReport({
@@ -577,7 +528,7 @@ export async function getCryptoToolOutputsForQuery(opts: {
           ticker,
           projectName: token.name,
           forceRefresh: opts.forceRefresh ?? false,
-          ...(forcedReportChain ? { chain: forcedReportChain } : {}),
+          chain: "base",
         });
     // Align Claw embed with cached Rex report (correct ticker/chain after contract-only DB hit).
     const displayToken = {
@@ -620,11 +571,11 @@ export function getCryptoOpenRouterTools() {
             query: {
               type: "string",
               description:
-                "Ticker like SOL, a name, or a mint/contract address.",
+                "Ticker like VVV, a name, or a Base contract address.",
             },
             chain: {
               type: "string",
-              enum: ["solana", "ethereum", "bsc", "base", "monad", "all"],
+              enum: ["base"],
             },
           },
           required: ["query"],
@@ -682,7 +633,7 @@ export async function runCryptoToolAgent(_opts: {
   userId: string;
   userText: string;
   forceRefresh?: boolean;
-  forcedUiCryptoChain?: "solana" | "ethereum" | "base" | "bnb" | "monad";
+  forcedUiCryptoChain?: "base";
   onTechnicalReportToken?: (text: string) => void;
 }) {
   // For now we use deterministic keyword routing via detectCryptoToolIntent().

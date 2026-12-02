@@ -1,0 +1,78 @@
+/* The full What's New page (app/whats-new/[chainSlug]/[tokenSlug]): design/whats-new.html with css/pages.css
+   ("what's new feed", .reader--two, .rail-trade) and css/token.css (.tk-bar). The page shell, breadcrumbs, rail
+   cards and trade card are the Full Report page's (report-page.css); this file adds the token bar, the filter and
+   the timeline. Scoped under .rx-wnp. */
+
+/* ---------- token bar ---------- */
+.rx-wnp .wnp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;padding-bottom:18px;border-bottom:1px solid var(--rx-line)}
+.rx-wnp .wnp-bar__id{display:flex;align-items:center;gap:12px;min-width:0}
+.rx-wnp .wnp-bar h1{margin:0;min-width:0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:clamp(20px,2vw,26px);line-height:1.2;letter-spacing:0;color:var(--rx-text);overflow-wrap:anywhere}
+.rx-wnp .wnp-bar h1 span{color:var(--rx-text-3);font-weight:600}
+.rx-wnp .wnp-skel{display:inline-block;width:220px;max-width:50vw;height:24px;vertical-align:middle}
+.rx-wnp .wnp-bar__addr{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:12px;color:var(--rx-text-3)}
+.rx-wnp .wnp-bar__addr button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin:-6px 0;border:0;border-radius:7px;background:transparent;color:var(--rx-text-3);cursor:pointer}
+.rx-wnp .wnp-bar__addr button:hover{color:var(--rx-gold-hi);background:rgba(var(--rx-hair),.05)}
+.rx-wnp .wnp-bar .rep-head__links{justify-content:flex-start}
+.rx-wnp .wnp-bar__tools{display:flex;align-items:center;gap:8px;margin-left:auto}
+.rx-wnp .wnp-bar__tools .rx-btn{height:34px}
+
+/* ---------- reader: the feed · the rail ---------- */
+.rx-wnp .wnp-reader{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+.rx-wnp .wnp-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.rx-wnp .wnp-rail{grid-column:2}
+.rx-wnp .wnp-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.rx-wnp .wnp-tools h2{display:flex;align-items:center;gap:8px;margin:0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:20px;letter-spacing:0;color:var(--rx-text)}
+.rx-wnp .wnp-chips{display:flex;gap:6px;margin-left:auto;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.rx-wnp .wnp-chips::-webkit-scrollbar{display:none}
+.rx-wnp .wnp-chips .rx-chip{flex:none}
+
+/* ---------- the timeline (design .feed) ---------- */
+.rx-wnp .wnp-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.rx-wnp .wnp-feed__item{position:relative;display:grid;grid-template-columns:96px 18px minmax(0,1fr);gap:0 14px;padding-bottom:18px}
+.rx-wnp .wnp-feed__item::before{content:"";position:absolute;left:calc(96px + 14px + 8px);top:22px;bottom:-4px;width:2px;background:var(--rx-line)}
+.rx-wnp .wnp-feed__item:last-child::before{display:none}
+.rx-wnp .wnp-feed__when{font-family:var(--rx-mono);font-size:11px;color:var(--rx-text-3);text-align:right;padding-top:18px;line-height:1.4}
+.rx-wnp .wnp-feed__dot{position:relative;z-index:1;width:12px;height:12px;margin:20px 0 0 3px;border-radius:50%;background:var(--rx-surface-3);border:2px solid var(--rx-line-strong)}
+.rx-wnp .wnp-feed__item.is-key .wnp-feed__dot{background:var(--rx-gold);border-color:var(--rx-gold-hi);box-shadow:0 0 0 4px rgba(255,184,0,.15)}
+.rx-wnp .wnp-feed__card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px}
+.rx-wnp .wnp-feed__card h3{margin:0;font-family:var(--rx-ui);font-size:15px;font-weight:600;line-height:1.4;letter-spacing:0;color:var(--rx-text)}
+.rx-wnp .wnp-feed__card p{margin:0;font-size:14px;line-height:1.55;color:var(--rx-text-2);overflow-wrap:anywhere}
+.rx-wnp .wnp-feed__card p a{color:var(--rx-gold-hi);text-decoration:none;border-bottom:1px solid var(--rx-gold-line)}
+.rx-wnp .wnp-feed__tweet{white-space:pre-wrap;color:var(--rx-text) !important}
+.rx-wnp .wnp-feed__card .rx-badge{gap:5px}
+.rx-wnp .wnp-feed__card .rx-badge img{border-radius:3px}
+.rx-wnp .wnp-badge--claw{background:rgba(240,74,44,.14);color:#FFB39E;border:1px solid rgba(240,74,44,.32)}
+.rx-wnp .wnp-by{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:13px;color:var(--rx-text-3)}
+.rx-wnp .wnp-by img{width:24px;height:24px;border-radius:50%;object-fit:cover;background:var(--rx-surface-3)}
+.rx-wnp .wnp-by b{font-weight:600;color:var(--rx-text)}
+.rx-wnp .wnp-feed__stats{display:flex;gap:14px;font-size:12px;color:var(--rx-text-3)}
+.rx-wnp .wnp-feed__foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12px;color:var(--rx-text-3)}
+.rx-wnp .wnp-feed__foot a{color:var(--rx-gold-hi);text-decoration:none}
+.rx-wnp .wnp-feed__foot a:hover{text-decoration:underline}
+.rx-wnp .wnp-feed__foot b{font-weight:600;color:var(--rx-text-2)}
+
+/* states */
+.rx-wnp .wnp-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 18px;text-align:center}
+.rx-wnp .wnp-empty b{font-size:15px;color:var(--rx-text)}
+.rx-wnp .wnp-empty p{margin:0;max-width:420px;font-size:13px;line-height:1.5;color:var(--rx-text-2)}
+.rx-wnp .wnp-loading{padding:8px 0}
+
+/* the trade card (Full Report's, with the 1-click buy on top) */
+.rx-wnp .rp-trade .rx-qb{padding-bottom:12px;margin-bottom:2px;border-bottom:1px solid var(--rx-line)}
+.rx-wnp .wnp-trade--inline .rp-trade{margin:0}
+
+/* ---------- tablets and phones: one column, the rail after the feed ---------- */
+@media (max-width:1023px){
+  .rx-wnp .wnp-reader{grid-template-columns:minmax(0,1fr)}
+  .rx-wnp .wnp-rail{grid-column:1;position:static}
+  .rx-wnp .wnp-bar__tools{margin-left:0}
+}
+@media (max-width:640px){
+  .rx-wnp .wnp-feed__item{grid-template-columns:18px minmax(0,1fr);gap:4px 10px}
+  .rx-wnp .wnp-feed__item::before{left:8px}
+  .rx-wnp .wnp-feed__when{grid-column:2;grid-row:1;text-align:left;padding-top:0}
+  .rx-wnp .wnp-feed__when br{display:none}
+  .rx-wnp .wnp-feed__dot{grid-column:1;grid-row:1 / span 2;margin:2px 0 0 3px}
+  .rx-wnp .wnp-feed__card{grid-column:2}
+  .rx-wnp .wnp-chips{margin-left:0}
+}

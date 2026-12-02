@@ -2,27 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Share, X } from "lucide-react";
-import type { PortfolioRange } from "@/lib/portfolio/types";
+import { Check, Copy, Link2, Share, Trash2, X } from "lucide-react";
 import { animalAvatarSrc } from "@/components/ui/modal/accountUi";
 import { paintTierBadge, tierOf } from "@/components/rewards/tiers";
-import {
-  amtFmt,
-  historyPools,
-  pct,
-  pnlUsd,
-  priceFmt,
-  proxiedImage,
-  usd,
-  valueSeries,
-  type HoldingRow,
-  type Totals,
-} from "./portfolioMath";
-import { usePortfolioHistory, type PfUser } from "./usePortfolioData";
+import { usePnlCards } from "@/hooks/trading/usePnl";
+import { usePortfolioPerformance } from "@/hooks/trading/usePortfolio";
+import { PNL_PERIODS, TRADING_API, type CardTheme, type CreatePnlCardRequest, type PnlCard, type PnlPeriod } from "@/lib/contracts/trading";
+import { xShareUrl } from "@/lib/trading/client";
+import { pct, pnlUsd, priceFmt, proxiedImage, usd } from "./portfolioMath";
+import type { PfUser } from "./usePortfolioData";
 
-type Period = "24H" | "7D" | "30D" | "ALL";
-const PERIODS: Period[] = ["24H", "7D", "30D", "ALL"];
-type Theme = "gold" | "claw" | "night";
+const PERIODS = PNL_PERIODS;
+type Theme = CardTheme;
 
 const THEMES: Record<Theme, { bg: [string, string, string]; glow: string; accent: string; line: string; label: string }> = {
   gold: { bg: ["#1C1408", "#0B0907", "#050505"], glow: "rgba(255,184,0,.30)", accent: "#FFC23D", line: "rgba(255,209,92,.22)", label: "Gold" },
@@ -52,45 +43,59 @@ type Card = {
   title: string;
   sub: string;
   pnl: number;
-  pc: number | null;
+  pc: number;
   a: [string, string];
   b: [string, string];
   logo: string | null;
   spark: number[];
 };
 
-/** "Share your PNL" (design/portfolio.html #pfShare): a canvas card that downloads as a real image. */
+/**
+ * "Share your PNL" (design/portfolio.html #pfShare). The canvas is the live preview; what is
+ * downloaded, copied or posted is a card made on the server from the user's own trades, so the
+ * picture is the one X shows and its numbers can't be edited here.
+ */
 export function PnlShareDialog({
   open,
   initialScope,
+  wallet,
   onClose,
-  rows,
-  totals,
-  scopeLabel,
   user,
 }: {
   open: boolean;
-  /** "ALL" or a token key */
+  /** "ALL" or a token address */
   initialScope: string;
+  /** "all" or one of the user's wallets: whose trades the card is about */
+  wallet: string;
   onClose: () => void;
-  rows: HoldingRow[];
-  totals: Totals;
-  scopeLabel: string;
   user: PfUser | null;
 }) {
   const [scope, setScope] = useState(initialScope);
-  const [period, setPeriod] = useState<Period>("30D");
+  const [period, setPeriod] = useState<PnlPeriod>("30D");
   const [theme, setTheme] = useState<Theme>("gold");
   const [showAmt, setShowAmt] = useState(true);
   const [showRef, setShowRef] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [working, setWorking] = useState<"download" | "copy" | "x" | "link" | "delete" | null>(null);
+  /** Cards made since the dialog opened: they can be deleted here. */
+  const [live, setLive] = useState<PnlCard[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const made = useRef<{ key: string; card: Promise<PnlCard> } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) setScope(initialScope);
+    else {
+      setLive([]);
+      setConfirmDelete(false);
+      made.current = null;
+    }
   }, [open, initialScope]);
+
+  const perf = usePortfolioPerformance(wallet, period, { enabled: open });
+  const { create, creating, remove } = usePnlCards();
 
   // focus, Esc, scroll lock, focus restore
   useEffect(() => {
@@ -110,64 +115,48 @@ export function PnlShareDialog({
     };
   }, [open, onClose]);
 
-  const pools = useMemo(() => historyPools(rows.map((r) => r.token)), [rows]);
-  const histRange: PortfolioRange = period;
-  const hist = usePortfolioHistory(pools, histRange, open && period !== "24H");
-  const hist24 = usePortfolioHistory(pools, "24H", open && period === "24H");
-  const series = (period === "24H" ? hist24.data : hist.data)?.series;
-
-  const card = useMemo((): Card | null => {
-    const now = Math.floor(Date.now() / 1000);
-    const spark = (rs: HoldingRow[]) => valueSeries(rs, series, period, now).map((p) => p.v);
-    const change = (s: number[]) => {
-      const first = s[0] ?? 0;
-      const last = s[s.length - 1] ?? 0;
-      return { pnl: last - first, pc: first > 0 ? ((last - first) / first) * 100 : null };
-    };
+  const data = perf.data?.period === period ? perf.data : null;
+  const tokens = perf.data?.tokens ?? [];
+  /** The card's numbers, or why there is no card for this choice. */
+  const { card, missing } = useMemo((): { card: Card | null; missing: string | null } => {
+    if (!data) return { card: null, missing: null };
     if (scope === "ALL") {
-      const s = spark(rows);
-      let { pnl, pc } = change(s);
-      if (period === "24H") {
-        pnl = totals.day;
-        pc = totals.dayPct;
-      } else if (period === "ALL" && totals.total != null && totals.costKnown > 0) {
-        pnl = totals.total;
-        pc = totals.totalPct;
-      }
+      const x = data.portfolio;
+      if (!data.tokens.length) return { card: null, missing: "Make a trade on RaptorX first." };
+      if (x.pnlUsd == null) return { card: null, missing: "A price is unavailable right now. Try again shortly." };
+      if (x.pnlPct == null) return { card: null, missing: "You had no open positions in this period." };
       return {
-        title: "Total portfolio",
-        sub: scopeLabel,
-        pnl,
-        pc,
-        a: ["Value", usd(totals.value)],
-        b: ["Tokens", String(rows.length)],
-        logo: null,
-        spark: s,
+        card: {
+          title: "Total portfolio",
+          sub: data.walletLabel,
+          pnl: x.pnlUsd,
+          pc: x.pnlPct,
+          a: ["Value", usd(x.valueUsd)],
+          b: ["Tokens", String(x.tokenCount)],
+          logo: null,
+          spark: x.spark,
+        },
+        missing: null,
       };
     }
-    const r = rows.find((x) => x.token.key === scope);
-    if (!r) return null;
-    const s = spark([r]);
-    let { pnl, pc } = change(s);
-    const c = r.token.change24h;
-    if (period === "24H" && c != null && r.value != null) {
-      pnl = r.value - r.value / (1 + c / 100);
-      pc = c;
-    } else if (period === "ALL" && r.pnl != null) {
-      pnl = r.pnl;
-      pc = r.pnlPct;
-    }
+    const t = data.tokens.find((x) => x.token.address.toLowerCase() === scope.toLowerCase());
+    if (!t) return { card: null, missing: "You have no RaptorX trades in this token." };
+    if (t.pnlUsd == null) return { card: null, missing: "A price is unavailable right now. Try again shortly." };
+    if (t.pnlPct == null) return { card: null, missing: "You didn't hold this token in this period." };
     return {
-      title: "$" + r.token.symbol,
-      sub: r.token.name,
-      pnl,
-      pc,
-      a: r.avgCost != null ? ["Entry", priceFmt(r.avgCost)] : ["Balance", amtFmt(r.amount)],
-      b: ["Now", r.token.priceUsd != null ? priceFmt(r.token.priceUsd) : "—"],
-      logo: r.token.logo,
-      spark: s,
+      card: {
+        title: "$" + t.token.symbol,
+        sub: t.token.name,
+        pnl: t.pnlUsd,
+        pc: t.pnlPct,
+        a: ["Entry", t.entryPriceUsd != null ? priceFmt(t.entryPriceUsd) : "—"],
+        b: [t.status === "closed" ? "Exit" : "Now", t.exitPriceUsd != null ? priceFmt(t.exitPriceUsd) : "—"],
+        logo: t.token.logoUrl,
+        spark: t.spark,
+      },
+      missing: null,
     };
-  }, [scope, period, rows, totals, series, scopeLabel]);
+  }, [data, scope]);
 
   const refLink = user?.referralCode ? `raptorx.trade?referralcode=${user.referralCode}` : null;
   const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -306,8 +295,8 @@ export function PnlShareDialog({
     const col = up ? "#45E3A3" : "#FF7A7A";
     c.fillStyle = col;
     c.font = "800 148px Archivo, system-ui";
-    c.fillText(card.pc != null ? pct(card.pc) : pnlUsd(card.pnl), 52, 392);
-    if (showAmt && card.pc != null) {
+    c.fillText(pct(card.pc), 52, 392);
+    if (showAmt) {
       c.font = '700 40px "Instrument Sans", system-ui';
       c.fillText(pnlUsd(card.pnl), 60, 448);
     }
@@ -352,40 +341,134 @@ export function PnlShareDialog({
 
   if (!open || typeof document === "undefined") return null;
 
-  const up = (card?.pnl ?? 0) >= 0;
-  const xText = card
-    ? `${up ? "Up" : "Down"} ${card.pc != null ? pct(card.pc) : pnlUsd(card.pnl)} on ${
-        scope === "ALL" ? "my portfolio" : card.title
-      } (${period === "ALL" ? "all time" : period}) with RaptorX${showRef && refLink ? `\nhttps://${refLink}` : ""}`
-    : "";
-  const ariaCard = card
-    ? `PNL card: ${card.title}, ${card.pc != null ? pct(card.pc) : ""}${showAmt ? `, ${pnlUsd(card.pnl)}` : ""}, ${period}`
-    : "PNL card";
+  const ariaCard = card ? `PNL card: ${card.title}, ${pct(card.pc)}${showAmt ? `, ${pnlUsd(card.pnl)}` : ""}, ${period}` : "PNL card";
 
-  const download = () => {
-    const cv = canvasRef.current;
-    if (!cv) return;
+  /** The shared card for what is chosen now: made once, then reused for download, copy and X. */
+  const ensureCard = (): Promise<PnlCard> => {
+    const request: CreatePnlCardRequest = {
+      ...(scope === "ALL" ? { scope: "portfolio" as const } : { scope: "token" as const, token: scope }),
+      wallet,
+      period,
+      theme,
+      hideAmounts: !showAmt,
+      includeReferral: showRef,
+    };
+    const key = JSON.stringify([request, card?.pc]);
+    if (made.current?.key === key) return made.current.card;
+    const entry = { key, card: create(request) };
+    made.current = entry;
+    entry.card.then(
+      (c) => setLive((l) => [...l, c]),
+      () => {
+        if (made.current === entry) made.current = null;
+      },
+    );
+    return entry.card;
+  };
+  const cardImage = async (): Promise<Blob> => {
+    const made = await ensureCard();
+    // same origin: the path, not the full URL (which is the public site's)
+    const res = await fetch(TRADING_API.pnlCardImage(made.id), { cache: "no-store" });
+    if (!res.ok) throw new Error("Couldn't create the image");
+    const blob = await res.blob();
+    return blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
+  };
+  const run = async (what: "download" | "copy" | "x" | "link", fn: () => Promise<void>) => {
+    if (working || !card) return;
+    setWorking(what);
     try {
-      const a = document.createElement("a");
-      a.download = `raptorx-pnl-${(scope === "ALL" ? "portfolio" : card?.title.slice(1) ?? "token").toLowerCase()}-${period.toLowerCase()}.png`;
-      a.href = cv.toDataURL("image/png");
-      a.click();
-      setToast("Image downloaded");
-    } catch {
-      setToast("Couldn't create the image");
+      await fn();
+    } catch (err) {
+      setToast(err instanceof Error && err.message ? err.message : "Couldn't create the image");
+    } finally {
+      setWorking(null);
     }
   };
-  const copyImage = () => {
-    canvasRef.current?.toBlob(async (blob) => {
+
+  const download = () =>
+    run("download", async () => {
+      const url = URL.createObjectURL(await cardImage());
+      const a = document.createElement("a");
+      a.download = `raptorx-pnl-${(scope === "ALL" ? "portfolio" : (card?.title.slice(1) ?? "token")).toLowerCase()}-${period.toLowerCase()}.png`;
+      a.href = url;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setToast("Image downloaded");
+    });
+  const copyImage = () =>
+    run("copy", async () => {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+        throw new Error("Copy not supported here, use Download");
+      }
+      // the promise goes straight into the item: Safari only allows copying inside the click
+      const image = cardImage();
+      let failed: unknown = null;
+      image.catch((e) => (failed = e));
       try {
-        if (!blob) throw new Error("no image");
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        setToast("Image copied");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
       } catch {
-        setToast("Copy not supported here, use Download");
+        throw failed ?? new Error("Copy not supported here, use Download");
+      }
+      setToast("Image copied");
+    });
+  const copyLink = () =>
+    run("link", async () => {
+      const text = ensureCard().then((c) => c.shareUrl);
+      let failed: unknown = null;
+      text.catch((e) => (failed = e));
+      try {
+        // the promise goes straight into the item: Safari only allows copying inside the click
+        if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+          const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+        } else {
+          await navigator.clipboard.writeText(await text);
+        }
+      } catch {
+        throw failed ?? new Error("Copy not supported here, use Post on X");
+      }
+      setToast("Link copied");
+    });
+  /** Takes back every card made in this dialog: their links and images stop working. */
+  const deleteCards = async () => {
+    if (working) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setWorking("delete");
+    const kept: PnlCard[] = [];
+    for (const c of live) {
+      try {
+        await remove(c.id);
+      } catch {
+        kept.push(c);
+      }
+    }
+    made.current = null;
+    setLive(kept);
+    setConfirmDelete(false);
+    setWorking(null);
+    setToast(kept.length ? "Couldn't delete it. Try again" : live.length > 1 ? "Shared cards deleted" : "Shared card deleted");
+  };
+  const postOnX = () => {
+    // opened inside the click (popup blockers), filled in once the card exists
+    const tab = window.open("", "_blank");
+    if (!tab) {
+      setToast("Allow pop-ups for this site to post on X");
+      return;
+    }
+    tab.opener = null;
+    void run("x", async () => {
+      try {
+        tab.location.href = xShareUrl(await ensureCard());
+      } catch (err) {
+        tab.close();
+        throw err;
       }
     });
   };
+  const blocked = !card || working != null;
 
   return createPortal(
     <div className="rx-pf pf-share">
@@ -401,18 +484,25 @@ export function PnlShareDialog({
         </div>
         <div className="pf-share__body">
           <div className="pf-share__preview">
-            <canvas ref={canvasRef} width={W} height={H} role="img" aria-label={ariaCard} />
+            <canvas ref={canvasRef} width={W} height={H} role="img" aria-label={ariaCard} hidden={!card} />
+            {!card ? (
+              <div className={`pf-share__none${perf.isFetching && !missing ? " rx-skel" : ""}`} role="status">
+                {missing ?? (perf.isError ? perf.error.message : perf.isFetching ? "" : "No card for this choice.")}
+              </div>
+            ) : null}
           </div>
           <div className="pf-share__opts">
             <label className="pf-field">
               <span className="pf-k">Show</span>
               <select className="pf-select" value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="ALL">Total portfolio</option>
-                {rows.map((r) => (
-                  <option key={r.token.key} value={r.token.key}>
-                    ${r.token.symbol} · {r.token.name}
+                {tokens.map((t) => (
+                  <option key={t.token.address} value={t.token.address}>
+                    ${t.token.symbol} · {t.token.name}
                   </option>
                 ))}
+                {/* until the list has loaded, the token the dialog was opened on */}
+                {scope !== "ALL" && !tokens.some((t) => t.token.address === scope) ? <option value={scope}>Token</option> : null}
               </select>
             </label>
             <div className="pf-field">
@@ -460,21 +550,16 @@ export function PnlShareDialog({
               </label>
             ) : null}
             <div className="pf-share__acts">
-              <button className="rx-btn rx-btn--primary rx-btn--block" type="button" onClick={download}>
-                <Share className="size-3.5" aria-hidden="true" />
-                Download image
+              <button className="rx-btn rx-btn--primary rx-btn--block" type="button" onClick={download} disabled={blocked} aria-busy={working === "download" || undefined}>
+                {working === "download" ? <span className="rx-spin" aria-hidden="true" /> : <Share className="size-3.5" aria-hidden="true" />}
+                {working === "download" && creating ? "Making your card…" : "Download image"}
               </button>
               <div className="pf-share__row">
-                <button className="rx-btn rx-btn--secondary" type="button" onClick={copyImage}>
-                  <Copy className="size-3.5" aria-hidden="true" />
+                <button className="rx-btn rx-btn--secondary" type="button" onClick={copyImage} disabled={blocked} aria-busy={working === "copy" || undefined}>
+                  {working === "copy" ? <span className="rx-spin" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
                   Copy image
                 </button>
-                <a
-                  className="rx-btn rx-btn--secondary"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://x.com/intent/post?text=${encodeURIComponent(xText)}`}
-                >
+                <button className="rx-btn rx-btn--secondary" type="button" onClick={postOnX} disabled={blocked} aria-busy={working === "x" || undefined}>
                   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                     <path
                       d="M17.8 3h3.1l-6.8 7.8L22 21h-6.2l-4.9-6.4L5.3 21H2.2l7.3-8.3L2 3h6.4l4.4 5.8zm-1.1 16.2h1.7L7.4 4.7H5.6z"
@@ -482,8 +567,25 @@ export function PnlShareDialog({
                     />
                   </svg>
                   Post on X
-                </a>
+                </button>
               </div>
+              <button className="rx-btn rx-btn--secondary rx-btn--block" type="button" onClick={copyLink} disabled={blocked} aria-busy={working === "link" || undefined}>
+                {working === "link" ? <span className="rx-spin" aria-hidden="true" /> : <Link2 className="size-3.5" aria-hidden="true" />}
+                Copy link
+              </button>
+              {live.length ? (
+                <button
+                  className={`rx-btn rx-btn--block ${confirmDelete ? "rx-btn--danger" : "rx-btn--ghost"}`}
+                  type="button"
+                  onClick={() => void deleteCards()}
+                  disabled={working != null}
+                  aria-busy={working === "delete" || undefined}
+                >
+                  {working === "delete" ? <span className="rx-spin" aria-hidden="true" /> : <Trash2 className="size-3.5" aria-hidden="true" />}
+                  {confirmDelete ? "Delete for good? Links stop working" : live.length > 1 ? `Delete the ${live.length} cards you just shared` : "Delete the card you just shared"}
+                </button>
+              ) : null}
+              <p className="pf-note">Sharing makes a public card: anyone with the link can see it. It never shows your wallet address.</p>
             </div>
           </div>
         </div>

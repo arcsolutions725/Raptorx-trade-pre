@@ -4,7 +4,6 @@ import {
 } from "@/lib/api/dexscreener";
 import {
   isEvmContractAddress,
-  isSolanaMintAddress,
   slugToChain,
   type ScreenerChainSlug,
 } from "@/lib/rexscreenerRoutes";
@@ -22,15 +21,6 @@ export type ScreenerTokenOgData = {
   marketCap?: number;
 };
 
-const CHAIN_LABEL: Record<string, string> = {
-  solana: "Solana",
-  bsc: "BNB Chain",
-  base: "Base",
-  ethereum: "Ethereum",
-  monad: "Monad",
-  robinhood: "Robinhood Chain",
-};
-
 const num = (v: unknown): number | undefined => {
   const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
   return Number.isFinite(n) && n > 0 ? n : undefined;
@@ -38,10 +28,7 @@ const num = (v: unknown): number | undefined => {
 
 /** Wrapped natives: DexScreener has price but almost never circulating mcap/fdv. */
 const NATIVE_COINGECKO_IDS: Record<string, string> = {
-  so11111111111111111111111111111111111111112: "solana",
-  "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": "ethereum",
   "0x4200000000000000000000000000000000000006": "ethereum",
-  "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": "binancecoin",
 };
 
 async function fetchNativeMarketCap(address: string): Promise<number | undefined> {
@@ -53,14 +40,8 @@ async function fetchNativeMarketCap(address: string): Promise<number | undefined
   return num(j?.[id]?.usd_market_cap);
 }
 
-function chainLabel(chain: Chain): string {
-  return CHAIN_LABEL[chain] || chain;
-}
-
-function looksLikeAddress(chain: Chain, slug: string): boolean {
-  const s = slug.trim();
-  if (chain === "solana") return isSolanaMintAddress(s);
-  return isEvmContractAddress(s);
+function looksLikeAddress(slug: string): boolean {
+  return isEvmContractAddress(slug.trim());
 }
 
 function bestPair(pairs: any[], address: string): any | null {
@@ -110,18 +91,18 @@ export async function fetchScreenerTokenOgData(
   const fallback: ScreenerTokenOgData = {
     chain,
     chainSlug: slug,
-    chainLabel: chainLabel(chain),
+    chainLabel: "Base",
     address,
-    symbol: looksLikeAddress(chain, address)
+    symbol: looksLikeAddress(address)
       ? address.slice(0, 6).toUpperCase()
       : address.replace(/-/g, "").slice(0, 12).toUpperCase(),
     name: "RexScreener",
-    logoUrl: looksLikeAddress(chain, address)
+    logoUrl: looksLikeAddress(address)
       ? dexScreenerTokenImageUrl(chain, address)
       : undefined,
   };
 
-  if (!looksLikeAddress(chain, address)) return fallback;
+  if (!looksLikeAddress(address)) return fallback;
 
   const dsSlug = toDexChainSlug(chain);
   const addrParam = address.startsWith("0x") ? address.toLowerCase() : address;

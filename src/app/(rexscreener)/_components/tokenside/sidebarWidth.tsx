@@ -6,8 +6,10 @@
  * double-click resets, the width is saved per viewer.
  *
  * Two sets of limits:
- * - "token" (a token is open: Exchange + Intelligence report beside the chart), design/js/token.js:
+ * - "token" (a token is open, one of Exchange / Intelligence report beside the chart), design/js/token.js:
  *   440px by default, 340px at least, the chart keeps at least 480px; saved as "rx-size-tk-side-w".
+ * - "token2" (a token is open, both panes side by side; owner, 2026-12-02): half the window by default
+ *   (560 - 800px), the chart keeps at least 440px; saved as "rx-size-tk-side2-w".
  * - "list" (Rex Pilot / reports over the token list): the prediction pages' sidebar
  *   (rexmarkets/.../shared/PilotSidebarLayout.tsx, design/js/market.js): 700px by default, 380px at
  *   least, the page keeps at least 560px; saved as "rx-size-sb-w", shared with those pages.
@@ -25,11 +27,13 @@ import {
   startResizeDrag,
 } from "@/app/rexmarkets/_components/RexMarketsReport/shared/dragResize";
 
-export type SidebarKind = "token" | "list";
+export type SidebarKind = "token" | "token2" | "list";
 
 type Limits = {
   key: string;
   def: number;
+  /** default width as CSS, where it follows the window (def is then only the starting point) */
+  defCss?: string;
   min: number;
   /** room the page column keeps */
   keep: number;
@@ -39,14 +43,17 @@ type Limits = {
 
 const LIMITS: Record<SidebarKind, Limits> = {
   token: { key: "tk-side-w", def: 440, min: 340, keep: 480, floor: 380 },
+  token2: { key: "tk-side2-w", def: 720, defCss: "clamp(560px, 50vw, 800px)", min: 560, keep: 440, floor: 560 },
   list: { key: "sb-w", def: 700, min: 380, keep: 560, floor: 420 },
 };
 
 const sbMax = (l: Limits) => Math.max(l.floor, window.innerWidth - l.keep);
 const clampSb = (l: Limits, v: number) => Math.round(Math.max(l.min, Math.min(sbMax(l), v)));
 /** Same limits in CSS, so a saved width still fits after the window changes size. */
-const sbWidthCss = (l: Limits, w: number) =>
-  `max(${l.min}px, min(max(${l.floor}px, calc(100vw - ${l.keep}px)), ${Math.round(w)}px))`;
+const sbWidthCss = (l: Limits, w: number | null) =>
+  `max(${l.min}px, min(max(${l.floor}px, calc(100vw - ${l.keep}px)), ${
+    w == null ? (l.defCss ?? `${l.def}px`) : `${Math.round(w)}px`
+  }))`;
 
 /** Change a size without the 0.5s width animation of the page column (keyboard / reset). */
 function withoutTransitions(fn: () => void) {
@@ -89,7 +96,7 @@ export function useSidebarWidth(
     (w: number | null) => {
       const scope = scopeRef.current;
       if (!scope) return;
-      scope.style.setProperty("--rx-sb-w", sbWidthCss(limits, w ?? limits.def));
+      scope.style.setProperty("--rx-sb-w", sbWidthCss(limits, w));
       syncEdgeValue();
     },
     [scopeRef, syncEdgeValue, limits],

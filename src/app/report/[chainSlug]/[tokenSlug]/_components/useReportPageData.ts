@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { usePrivy } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
-import type { Chain, TrendingToken } from "@/hooks/useTrendingTokens";
+import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import { useResolveScreenerTokenSlug } from "@/hooks/useResolveScreenerTokenSlug";
 import { useReports } from "@/hooks/useReports";
 import { useGenerateRexReport, type Report } from "@/hooks/useGenerateRexReport";
@@ -16,7 +16,7 @@ import {
   type DexScreenerPair,
 } from "@/lib/api/dexscreener";
 import { collectProjectSocials, type ProjectSocialLinks } from "@/lib/api/projectSocials";
-import { normalizeSwapChain, resolveSwapChain, type SwapChain } from "@/lib/swapChain";
+import type { TokenChain } from "@/lib/tokenChain";
 import type { WhatsNewFacts } from "@/components/ui/modal/WhatsNewModal";
 import {
   fromEpochSeconds,
@@ -80,7 +80,6 @@ export type ReportPageToken = {
   logo: string | null;
   links: ProjectSocialLinks;
   facts: WhatsNewFacts;
-  swapChain: SwapChain | undefined;
   loading: boolean;
 };
 
@@ -89,8 +88,11 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-export function useReportPageToken(chain: Exclude<Chain, "all">, address: string): ReportPageToken {
-  const { data: row = null, isPending: rowPending } = useResolveScreenerTokenSlug(chain, address);
+export function useReportPageToken(chain: TokenChain, address: string): ReportPageToken {
+  // The screener lists Base only: a saved report on another chain has no row.
+  const onBase = chain === "base";
+  const { data: row = null, isPending } = useResolveScreenerTokenSlug(onBase ? "base" : "all", address);
+  const rowPending = onBase && isPending;
   const dexChain = toDexChainSlug(chain) ?? chain;
 
   // Same request (and cache key) as the screener's report stream (RexScreenerStreamingReport).
@@ -137,7 +139,6 @@ export function useReportPageToken(chain: Exclude<Chain, "all">, address: string
       logo,
       links: collectProjectSocials({ info: pairIsToken ? pair?.info : null }),
       facts,
-      swapChain: resolveSwapChain({ swapTokenAddress: address, token: row, routeChain: chain }),
       loading: rowPending && pairPending,
     };
   }, [row, pair, address, chain, rowPending, pairPending]);
@@ -177,7 +178,7 @@ export function useTokenReport({
 }: {
   userId: string | null;
   address: string;
-  chain: Exclude<Chain, "all">;
+  chain: TokenChain;
   ticker: string | null;
   projectName: string | null;
 }) {
@@ -213,16 +214,18 @@ export function useTokenReport({
   const [error, setError] = useState<string | null>(null);
   const [paywall, setPaywall] = useState(false);
 
-  const canGenerate = !!userId && !!ticker;
+  // New reports: Base tokens only
+  const onBase = chain === "base";
+  const canGenerate = !!userId && !!ticker && onBase;
   const generate = useCallback(async () => {
-    if (!userId || !ticker) return;
+    if (!userId || !ticker || !onBase) return;
     setError(null);
     try {
       const r = await generateFromFields({
         contractAddress: address,
         ticker,
         projectName: projectName ?? undefined,
-        chain: normalizeSwapChain(chain),
+        chain: "base",
       });
       if (r) setGenerated(r);
     } catch (err) {
@@ -230,7 +233,7 @@ export function useTokenReport({
       if (e?.status === 402) setPaywall(true);
       else setError(e?.message || "The report could not be generated. Please try again.");
     }
-  }, [userId, ticker, projectName, address, chain, generateFromFields]);
+  }, [userId, ticker, projectName, address, onBase, generateFromFields]);
 
   /** A report generated here that the list doesn't have an id for yet (shown from the stream result). */
   const generatedHere =

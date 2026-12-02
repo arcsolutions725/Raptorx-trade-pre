@@ -364,7 +364,7 @@ export default function ClawV5Page() {
   const MARKET_SAMPLE_PROMPT =
     "Rex Markets: What are Polymarket and Kalshi odds for the next Fed interest rate decision?";
   const CRYPTO_SAMPLE_PROMPT =
-    "Crypto: Is $SOL leaning bullish or bearish on the 15m—key levels, invalidation, and a quick trade plan?";
+    "Crypto: Is $VVV leaning bullish or bearish on the 15m—key levels, invalidation, and a quick trade plan?";
 
   const stripLeadingLabel = (text: string) =>
     text

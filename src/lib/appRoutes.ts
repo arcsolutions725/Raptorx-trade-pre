@@ -5,32 +5,49 @@
  */
 
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
+import { normalizeTokenChain, tokenChainSlug } from "@/lib/tokenChain";
 
 /**
  * Full Report page for a token: `/report/<chain>/<address>` (design/report.html).
- * Same chain + address segments as the token page (`/base/0x…`), under `/report`.
+ * Same chain + address segments as the token page (`/base/0x…`), under `/report`. Reports saved
+ * before RaptorX was Base-only keep their page (read only) under their own chain.
  */
 export function hrefForTokenReport(
   chain: string | null | undefined,
   address: string | null | undefined,
 ): string {
+  const c = normalizeTokenChain(chain);
+  const addr = (address ?? "").trim();
+  if (c && c !== "base" && addr) return `/report/${tokenChainSlug(c)}/${encodeURIComponent(addr)}`;
   const tokenHref = hrefForScreenerToken(chain, address);
-  // hrefForScreenerToken falls back to the chain list when there is no address
+  // hrefForScreenerToken falls back to the list when there is no Base token
   return tokenHref.split("/").filter(Boolean).length === 2 ? `/report${tokenHref}` : tokenHref;
 }
 
 /**
- * The Exchange page (design/exchange.html): markets on the left, swap in the middle, What's New on the
- * right. `to` = the token to buy (contract address); `chain` defaults to Base.
+ * The full What's New page for a token: `/whats-new/<chain>/<address>` (design/whats-new.html), the page the
+ * What's New popup's expand button opens. Same segments as the Full Report page.
  */
-export function hrefForExchange(opts?: { to?: string | null; chain?: string | null }): string {
-  const sp = new URLSearchParams();
+export function hrefForWhatsNew(
+  chain: string | null | undefined,
+  address: string | null | undefined,
+): string {
+  const report = hrefForTokenReport(chain, address);
+  return report.startsWith("/report/") ? `/whats-new/${report.slice("/report/".length)}` : report;
+}
+
+/** A What's New read the popup just showed, so the full page opens with it instead of asking again. */
+export const WHATS_NEW_CACHE_KEY = (address: string) => `rx-wn-cache:${address.trim().toLowerCase()}`;
+/** How long that read is reused. */
+export const WHATS_NEW_CACHE_MS = 15 * 60_000;
+
+/**
+ * The Exchange page (design/exchange.html): markets on the left, swap in the middle, What's New on the
+ * right. `to` = the token to buy (contract address on Base).
+ */
+export function hrefForExchange(opts?: { to?: string | null }): string {
   const to = opts?.to?.trim();
-  const chain = opts?.chain?.trim().toLowerCase();
-  if (to) sp.set("to", to);
-  if (chain && chain !== "base") sp.set("chain", chain);
-  const q = sp.toString();
-  return q ? `/exchange?${q}` : "/exchange";
+  return to ? `/exchange?${new URLSearchParams({ to })}` : "/exchange";
 }
 
 /** The account pages, one section with tabs: Portfolio · My orders & positions · Report history. */
@@ -39,3 +56,25 @@ export const ACCOUNT_HUB = {
   orders: "/portfolio/orders",
   history: "/portfolio/history",
 } as const;
+
+/**
+ * My orders and positions on a venue and view. Venue "crypto": Base tokens traded with the RaptorX
+ * wallet (positions · history = buys and sells · withdrawals); `token` = history of one coin.
+ */
+export function hrefForOrders(opts: {
+  venue?: "crypto" | "polymarket" | "kalshi" | "limitless" | "myriad" | "predictfun";
+  view?: "open" | "positions" | "history" | "withdrawals";
+  token?: string | null;
+}): string {
+  const sp = new URLSearchParams();
+  if (opts.view) sp.set("view", opts.view);
+  if (opts.venue) sp.set("venue", opts.venue);
+  if (opts.token) sp.set("token", opts.token.toLowerCase());
+  const q = sp.toString();
+  return q ? `${ACCOUNT_HUB.orders}?${q}` : ACCOUNT_HUB.orders;
+}
+
+/** Every buy and sell on Base (account popup "Trade history"). */
+export const TRADE_HISTORY_HREF = hrefForOrders({ venue: "crypto", view: "history" });
+/** Everything sent out of the RaptorX wallet. */
+export const WITHDRAWALS_HREF = hrefForOrders({ venue: "crypto", view: "withdrawals" });

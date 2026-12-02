@@ -3,8 +3,8 @@
 /* Small pieces of the Full Report page (design/report.html): icons from the prototype sprite,
    the token avatar, the head's project links and helpers. Styles: styles/pages/report-page.css. */
 
-import { useEffect, useState, type ReactNode } from "react";
-import type { Chain } from "@/hooks/useTrendingTokens";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { TokenChain } from "@/lib/tokenChain";
 import type { ProjectSocialLinks } from "@/lib/api/projectSocials";
 import {
   chainBadgeFor,
@@ -100,7 +100,13 @@ export function ReportTokenAvatar({
   size?: number;
 }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+  const imgRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    setFailed(false);
+    // an image that failed before the page was hydrated never calls onError
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth === 0) setFailed(true);
+  }, [src]);
   const show = !!src && !failed;
   const badge = chainBadgeFor(chain);
   return (
@@ -114,7 +120,7 @@ export function ReportTokenAvatar({
     >
       {show ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="rx-avatar__img" src={src!} alt="" decoding="async" onError={() => setFailed(true)} />
+        <img ref={imgRef} className="rx-avatar__img" src={src!} alt="" decoding="async" onError={() => setFailed(true)} />
       ) : (
         <span aria-hidden="true">{monogramOf(symbol || "?")}</span>
       )}
@@ -127,7 +133,7 @@ export function ReportTokenAvatar({
 }
 
 /** Block explorer for a token (same mapping as the token page's explorer button). */
-export function explorerFor(chain: Exclude<Chain, "all">, address: string): { name: string; href: string } {
+export function explorerFor(chain: TokenChain, address: string): { name: string; href: string } {
   const a = encodeURIComponent(address);
   switch (chain) {
     case "base":

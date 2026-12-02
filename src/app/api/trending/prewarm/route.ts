@@ -2,7 +2,8 @@
 /**
  * Pre-warms every view a user can switch to, so the first click is instant
  * (never a cold cache): each chain's trending list + its sparklines, and the
- * Golden/Pump Reports lists + their sparklines. Meant to be called by a Vercel
+ * Golden/Pump Reports lists + their sparklines, and the size of each chain's
+ * list ("25/4,760 tokens") every 5 minutes. Meant to be called by a Vercel
  * cron every minute. Reads/caches only — no DB writes.
  *
  * The expensive cold cost is the Birdeye token list (cached 20s). Age and Dex
@@ -14,7 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-const CHAINS = ["solana", "robinhood", "ethereum", "base", "bsc", "monad"] as const;
+const CHAINS = ["base"] as const;
 const PAGE_SIZE = 25;
 // Warm the first few pages so paginating (offset 25, 50, …) is instant, not just page 1.
 const PAGE_OFFSETS = [0, 25, 50, 75];
@@ -86,13 +87,37 @@ async function warmChain(origin: string, chain: string) {
   }
 }
 
+/** The size of the list (`count_only`): counted in steps, so a few runs finish a cold count. */
+async function warmCount(origin: string, chain: string) {
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`${origin}/api/trending`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        count_only: true,
+        chain,
+        sort_by: "v24hUSD",
+        sort_type: "desc",
+        min_liquidity: 100,
+        ui_amount_mode: "scaled",
+      }),
+      cache: "no-store",
+    });
+    const json: any = res.ok ? await res.json() : null;
+    return { kind: `count:${chain}`, status: res.status, total: json?.total ?? null, ms: Date.now() - t0 };
+  } catch (err: any) {
+    return { kind: `count:${chain}`, error: String(err?.message || err), ms: Date.now() - t0 };
+  }
+}
+
 async function warmReport(origin: string, kind: "golden" | "pump") {
   const t0 = Date.now();
   try {
     const res = await fetch(`${origin}/api/${kind}-reports/screener-tokens`, { cache: "no-store" });
     const json: any = res.ok ? await res.json() : null;
     const items = json?.items ?? json?.tokens ?? [];
-    const spark = await warmSparklines(origin, tokensFromItems(items, "solana"));
+    const spark = await warmSparklines(origin, tokensFromItems(items, "base"));
     return { kind: `report:${kind}`, status: res.status, items: items.length, spark, ms: Date.now() - t0 };
   } catch (err: any) {
     return { kind: `report:${kind}`, error: String(err?.message || err), ms: Date.now() - t0 };
@@ -135,6 +160,8 @@ export async function GET(request: NextRequest) {
     ...CHAINS.map((c) => () => warmChain(origin, c)),
     () => warmReport(origin, "golden"),
     () => warmReport(origin, "pump"),
+    // last: the lists people look at come first
+    ...(new Date().getMinutes() % 5 === 0 ? CHAINS.map((c) => () => warmCount(origin, c)) : []),
   ];
 
   // Concurrency 2 keeps at most ~2 Birdeye list calls in flight → avoids the 429s

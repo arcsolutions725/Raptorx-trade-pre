@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
+import { REPORT_STYLE_RULES } from "@/lib/reportStyle";
 
 const systemPrompt = `You are a professional market analyst and technical writer specializing in prediction markets and political/economic forecasting. Your task is to generate a comprehensive, well-structured, and visually appealing report about a prediction market question.
 
@@ -285,7 +286,7 @@ ${dateTimeContext ? "- **CRITICAL: Use the exact dates and times provided in the
             const aiStream = await client.chat.completions.create({
               model: "deepseek-chat",
               messages: [
-                { role: "system", content: systemPrompt },
+                { role: "system", content: systemPrompt + REPORT_STYLE_RULES },
                 { role: "user", content: aiPrompt },
               ],
               temperature: 0.7,
@@ -341,7 +342,7 @@ ${dateTimeContext ? "- **CRITICAL: Use the exact dates and times provided in the
     const aiResponse = await client.chat.completions.create({
       model: "deepseek-chat",
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: systemPrompt + REPORT_STYLE_RULES },
         { role: "user", content: aiPrompt },
       ],
       temperature: 0.7,

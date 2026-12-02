@@ -3,10 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
-import {
-  consumePhantomReturnUrl,
-  preferLifiPhantomWallet,
-} from "@/lib/phantomReturnUrl";
+import { consumePhantomReturnUrl } from "@/lib/phantomReturnUrl";
 import Image from "next/image";
 
 export default function AuthCallbackPage() {
@@ -36,7 +33,6 @@ export default function AuthCallbackPage() {
       } finally {
         setIsSyncing(false);
         setIsRedirecting(true);
-        preferLifiPhantomWallet();
         const returnTo = consumePhantomReturnUrl("/");
         setTimeout(() => {
           router.push(returnTo);
@@ -88,7 +84,7 @@ export default function AuthCallbackPage() {
             {isSyncing
               ? "Please wait while we sync your account information"
               : isRedirecting
-                ? "Taking you back to your swap"
+                ? "Taking you back to where you were"
                 : "Please wait while we verify your connection"}
           </p>
         </div>

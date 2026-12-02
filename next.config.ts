@@ -1,5 +1,13 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Files the PnL card image reads at runtime; ship them with the function.
+  outputFileTracingIncludes: {
+    "/api/og/pnl/**": [
+      "./public/fonts/cards/*.ttf",
+      "./public/images/avatars/*.webp",
+      "./public/images/raptorx.png",
+    ],
+  },
   images: {
     unoptimized: true,
     remotePatterns: [

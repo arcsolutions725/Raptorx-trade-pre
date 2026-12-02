@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Candlestick chart for the token page (design/token.html "Chart by TradingView"): TradingView's
+ * Candlestick chart for the token page (design/token.html): TradingView's
  * Lightweight Charts, styled like the design's chart (design/js/chart.js RXChart.candles): the
  * --rx-chart-* type and grid tokens, prices on the right, the last price as a dashed line with a
  * filled tag, no chrome. Drag / wheel / pinch scroll and zoom; an OHLC readout of the candle under the
@@ -36,9 +36,16 @@ type Props = {
   candles: Candle[];
   /** screen-reader name, e.g. "WETH price, 15-minute candles" */
   label: string;
+  /** 1s candles: the axis shows seconds */
+  seconds?: boolean;
+  /** show the whole history on one screen */
+  fit?: boolean;
 };
 
-export default function CandleChart({ candles, label }: Props) {
+/** Widest bar when there are only a few candles (months of a young coin). */
+const MAX_BAR = 26;
+
+export default function CandleChart({ candles, label, seconds = false, fit = false }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -59,7 +66,7 @@ export default function CandleChart({ candles, label }: Props) {
         textColor: css("--rx-chart-ink", "#9E9D9C"),
         fontFamily: cs.fontFamily,
         fontSize: parseFloat(css("--rx-chart-fs", "12")) || 12,
-        attributionLogo: false, // credited in the chart head ("Chart by TradingView")
+        attributionLogo: false,
       },
       grid: {
         vertLines: { visible: false },
@@ -72,7 +79,7 @@ export default function CandleChart({ candles, label }: Props) {
       timeScale: {
         borderVisible: false,
         timeVisible: true,
-        secondsVisible: false,
+        secondsVisible: seconds,
         barSpacing: 9,
         minBarSpacing: 2,
         rightOffset: 3,
@@ -109,6 +116,8 @@ export default function CandleChart({ candles, label }: Props) {
       seriesRef.current = null;
       lastTimeRef.current = null;
     };
+    // (the page gives each timeframe its own chart, so these never change)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -123,8 +132,10 @@ export default function CandleChart({ candles, label }: Props) {
         formatter: (v: number) => formatAxisPrice(v, d),
       },
     });
+    // day candles and up are dates (UTC days), not times of the viewer's day
+    const dates = candles.every((c) => c.t % 86_400 === 0);
     const bars = candles.map((c) => ({
-      time: toLocal(c.t),
+      time: dates ? (c.t as UTCTimestamp) : toLocal(c.t),
       open: c.o,
       high: c.h,
       low: c.l,
@@ -133,6 +144,14 @@ export default function CandleChart({ candles, label }: Props) {
     const last = lastTimeRef.current;
     if (last == null) {
       series.setData(bars);
+      const scale = chartRef.current?.timeScale();
+      scale?.applyOptions({ timeVisible: !dates });
+      const w = boxRef.current?.clientWidth ?? 0;
+      if (fit && bars.length * 2 < w && bars.length * MAX_BAR > w) scale?.fitContent();
+      else if (w > 0 && bars.length * 9 < w * 0.7) {
+        // few candles: wider bars instead of a clump on the right
+        scale?.applyOptions({ barSpacing: Math.min(MAX_BAR, (w * 0.9) / bars.length) });
+      }
     } else {
       // refresh: redraw the newest candle and add the ones after it (the view stays where it is)
       for (const b of bars) if (b.time >= last) series.update(b);

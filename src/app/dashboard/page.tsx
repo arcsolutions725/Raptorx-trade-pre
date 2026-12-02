@@ -31,12 +31,7 @@ interface Project {
 }
 
 const CHAINS: { value: string; label: string }[] = [
-  { value: "solana", label: "Solana" },
-  { value: "robinhood", label: "Robinhood" },
   { value: "base", label: "Base" },
-  { value: "ethereum", label: "Ethereum" },
-  { value: "bsc", label: "BNB Chain" },
-  { value: "monad", label: "Monad" },
 ];
 
 const FEE_PER_LISTING = 3000;
@@ -76,7 +71,7 @@ export default function CuratedReportsDashboard() {
 
   // --- form ---
   const [contractAddress, setContractAddress] = useState("");
-  const [chain, setChain] = useState("solana");
+  const [chain, setChain] = useState("base");
   const [reportType, setReportType] = useState<ReportType>("golden");
   const [emails, setEmails] = useState("");
   const [saving, setSaving] = useState(false);
@@ -169,7 +164,7 @@ export default function CuratedReportsDashboard() {
 
   const resetForm = () => {
     setContractAddress("");
-    setChain("solana");
+    setChain("base");
     setReportType("golden");
     setEmails("");
     setEditingOriginal(null);

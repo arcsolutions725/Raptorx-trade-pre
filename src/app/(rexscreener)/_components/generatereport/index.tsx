@@ -16,12 +16,8 @@ import { PilotReportHistoryButton } from "../rexchat/PilotReportHistoryButton";
 import { useReports, useReportWithConversation } from "@/hooks/useReports";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import { StorageManager } from "@/lib/storage/storage-util";
-import { DexSwapper } from "@/components/swap/DexSwapper";
+import { BuySellPanel } from "@/components/trading/BuySellPanel";
 import RexHeader from "@/components/ui/layout/Header";
-import { useSolanaWalletAddress } from "@/hooks/useSolanaWalletAddress";
-import { useEthereumWalletAddress } from "@/hooks/useEthereumWalletAddress";
-import { consumePhantomResumeSwap } from "@/lib/phantomReturnUrl";
-import { resolveSwapChain } from "@/lib/swapChain";
 
 /* Technical Indicators + Analysis */
 import TechnicalIndicators from "@/app/(rexscreener)/_components/technicalindicators/TechnicalIndicators";
@@ -32,17 +28,20 @@ import {
   ClawIco,
   ClawMark,
   IconChev,
+  IconDoc,
   IconExpand,
   IconMin,
   IconX,
 } from "@/app/rexmarkets/_components/RexMarketsReport/RexMarketsReportData/pilotUi";
 import {
   IconRefresh,
+  IconTrend,
   ReportPaneHead,
   SwapMark,
 } from "@/app/(rexscreener)/_components/rexchat/screenerSideUi";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
-import { matchesMedia } from "@/app/(rexscreener)/_components/tokenside/useMediaQuery";
+import { hrefForTokenReport } from "@/lib/appRoutes";
+import { matchesMedia, useMediaQuery } from "@/app/(rexscreener)/_components/tokenside/useMediaQuery";
 import type { SheetPane } from "@/app/(rexscreener)/_components/tokenside/TokenPhoneBar";
 import "@/styles/pages/pilot.css";
 import "@/styles/pages/screener-side.css";
@@ -51,6 +50,10 @@ import "@/styles/pages/screener-side.css";
 const EX_H_KEY = "rx-size-tk-ex-h";
 const EX_MIN_H = 200;
 const REPORT_MIN_H = 200;
+/** Desktop token page: Exchange and report side by side; the Exchange's width, saved per viewer. */
+const EX_W_KEY = "rx-size-tk-ex-w";
+const EX_MIN_W = 264;
+const REPORT_MIN_W = 264;
 
 type User = {
   id: string; // cuid
@@ -73,14 +76,6 @@ interface Props {
   tokenAddress?: string | null;
   isViewingChart?: boolean;
   onTokenSelect?: (token: TrendingToken | null) => void;
-  selectedChain?:
-    | "solana"
-    | "robinhood"
-    | "bsc"
-    | "ethereum"
-    | "base"
-    | "monad"
-    | "all";
   hideHeader?: boolean; // Hide header when used as sidebar
   onClose?: () => void; // Callback to close the sidebar
   forceShowExchange?: boolean; // Force show the exchange panel when true
@@ -97,6 +92,8 @@ interface Props {
   paneRequest?: { pane: SheetPane | "both"; seq: number } | null;
   /** Phones: the sidebar is a bottom sheet that shows only this pane (prototype .tk-side[data-sheet]). */
   sheetPane?: SheetPane | null;
+  /** Desktop token view: one or both panes open (the shell gives the column its width). */
+  onPaneCount?: (open: 1 | 2) => void;
 }
 
 /** The sidebar docks beside the page (>=1024px) instead of covering it. */
@@ -163,7 +160,6 @@ export function GenerateRexscreenerReport({
   selectedToken = null,
   tokenAddress = null,
   isViewingChart = false,
-  selectedChain = "solana",
   hideHeader = false,
   onClose,
   forceShowExchange = false,
@@ -172,6 +168,7 @@ export function GenerateRexscreenerReport({
   onParkBoth,
   paneRequest = null,
   sheetPane = null,
+  onPaneCount,
 }: Props) {
   const [swapMinimized, setSwapMinimized] = useState(!forceShowExchange);
   const [contentMinimized, setContentMinimized] = useState(false);
@@ -180,21 +177,6 @@ export function GenerateRexscreenerReport({
   
   // Combined authentication state
   const authenticated = privyAuthenticated || phantomAuthenticated;
-
-  /**
-   * Returning from the Phantom app: surface the Exchange, not the report.
-   *
-   * The user left this page mid-connect and lands back in a fresh tab, so put them
-   * where they were going rather than at the top of the chart they scrolled past.
-   */
-  const phantomResumedRef = useRef(false);
-  useEffect(() => {
-    if (consumePhantomResumeSwap()) {
-      phantomResumedRef.current = true;
-      setSwapMinimized(false);
-      setContentMinimized(true);
-    }
-  }, []);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -205,6 +187,9 @@ export function GenerateRexscreenerReport({
   const [rsiOpen, setRsiOpen] = useState(true);
   const [cupOpen, setCupOpen] = useState(true);
   const [allOpen, setAllOpen] = useState(true);
+
+  /** The report pane's frame: the report, or the technical analysis from its bottom tab (token view). */
+  const [repTab, setRepTab] = useState<"report" | "ta">("report");
 
   const sanitizeAnalysis = (text?: string) => (text ?? "").replace(/[#*]/g, "");
 
@@ -291,6 +276,7 @@ export function GenerateRexscreenerReport({
 
   useEffect(() => {
     setAllowAutoPickPilotReport(true);
+    setRepTab("report");
   }, [chartAddrNorm]);
 
   /**
@@ -301,13 +287,6 @@ export function GenerateRexscreenerReport({
    * stacked on top of it and had to scroll past a chart to reach the swap.
    */
   useEffect(() => {
-    // ...unless we just came back from Phantom. This effect runs after the resume
-    // effect on the same mount and would otherwise stomp the view it positioned.
-    // Consume the flag so genuine later changes still take effect.
-    if (phantomResumedRef.current) {
-      phantomResumedRef.current = false;
-      return;
-    }
     if (forceShowExchange) {
       setSwapMinimized(false);
       setContentMinimized(true); // Exchange only
@@ -340,7 +319,7 @@ export function GenerateRexscreenerReport({
     setShowHistory(false);
   }, [paneRequest]);
 
-  // When a token is selected from the list, auto-show the DexSwapper
+  // When a token is selected from the list, auto-show the Buy/Sell panel
   useEffect(() => {
     if (currentTokenAddress) {
       setSwapMinimized(false);
@@ -352,6 +331,11 @@ export function GenerateRexscreenerReport({
     currentTokenAddress || undefined,
   );
   const prevViewingRef = useRef<boolean>(isViewingChart);
+
+  // a report that starts writing is what the frame shows
+  useEffect(() => {
+    if (reportGenActive) setRepTab("report");
+  }, [reportGenActive]);
 
   useEffect(() => {
     if (!reportGenActive) return;
@@ -494,23 +478,13 @@ export function GenerateRexscreenerReport({
     pilotReportId
   );
 
-  const { solanaAddress } = useSolanaWalletAddress();
-  const { ethereumAddress } = useEthereumWalletAddress();
-  // The chain must describe the token the swap targets — see resolveSwapChain for why
-  // the report's own `chain` cannot be trusted ahead of the charted token.
-  const dexForceChain = resolveSwapChain({
-    swapTokenAddress: currentTokenAddress,
-    token: currentSelectedToken,
-    reportChain: activeReport?.chain,
-    reportContractAddress: activeReport?.contractAddress,
-    routeChain: selectedChain,
-  });
-  const dexWalletAddress =
-    dexForceChain === "solana"
-      ? solanaAddress
-      : dexForceChain
-        ? ethereumAddress
-        : null;
+  // Details for the Buy/Sell panel: only trust the row when it IS the token shown.
+  const tradeTokenInfo =
+    currentTokenAddress &&
+    currentSelectedToken?.tokenAddress?.toLowerCase() ===
+      currentTokenAddress.toLowerCase()
+      ? currentSelectedToken
+      : null;
 
   // Do not overwrite the chart token with a mismatched RexChat report's contract (fixes wrong swap + TA target).
   useEffect(() => {
@@ -615,40 +589,58 @@ export function GenerateRexscreenerReport({
     currentTokenAddress.trim().toLowerCase() ===
       String(activeReport.contractAddress).trim().toLowerCase();
 
-  /* ---- drag the line between the Exchange and the report (prototype RXResize on #gRep) ---- */
+  /**
+   * Desktop token page (owner, 2026-12-02): chart on the left, the Exchange and the Intelligence report next to
+   * each other on the right. Tablets, phones and the list's sidebar keep the Exchange above the report.
+   */
+  const isDesktop = useMediaQuery(DESKTOP_MQ);
+  const sideBySide = isDesktop && !!onParkBoth && !sheetPane;
+
+  /* ---- drag the line between the Exchange and the report (prototype RXResize on #gRep): its height, or its
+     width while they are side by side ---- */
   const panesRef = useRef<HTMLDivElement>(null);
   const exPaneRef = useRef<HTMLElement>(null);
   const [exH, setExH] = useState<number | null>(null);
   const [splitActive, setSplitActive] = useState(false);
+  const exKey = sideBySide ? EX_W_KEY : EX_H_KEY;
 
   useEffect(() => {
+    let v = NaN;
     try {
-      const v = parseFloat(localStorage.getItem(EX_H_KEY) ?? "");
-      if (!Number.isNaN(v)) setExH(v);
+      v = parseFloat(localStorage.getItem(exKey) ?? "");
     } catch {
       /* storage blocked: keep the default split */
     }
-  }, []);
+    setExH(Number.isNaN(v) ? null : v);
+  }, [exKey]);
 
-  const clampExH = useCallback((v: number) => {
-    const total = panesRef.current?.clientHeight ?? 0;
-    const max = Math.max(EX_MIN_H, total - REPORT_MIN_H);
-    return Math.round(Math.max(EX_MIN_H, Math.min(max, v)));
-  }, []);
-
-  const saveExH = useCallback((v: number | null) => {
-    try {
-      if (v == null) localStorage.removeItem(EX_H_KEY);
-      else localStorage.setItem(EX_H_KEY, String(v));
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const currentExH = useCallback(
-    () => exPaneRef.current?.getBoundingClientRect().height ?? 0,
-    [],
+  const clampExH = useCallback(
+    (v: number) => {
+      const el = panesRef.current;
+      const total = (sideBySide ? el?.clientWidth : el?.clientHeight) ?? 0;
+      const min = sideBySide ? EX_MIN_W : EX_MIN_H;
+      const max = Math.max(min, total - (sideBySide ? REPORT_MIN_W : REPORT_MIN_H));
+      return Math.round(Math.max(min, Math.min(max, v)));
+    },
+    [sideBySide],
   );
+
+  const saveExH = useCallback(
+    (v: number | null) => {
+      try {
+        if (v == null) localStorage.removeItem(exKey);
+        else localStorage.setItem(exKey, String(v));
+      } catch {
+        /* ignore */
+      }
+    },
+    [exKey],
+  );
+
+  const currentExH = useCallback(() => {
+    const r = exPaneRef.current?.getBoundingClientRect();
+    return (sideBySide ? r?.width : r?.height) ?? 0;
+  }, [sideBySide]);
 
   const onSplitPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -656,20 +648,22 @@ export function GenerateRexscreenerReport({
       e.preventDefault();
       const handle = e.currentTarget;
       handle.setPointerCapture(e.pointerId);
-      const startY = e.clientY;
+      const at = (ev: { clientX: number; clientY: number }) => (sideBySide ? ev.clientX : ev.clientY);
+      const start = at(e);
       const base = currentExH();
       let last = base;
+      const axisClass = sideBySide ? "is-resizing-x" : "is-resizing-y";
       setSplitActive(true);
-      document.body.classList.add("is-resizing", "is-resizing-y");
+      document.body.classList.add("is-resizing", axisClass);
       const move = (ev: globalThis.PointerEvent) => {
-        last = clampExH(base + ev.clientY - startY);
+        last = clampExH(base + at(ev) - start);
         setExH(last);
       };
       const up = () => {
         handle.removeEventListener("pointermove", move);
         handle.removeEventListener("pointerup", up);
         handle.removeEventListener("pointercancel", up);
-        document.body.classList.remove("is-resizing", "is-resizing-y");
+        document.body.classList.remove("is-resizing", axisClass);
         setSplitActive(false);
         saveExH(last);
       };
@@ -677,22 +671,22 @@ export function GenerateRexscreenerReport({
       handle.addEventListener("pointerup", up);
       handle.addEventListener("pointercancel", up);
     },
-    [clampExH, currentExH, saveExH],
+    [clampExH, currentExH, saveExH, sideBySide],
   );
 
   const onSplitKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
       const step = e.shiftKey ? 64 : 16;
       let next: number | null | undefined;
-      if (e.key === "ArrowDown") next = clampExH(currentExH() + step);
-      else if (e.key === "ArrowUp") next = clampExH(currentExH() - step);
+      if (e.key === (sideBySide ? "ArrowRight" : "ArrowDown")) next = clampExH(currentExH() + step);
+      else if (e.key === (sideBySide ? "ArrowLeft" : "ArrowUp")) next = clampExH(currentExH() - step);
       else if (e.key === "Home") next = null;
       if (next === undefined) return;
       e.preventDefault();
       setExH(next);
       saveExH(next);
     },
-    [clampExH, currentExH, saveExH],
+    [clampExH, currentExH, saveExH, sideBySide],
   );
 
   const resetSplit = useCallback(() => {
@@ -711,8 +705,13 @@ export function GenerateRexscreenerReport({
 
   const splitStyle =
     exH != null && paneState === "both" && !sheetPane
-      ? ({ "--ex-h": `${clampExH(exH)}px` } as CSSProperties)
+      ? ({ [sideBySide ? "--ex-w" : "--ex-h"]: `${clampExH(exH)}px` } as CSSProperties)
       : undefined;
+
+  const openPanes = paneState === "both" ? 2 : 1;
+  useEffect(() => {
+    if (sideBySide) onPaneCount?.(openPanes);
+  }, [sideBySide, openPanes, onPaneCount]);
 
   // .ss-close: the desktop token page has no close (design/token.html: minimize only; minimizing
   // both parks them as tabs). Phones and the tablet overlay keep it (screener-side.css).
@@ -753,6 +752,13 @@ export function GenerateRexscreenerReport({
     setContentMinimized(true);
     setSwapMinimized(false);
   };
+  /** Signed out, the token page still shows the Exchange next to the report (each asks to log in). */
+  const signedIn = authenticated && !!userId;
+  const showPanes = signedIn || currentIsViewingChart;
+  /** The bottom tab of the report's frame exists on a token page. */
+  const hasTa = currentIsViewingChart && !showLandingFallback;
+  const taOpen = hasTa && repTab === "ta";
+
   /** Phone sheets have no minimize: each sheet shows one pane and closes instead. */
   const reportMinimize = sheetPane ? undefined : minimizeReport;
   /** Phone sheets: the report pane head carries the sheet's close. */
@@ -768,13 +774,65 @@ export function GenerateRexscreenerReport({
         <b>Rex Pilot</b>
         <p>
           Your AI pilot for everything crypto. Click <b>Generate</b> to generate
-          Alpha reports for any coin on Solana, Ethereum, Binance, Base and Monad!
+          Alpha reports for any coin on Base!
         </p>
         <PilotReportHistoryButton
           count={historyCount}
           onOpen={openHistory}
           className="mt-1"
         />
+      </div>
+    </div>
+  );
+
+  /** Token page, signed out. */
+  const signedOutIntro = (
+    <div className="sb-body">
+      <div className="empty">
+        <span className="empty__mark" aria-hidden="true">
+          <ClawIco size={34} />
+        </span>
+        <b>Rex Pilot</b>
+        <p>
+          Your AI pilot for everything crypto. Click <b>Generate</b> to generate
+          Alpha reports for any coin on Base!
+        </p>
+      </div>
+    </div>
+  );
+
+  /** The report's content arrived with the shell (just generated, not in the history yet). */
+  const hasInlineReport =
+    !!generatedReport?.content?.trim() &&
+    !!generatedReport.contractAddress &&
+    generatedReport.contractAddress.trim().toLowerCase() === chartAddrNorm;
+
+  /** Token page, signed in, no report on this token yet. */
+  const introSymbol = (currentSelectedToken?.symbol ?? "").trim();
+  const tokenIntro = (
+    <div className="sb-body">
+      <div className="empty">
+        <span className="empty__mark" aria-hidden="true">
+          <ClawIco size={34} />
+        </span>
+        <b>Intelligence report</b>
+        <p>
+          You have no report on {introSymbol || "this token"} yet. Open the Full Report and Claw
+          writes one for you.
+        </p>
+        {currentTokenAddress ? (
+          <a
+            href={`${hrefForTokenReport(currentSelectedToken?.chainId, currentTokenAddress)}?generate=1`}
+            target="_blank"
+            rel="noopener"
+            className="rx-btn rx-btn--report rx-btn--s font-bold"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="rx-emo" src="/images/emoji/report.webp" alt="" width={16} height={16} />
+            Full Report
+          </a>
+        ) : null}
+        <PilotReportHistoryButton count={historyCount} onOpen={openHistory} className="mt-1" />
       </div>
     </div>
   );
@@ -860,10 +918,11 @@ export function GenerateRexscreenerReport({
         </button>
       ) : null}
 
-      {authenticated && userId ? (
+      {showPanes ? (
         <div
           className="ss-panes"
           data-state={paneState}
+          data-cols={sideBySide ? "" : undefined}
           data-sized={splitStyle ? "" : undefined}
           ref={panesRef}
           style={splitStyle}
@@ -878,9 +937,11 @@ export function GenerateRexscreenerReport({
                   className="sb-bar"
                   onClick={() => {
                     setSwapMinimized(false);
-                    setContentMinimized(true);
+                    // side by side there is room for both
+                    if (!sideBySide) setContentMinimized(true);
                   }}
                   aria-label="Enter the Exchange"
+                  title="Expand Exchange"
                 >
                   <SwapMark size={12} />
                   <span>
@@ -918,7 +979,7 @@ export function GenerateRexscreenerReport({
                 )}
               </div>
             )}
-            {/* The swap stays mounted while minimized (its widget events + in-flight routes) */}
+            {/* The swap stays mounted while minimized (a trade may be confirming) */}
             <div
               className={`ss-ex__body${swapHidden ? " is-hidden" : ""}`}
               aria-hidden={swapHidden}
@@ -928,11 +989,12 @@ export function GenerateRexscreenerReport({
                 overscrollBehavior: "contain",
               }}
             >
-              <DexSwapper
-                currentUserId={currentUser?.id ? currentUser.id : ""}
-                toTokenAddress={currentTokenAddress || undefined}
-                forceChain={dexForceChain}
-                walletAddress={dexWalletAddress}
+              <BuySellPanel
+                key={currentTokenAddress ?? "none"}
+                tokenAddress={currentTokenAddress}
+                symbol={tradeTokenInfo?.symbol}
+                name={tradeTokenInfo?.name}
+                logoUrl={tradeTokenInfo?.logo}
               />
             </div>
           </section>
@@ -943,7 +1005,7 @@ export function GenerateRexscreenerReport({
               className={`sb-split${splitActive ? " is-active" : ""}`}
               role="separator"
               tabIndex={0}
-              aria-orientation="horizontal"
+              aria-orientation={sideBySide ? "vertical" : "horizontal"}
               aria-label="Resize exchange and intelligence report"
               aria-valuenow={exH != null ? clampExH(exH) : undefined}
               title="Drag to resize · double-click to reset"
@@ -982,9 +1044,20 @@ export function GenerateRexscreenerReport({
               }`}
               aria-hidden={contentHidden && !showLandingFallback ? true : undefined}
             >
+              {/* one frame: the report, or the technical analysis; the tab at the bottom switches */}
+              <div
+                className={`ss-tab${taOpen ? " is-hidden" : ""}`}
+                aria-hidden={taOpen || undefined}
+                inert={taOpen}
+              >
               {showLandingFallback ? (
                 pilotIntro
-              ) : pilotReportId && !reportGenActive ? (
+              ) : !signedIn ? (
+                <>
+                  <ReportPaneHead onMinimize={reportMinimize} onClose={reportClose} />
+                  {signedOutIntro}
+                </>
+              ) : pilotReportId && !reportGenActive && userId ? (
                 <RexChat
                   userId={userId}
                   selectedReportId={pilotReportId}
@@ -1027,7 +1100,7 @@ export function GenerateRexscreenerReport({
                   {pilotIntro}
                 </>
               ) : (
-                /* viewing chart (no report selected) -> streaming report + technical analysis */
+                /* viewing chart (no report selected) -> streaming report, or where to get one */
                 <>
                   <ReportPaneHead
                     onHistory={!reportGenActive ? openHistory : undefined}
@@ -1035,6 +1108,9 @@ export function GenerateRexscreenerReport({
                     onMinimize={reportMinimize}
                     onClose={reportClose}
                   />
+                  {!reportGenActive && !hasInlineReport ? (
+                    tokenIntro
+                  ) : (
                   <div
                     className="sb-body"
                     style={{
@@ -1048,10 +1124,37 @@ export function GenerateRexscreenerReport({
                       token={currentSelectedToken}
                       completedReport={generatedReport}
                     />
-                    {!reportGenActive ? (
+                  </div>
+                  )}
+                </>
+              )}
+              </div>
+              {hasTa ? (
+                <div
+                  className={`ss-tab${taOpen ? "" : " is-hidden"}`}
+                  aria-hidden={!taOpen || undefined}
+                  inert={!taOpen}
+                >
+                  <ReportPaneHead
+                    title="Technical analysis"
+                    gold
+                    backLabel="Back to the intelligence report"
+                    onBack={() => setRepTab("report")}
+                    onHistory={signedIn ? openHistory : undefined}
+                    historyCount={historyCount}
+                    onMinimize={reportMinimize}
+                    onClose={reportClose}
+                  />
+                  <div
+                    className="sb-body"
+                    style={{
+                      WebkitOverflowScrolling: "touch",
+                      touchAction: "pan-y",
+                      overscrollBehavior: "contain",
+                    }}
+                  >
                       <div className="ss-ta">
                         <div className="ss-ta__intro">
-                          <h3>Technical analysis</h3>
                           <p>
                             {currentTokenAddress
                               ? `Generate technical analysis for ${
@@ -1063,11 +1166,11 @@ export function GenerateRexscreenerReport({
                         </div>
 
                         <TechnicalIndicators
-                          userId={userId}
+                          userId={userId ?? ""}
                           token={currentSelectedToken || undefined}
                           tokenAddress={currentTokenAddress || ""}
-                          authenticated={true}
-                          isGeneratingReport={false}
+                          authenticated={signedIn}
+                          isGeneratingReport={reportGenActive}
                           disabled={!currentTokenAddress}
                           isGeneratingMACD={isGeneratingMACD}
                           isGeneratingRSI={isGeneratingRSI}
@@ -1183,10 +1286,33 @@ export function GenerateRexscreenerReport({
                           </div>
                         )}
                       </div>
-                    ) : null}
                   </div>
-                </>
-              )}
+                </div>
+              ) : null}
+              {hasTa ? (
+                <button
+                  type="button"
+                  className="ss-tabbar"
+                  onClick={() => setRepTab(taOpen ? "report" : "ta")}
+                  title={taOpen ? "Show the intelligence report" : "Show the technical analysis"}
+                >
+                  <ClawMark size={15} />
+                  <span className="panel__title">
+                    <b>
+                      <span className="t">{taOpen ? "Intelligence report" : "Technical analysis"}</span>
+                    </b>
+                    <span className="panel__sub">Rex Pilot · your AI pilot for everything crypto</span>
+                  </span>
+                  {!taOpen && isGeneratingAny ? (
+                    <span className="rx-spin" aria-label="Technical analysis is being written" />
+                  ) : taOpen ? (
+                    <IconDoc size={15} />
+                  ) : (
+                    <IconTrend size={15} />
+                  )}
+                  <IconExpand />
+                </button>
+              ) : null}
             </div>
           </section>
         </div>
@@ -1214,7 +1340,7 @@ export function GenerateRexscreenerReport({
               <b>Rex Pilot</b>
               <p>
                 Your AI pilot for everything crypto. Click <b>Generate</b> to
-                generate Alpha reports for any coin on Solana, BNB &amp; Base!
+                generate Alpha reports for any coin on Base!
               </p>
             </div>
           </div>

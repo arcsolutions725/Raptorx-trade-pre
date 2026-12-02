@@ -8,27 +8,16 @@ const BIRDEYE_HISTORY =
   "https://api.uniblock.dev/direct/v1/Birdeye/defi/history_price";
 const MAX_TOKENS = 25;
 
-function birdeyeChain(chain: string): string {
+/** Base is the only chain with sparklines; anything else is skipped. */
+function birdeyeChain(chain: string): "base" | null {
   const c = chain.toLowerCase();
-  if (c === "bsc" || c === "56") return "bsc";
-  if (c === "base" || c === "8453") return "base";
-  if (c === "ethereum" || c === "eth" || c === "1") return "ethereum";
-  if (c === "monad" || c === "10143") return "monad";
-  return "solana";
+  return c === "base" || c === "8453" ? "base" : null;
 }
 
-/** Match trending route: Solana mints are case-sensitive; do not lowercase. */
 function sparklineSeriesKey(chain: string, address: string): string {
   const c = birdeyeChain(chain);
   const a = String(address || "").trim();
-  if (!a) return "";
-  return `${c}:${c === "solana" ? a : a.toLowerCase()}`;
-}
-
-function birdeyeAddressForFetch(chain: string, address: string): string {
-  const a = String(address || "").trim();
-  if (!a) return a;
-  return birdeyeChain(chain) === "solana" ? a : a.toLowerCase();
+  return c && /^0x[a-fA-F0-9]{40}$/.test(a) ? `${c}:${a.toLowerCase()}` : "";
 }
 
 function normalizePrices(values: number[]): number[] {
@@ -118,7 +107,7 @@ async function fetchHistorySeriesForType(
   const now = Math.floor(Date.now() / 1000);
   const from = now - 86400;
   const url = new URL(BIRDEYE_HISTORY);
-  url.searchParams.set("address", birdeyeAddressForFetch(chain, address));
+  url.searchParams.set("address", address.toLowerCase());
   url.searchParams.set("address_type", "token");
   url.searchParams.set("type", interval);
   url.searchParams.set("time_from", String(from));
@@ -129,7 +118,7 @@ async function fetchHistorySeriesForType(
     headers: {
       accept: "application/json",
       "x-api-key": apiKey,
-      "x-chain": birdeyeChain(chain),
+      "x-chain": "base",
     },
     cache: "no-store",
   });
@@ -239,14 +228,14 @@ export async function POST(req: NextRequest) {
   for (const t of raw.slice(0, MAX_TOKENS)) {
     if (!t || typeof t !== "object") continue;
     const address = String((t as TokenRef).address || "").trim();
-    const chain = String((t as TokenRef).chain || "solana").trim();
+    const chain = String((t as TokenRef).chain || "base").trim();
     if (!address) continue;
     const key = sparklineSeriesKey(chain, address);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     tokens.push({
       chain,
-      address: birdeyeAddressForFetch(chain, address),
+      address: address.toLowerCase(),
     });
   }
 

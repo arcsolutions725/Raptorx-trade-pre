@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import EyeLids from "./EyeLids";
 import { prefersReducedMotion } from "./motion";
 
 // HERO v3: raptor's-eye radar. A sweep circles the eye over a field of tokens; three targets get
@@ -197,6 +198,7 @@ export default function HeroRadar() {
           height={640}
           fetchPriority="high"
         />
+        <EyeLids />
         <i className="rd__ping" ref={pingRef} />
       </div>
       <div className="gc gc--report" data-target="0">

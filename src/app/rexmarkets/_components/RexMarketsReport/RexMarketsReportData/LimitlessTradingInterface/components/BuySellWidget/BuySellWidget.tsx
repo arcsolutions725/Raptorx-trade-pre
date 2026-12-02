@@ -260,7 +260,7 @@ export default function BuySellWidget({
     if (!effectiveOwnerId || !effectiveSessionCookie) {
       const loggedIn = await login();
       if (!loggedIn) {
-        showErrorNotification("Sign in failed", authError?.message ?? "Please sign in to Limitless to trade.");
+        showErrorNotification("Sign in failed", authError?.message ?? "Please sign in to trade this market.");
         return;
       }
       effectiveOwnerId = loggedIn.id != null ? String(loggedIn.id) : null;
@@ -270,7 +270,7 @@ export default function BuySellWidget({
     if (!effectiveSessionCookie) {
       showErrorNotification(
         "Session required",
-        "Please sign in to Limitless (Initialize Trading) to place an order."
+        "Please sign in (Initialize Trading) to place an order."
       );
       return;
     }
@@ -405,7 +405,7 @@ export default function BuySellWidget({
   return (
     <div className="mk-ticket">
       {/* Mini market head */}
-      <TicketHead imageUrl={symbolImageUrl} title={marketTitle || "Market"} sub="Limitless" />
+      <TicketHead imageUrl={symbolImageUrl} title={marketTitle || "Market"} />
 
       {/* Buy / Sell and the market picker (events with several markets) */}
       <div className="mk-ticket__row">

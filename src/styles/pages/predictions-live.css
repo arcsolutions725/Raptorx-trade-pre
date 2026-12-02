@@ -1,0 +1,17 @@
+/* Rex Predictions flowing like the RexScreener list (MarketDataTable/LiveFlow.tsx, owner 2026-12-02): the window
+   clips the flow (liveConveyor moves the items), and each odds bar fills from left to right (liveWave moves the
+   window and its content). Transforms only: nothing repaints while it runs. */
+.rx-pm-flow.is-on{overflow-x:visible;overflow-y:clip}
+@supports not (overflow: clip){.rx-pm-flow.is-on{clip-path:inset(0)}}
+.rx-pm-flow > .rx-flow__track{position:relative}
+.rx-pm-flow .rx-flow__item{position:relative}
+
+/* bars: the value stays visible under the filling bar */
+.rx-pm-bar{position:relative;display:block}
+.rx-pm-bar__ghost{position:absolute;inset:0;display:flex;opacity:.35}
+.rx-split.rx-pm-bar .rx-pm-bar__ghost,.rx-split.rx-pm-bar .rx-spark__in{gap:3px}
+.rx-pm-bar .rx-spark__win{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
+.rx-pm-bar .rx-spark__in{display:flex;width:100%;height:100%}
+.rx-pm-bar span{display:block;height:100%;flex-shrink:0;border-radius:3px}
+.rx-bar.rx-pm-bar span{background:linear-gradient(90deg,#E3A300,#FFD15C)}
+.rx-split.rx-pm-bar span{border-radius:4px}

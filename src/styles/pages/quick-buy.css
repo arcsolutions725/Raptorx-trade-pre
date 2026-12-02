@@ -1,0 +1,24 @@
+/* 1-click buy (components/trading/QuickBuy.tsx): the four dollar amounts, the pay token, one status line */
+.rx-qb{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rx-qb__head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rx-qb__pay .rx-seg__item{height:26px;padding:0 9px;font-size:11px}
+.rx-qb__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.rx-qb__amt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:52px;padding:6px 4px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(255,184,0,.42);background:linear-gradient(180deg,#FFCB45,#F2A900);color:var(--rx-gold-ink);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 16px rgba(242,169,0,.18);transition:transform .12s var(--rx-ease),filter .12s var(--rx-ease)}
+.rx-qb__amt b{font-size:15px;font-weight:700;line-height:1.1}
+.rx-qb__amt small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;font-weight:600;opacity:.75}
+.rx-qb__amt:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}
+.rx-qb__amt:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:2px}
+.rx-qb__amt:disabled{cursor:not-allowed;background:var(--rx-surface-2);border-color:var(--rx-line);color:var(--rx-text-3);box-shadow:none}
+.rx-qb__amt.is-busy{cursor:wait;background:var(--rx-gold-tint);border-color:var(--rx-gold-line);color:var(--rx-gold-hi)}
+.rx-qb__amt .rx-spin{width:16px;height:16px}
+.rx-qb__note{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0;min-height:18px;font-size:12px;line-height:1.45;color:var(--rx-text-3)}
+.rx-qb__note .is-up{color:var(--rx-up)}
+.rx-qb__note .is-down{color:var(--rx-down)}
+.rx-qb__note a{color:var(--rx-gold-hi);text-decoration:none;font-weight:600}
+.rx-qb__note a:hover{text-decoration:underline}
+.rx-qb__custom{align-self:flex-start;padding:4px 0;border:0;background:none;color:var(--rx-text-2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rx-line-strong)}
+.rx-qb__custom:hover{color:var(--rx-text)}
+@media (max-width:767px){.rx-qb__amt{min-height:56px}}
+@media (prefers-reduced-motion:reduce){.rx-qb__amt{transition:none}}

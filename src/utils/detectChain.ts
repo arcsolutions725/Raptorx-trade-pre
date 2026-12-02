@@ -1,87 +1,49 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Detect blockchain chain from DexScreener data or other sources.
- * Returns a normalized chain identifier, which is what gets persisted as `Report.chain`
- * and later pins the Exchange (Li.Fi) widget — so a wrong answer here means a report
- * whose swap widget is stuck on the wrong chain.
+ * Which chain a token is on. RaptorX lists, reports on and trades Base only, so
+ * the question is always "is it Base?". Labels of other chains still appear in
+ * old saved reports; they are read here only to show those reports correctly.
  */
-import { normalizeSwapChain, type SwapChain } from "@/lib/swapChain";
 
-export type DetectedChain = SwapChain;
+const isBaseLabel = (raw: unknown): boolean => {
+  const c = String(raw ?? "").trim().toLowerCase();
+  return c === "base" || c === "8453";
+};
 
 /**
  * DexScreener responses come in two shapes: a bare pair (has `chainId`) and a token
- * profile (`{ pairs: [...] }`, no top-level `chainId`). `getTokenData` returns the
- * latter, so reading only `dexData.chainId` found nothing and every token fell through
- * to the Solana default. Check the pairs too.
+ * profile (`{ pairs: [...] }`, no top-level `chainId`). All chains found, lowercase.
  */
-function chainIdFromDexData(dexData: any): string {
-  const direct = dexData?.chainId;
-  if (direct != null && String(direct).trim() !== "") return String(direct);
-
-  const pairs = Array.isArray(dexData?.pairs) ? dexData.pairs : [];
-  for (const p of pairs) {
-    const c = p?.chainId;
-    if (c != null && String(c).trim() !== "") return String(c);
-  }
-  return "";
-}
-
-export function detectChainFromDexData(dexData: any): DetectedChain {
-  if (!dexData) return "solana";
-  return normalizeSwapChain(chainIdFromDexData(dexData)) ?? "solana";
+function chainIdsFromDexData(dexData: any): string[] {
+  const out: string[] = [];
+  const add = (c: unknown) => {
+    if (c != null && String(c).trim() !== "") out.push(String(c).trim().toLowerCase());
+  };
+  add(dexData?.chainId);
+  for (const p of Array.isArray(dexData?.pairs) ? dexData.pairs : []) add(p?.chainId);
+  return out;
 }
 
 /**
- * Detect chain from contract address pattern (fallback method).
- * EVM addresses are 42 characters starting with 0x; Solana addresses are base58.
- * An 0x address cannot tell us WHICH EVM chain it is on — the bsc guess is a legacy
- * default, and callers with any better signal should not be relying on this.
+ * True when the token is on Base. The address must be an 0x contract; a chain
+ * given by the caller decides, else DexScreener's answer, else unknown (false).
  */
-export function detectChainFromAddress(address: string): "bsc" | "solana" {
-  if (!address) return "solana";
-
-  if (address.startsWith("0x") && address.length === 42) {
-    return "bsc";
-  }
-
-  return "solana";
-}
-
-/**
- * Comprehensive chain detection combining multiple methods.
- * Priority: Explicit > DexData > Address Pattern > Default
- */
-export function detectChain(params: {
+export function isTokenOnBase(params: {
+  address?: string | null;
+  explicitChain?: string | null;
   dexData?: any;
-  address?: string;
-  explicitChain?: string;
-}): DetectedChain {
-  const { dexData, address, explicitChain } = params;
-
-  // If explicitly provided (e.g. from frontend token.chainId), use it. An unrecognized
-  // value used to fall through to "solana" here, which is how Robinhood tokens — whose
-  // chain WAS passed correctly — still ended up stored as Solana.
-  if (explicitChain) {
-    const normalized = normalizeSwapChain(explicitChain);
-    if (normalized) return normalized;
-  }
-
-  if (dexData) {
-    const chainFromDex = normalizeSwapChain(chainIdFromDexData(dexData));
-    if (chainFromDex) return chainFromDex;
-  }
-
-  if (address) {
-    return detectChainFromAddress(address);
-  }
-
-  return "solana";
+}): boolean {
+  if (!/^0x[a-fA-F0-9]{40}$/.test((params.address ?? "").trim())) return false;
+  const explicit = (params.explicitChain ?? "").trim();
+  if (explicit && !isBaseLabel(explicit)) return false;
+  const found = chainIdsFromDexData(params.dexData);
+  if (found.length) return found.some(isBaseLabel);
+  return isBaseLabel(explicit);
 }
 
 /**
- * True only for BSC when we would show BNB holder/safety analytics UI.
- * Non-EVM (base58) mints are never BSC for this purpose, even if chain metadata is wrong.
+ * True only for a saved BSC report (made before RaptorX was Base-only), which has
+ * extra BNB holder/safety sections to show.
  */
 export function isBscForBnbAnalyticsSections(params: {
   explicitChain?: string | null;
@@ -89,14 +51,8 @@ export function isBscForBnbAnalyticsSections(params: {
   contractAddress?: string | null;
 }): boolean {
   const addr = (params.contractAddress ?? "").trim();
-  if (addr && !addr.startsWith("0x")) {
-    return false;
-  }
-  return (
-    detectChain({
-      dexData: params.dexData,
-      address: addr || undefined,
-      explicitChain: params.explicitChain ?? undefined,
-    }) === "bsc"
-  );
+  if (addr && !addr.startsWith("0x")) return false;
+  const label =
+    (params.explicitChain ?? "").trim().toLowerCase() || chainIdsFromDexData(params.dexData)[0] || "";
+  return label === "bsc" || label === "bnb" || label === "binance" || label === "56";
 }

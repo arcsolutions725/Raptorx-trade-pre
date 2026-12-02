@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { PortfolioRange } from "@/lib/portfolio/types";
+import type { PortfolioRange } from "@/lib/contracts/portfolio";
 import { pnlUsd, tickLabel, usd, type SeriesPoint } from "./portfolioMath";
 
 const PAD = { t: 16, r: 8, b: 26, l: 8 };
@@ -12,11 +12,14 @@ export function PortfolioChart({
   mode,
   range,
   loading,
+  emptyText,
 }: {
   points: SeriesPoint[];
   mode: "value" | "pnl";
   range: PortfolioRange;
   loading?: boolean;
+  /** Shown in the middle while there is no line to draw yet */
+  emptyText?: string | null;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 300 });
@@ -31,7 +34,7 @@ export function PortfolioChart({
     return () => ro.disconnect();
   }, []);
 
-  const data = mode === "value" ? points.map((p) => p.v) : points.map((p) => p.v - (points[0]?.v ?? 0));
+  const data = points.map((p) => p.v);
   const { w: W, h: H } = size;
   const n = data.length;
   const min = n ? Math.min(...data) : 0;
@@ -46,7 +49,7 @@ export function PortfolioChart({
   const ticks = n > 1 ? [0, Math.floor(n / 3), Math.floor((n * 2) / 3), n - 1] : [];
   const fmtV = (v: number) => (mode === "value" ? usd(v) : pnlUsd(v));
   const label = n
-    ? `Portfolio ${mode === "value" ? "value" : "PNL"} over ${range === "ALL" ? "the last year" : range}, ${up ? "up" : "down"} from ${fmtV(data[0])} to ${fmtV(last)}`
+    ? `Portfolio ${mode === "value" ? "value" : "PNL"} over ${range === "ALL" ? "all time" : range}, ${up ? "up" : "down"} from ${fmtV(data[0])} to ${fmtV(last)}`
     : "Portfolio chart";
 
   const onMove = (clientX: number) => {
@@ -101,7 +104,7 @@ export function PortfolioChart({
           ))}
         </svg>
       ) : (
-        <div className={`pf-chart__empty${loading ? " rx-skel" : ""}`} />
+        <div className={`pf-chart__empty${loading ? " rx-skel" : ""}`}>{loading ? null : emptyText}</div>
       )}
       {hover != null && n > 1 ? (
         <div

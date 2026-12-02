@@ -34,6 +34,37 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 /* a minimized pane keeps its content mounted (the swap widget, a streaming answer) but out of sight */
 .rx-ss .ss-ex__body.is-hidden,.rx-ss .ss-pane__main.is-hidden{flex:0 0 0;height:0;min-height:0;overflow:hidden;visibility:hidden;pointer-events:none}
 
+/* ---------- desktop token page: Exchange | Intelligence report side by side (owner, 2026-12-02) ----------
+   A minimized pane is a 44px strip with its name; minimizing both parks them on the right edge. */
+.rx-ss .ss-panes[data-cols]{flex-direction:row}
+.rx-ss .ss-panes[data-cols] .ss-pane{min-width:0;height:100%}
+.rx-ss .ss-panes[data-cols] .ss-pane--ex{flex:0 0 48%;max-height:none}
+.rx-ss .ss-panes[data-cols] .ss-pane--rep{flex:1 1 0;min-height:0}
+.rx-ss .ss-panes[data-cols][data-state="both"][data-sized] .ss-pane--ex{flex:0 0 clamp(264px,var(--ex-w),calc(100% - 264px))}
+.rx-ss .ss-panes[data-cols][data-state="ex"] .ss-pane--ex,.rx-ss .ss-panes[data-cols][data-state="rep"] .ss-pane--rep{flex:1 1 0}
+.rx-ss .ss-panes[data-cols][data-state="ex"] .ss-pane--rep,.rx-ss .ss-panes[data-cols][data-state="rep"] .ss-pane--ex{flex:0 0 44px;min-height:0}
+.rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]{cursor:col-resize}
+.rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]::before{left:-5px;right:auto;top:0;bottom:0;width:11px;height:auto}
+.rx-ss .ss-panes[data-cols] .sb-min{flex:1 1 auto;min-height:0;padding:0;background:rgba(18,15,11,.9)}
+.rx-ss .ss-panes[data-cols] .sb-min .ss-close{display:none}
+.rx-ss .ss-panes[data-cols] .sb-min .sb-bar{flex-direction:column;justify-content:flex-start;gap:12px;width:100%;padding:14px 0;border-radius:0;font-size:13px}
+.rx-ss .ss-panes[data-cols] .sb-min .sb-bar > span:not(.sb-mark){writing-mode:vertical-rl;white-space:nowrap;font-size:0}
+.rx-ss .ss-panes[data-cols] .sb-min .sb-bar > span:not(.sb-mark) b{font-size:13px;letter-spacing:.01em}
+/* narrow rules (history icon, stacked buttons) follow the pane, not the whole column */
+.rx-ss .ss-panes[data-cols] .ss-pane--rep,.rx-ss .ss-panes[data-cols] .ss-pane--ex{container:rx-ss / inline-size}
+
+/* the report's frame: the report or the technical analysis, and the tab at its bottom that switches */
+.rx-ss .ss-tab{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.rx-ss .ss-tab.is-hidden{display:none}
+.rx-ss .panel__title .t.is-gold{color:var(--rx-gold-hi)}
+.rx-ss .ss-tabbar{display:flex;align-items:center;gap:10px;flex-shrink:0;width:100%;min-height:56px;padding:10px 16px;border:0;border-top:1px solid var(--rx-line);
+  background:rgba(18,15,11,.9);color:var(--rx-text-3);font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.rx-ss .ss-tabbar .panel__title b{font-family:var(--rx-ui);color:var(--rx-gold-hi)}
+.rx-ss .ss-tabbar:hover{background:rgba(255,184,0,.06);border-top-color:var(--rx-gold-line)}
+.rx-ss .ss-tabbar:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:-2px}
+.rx-ss .ss-tabbar > svg{flex-shrink:0}
+.rx-ss .ss-tabbar .rx-spin{width:15px;height:15px;color:var(--rx-gold);flex-shrink:0}
+
 /* pane head on the report pane: History button (wide) or clock icon (narrow) */
 .rx-ss .ss-hist--narrow{display:none}
 @container rx-ss (max-width:520px){
@@ -98,6 +129,14 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 .rx-ss .ss-md h2,.rx-ss .ss-md .ss-h2{margin:8px 0 0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:17px;line-height:1.3;letter-spacing:0;color:var(--rx-gold-hi)}
 .rx-ss .ss-md h3,.rx-ss .ss-md .ss-h3{margin:8px 0 0;font-family:var(--rx-ui);font-size:16px;font-weight:650;line-height:1.4;letter-spacing:-.005em;color:var(--rx-text)}
 .rx-ss .ss-md h3 strong,.rx-ss .ss-md h2 strong{color:inherit}
+/* websites, handles and communities in the text: one clean link each */
+.rx-ss .ss-md a{overflow-wrap:anywhere}
+.rx-ss .ss-md a:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:2px;border-radius:4px}
+/* a line of facts (Chain · DEX · Contract) */
+.rx-ss .ss-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0}
+.rx-ss .ss-facts > div{display:flex;flex-direction:column;gap:3px;min-width:0;padding:10px 12px;border:1px solid var(--rx-line);border-radius:12px;background:var(--rx-surface-1)}
+.rx-ss .ss-facts dt{font-family:var(--rx-mono);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--rx-text-3)}
+.rx-ss .ss-facts dd{margin:0;min-width:0;font-size:14px;font-weight:600;line-height:1.4;color:var(--rx-text);overflow-wrap:anywhere}
 /* bullets: gold squares; bold lead-ins stay white like the prototype */
 .rx-ss .ss-md ul,.rx-ss .ss-md ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .rx-ss .ss-md ul > li{display:grid;grid-template-columns:8px minmax(0,1fr);gap:12px;align-items:baseline;color:var(--rx-text)}
@@ -183,7 +222,6 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 
 /* ---------- technical analysis (chart open, no report) ---------- */
 .rx-ss .ss-ta{display:flex;flex-direction:column;gap:16px}
-.rx-ss .ss-stream + .ss-ta{margin-top:26px;padding-top:22px;border-top:1px solid var(--rx-line)}
 .rx-ss .ss-ta__intro{display:flex;flex-direction:column;gap:4px;padding-top:4px}
 .rx-ss .ss-ta__intro h3{margin:0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:19px;line-height:1.3;letter-spacing:0;color:var(--rx-gold-hi)}
 .rx-ss .ss-ta__intro p{margin:0;font-size:13px;line-height:1.5;color:var(--rx-text-2)}

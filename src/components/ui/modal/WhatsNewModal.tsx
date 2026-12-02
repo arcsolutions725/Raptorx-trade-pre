@@ -6,8 +6,13 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import copy from "copy-to-clipboard";
 import type { ProjectSocialLinks } from "@/lib/api/projectSocials";
-import type { SwapChain } from "@/lib/swapChain";
-import { hrefForExchange } from "@/lib/appRoutes";
+import { TOKEN_CHAIN_META, type TokenChain } from "@/lib/tokenChain";
+import {
+  WHATS_NEW_CACHE_KEY,
+  hrefForExchange,
+  hrefForWhatsNew,
+} from "@/lib/appRoutes";
+import { QuickBuy } from "@/components/trading/QuickBuy";
 import { markClawV5Prefill, markClawV5ScrollToInput } from "@/lib/clawV5/scrollIntent";
 import {
   IconCheck,
@@ -23,20 +28,18 @@ import "@/styles/pages/reports.css";
 export type { WhatsNewParagraph, WhatsNewResult } from "./WhatsNewContent";
 
 /**
- * The "Trade <SYM>" card (design b7fb8bb). It does not mount a second swap widget: Li.Fi's
- * widget events are one module-level emitter and SwapWidget clears every listener on unmount,
- * so a swap inside this popup would unhook the screener panel's swap (see the report). The card
- * opens that panel's Exchange with this token instead, on the same page.
+ * The "Trade <SYM>" card (design b7fb8bb): 1-click buy right in the popup (owner, 2026-12-02), and "Other
+ * amount", which opens the screener panel's Exchange with this token (no second swap form in the popup).
  */
 export type WhatsNewTrade = {
   symbol: string;
   name?: string | null;
   logo?: string | null;
-  chain?: SwapChain | null;
+  chain?: TokenChain | null;
   /** Contract address, so "Full Exchange" opens the Exchange page with this token selected.
    *  The popup falls back to its facts' / mini-report's contract. */
   address?: string | null;
-  /** Open the screener's Exchange with this token selected. The popup closes itself. */
+  /** "Other amount": open the screener's Exchange with this token selected. The popup closes itself. */
   onTrade: () => void;
   /** "Full Exchange" link. Default: the Exchange page (design exchange.html?to=…) with this token. */
   onFullExchange?: () => void;
@@ -100,23 +103,6 @@ type Props = {
   recent?: RecentReports | null;
 };
 
-const CHAIN_LABEL: Record<SwapChain, string> = {
-  solana: "Solana",
-  ethereum: "Ethereum",
-  base: "Base",
-  bsc: "BNB Chain",
-  monad: "Monad",
-  robinhood: "Robinhood",
-};
-const CHAIN_ICON: Record<SwapChain, string> = {
-  solana: "/images/solana.png",
-  ethereum: "/images/ETH_light_logo.webp",
-  base: "/images/brands/base.webp",
-  bsc: "/images/bnbchain.png",
-  monad: "/images/monad.png",
-  robinhood: "/images/robinhood.png",
-};
-
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 function fmtUsdCompact(n: number): string {
@@ -171,7 +157,7 @@ function TokenAvatar({
   src?: string | null;
   symbol: string;
   className?: string;
-  chain?: SwapChain | null;
+  chain?: TokenChain | null;
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
@@ -187,8 +173,8 @@ function TokenAvatar({
         <small aria-hidden="true">{(symbol || "?").slice(0, 2).toUpperCase()}</small>
       )}
       {chain ? (
-        <span className="rx-avatar__chain overflow-hidden bg-rx-surface-3" title={CHAIN_LABEL[chain]}>
-          <img src={CHAIN_ICON[chain]} alt="" className="block size-full object-cover" />
+        <span className="rx-avatar__chain overflow-hidden bg-rx-surface-3" title={TOKEN_CHAIN_META[chain].label}>
+          <img src={TOKEN_CHAIN_META[chain].src} alt="" className="block size-full object-cover" />
         </span>
       ) : null}
     </span>
@@ -200,12 +186,12 @@ const IconClose = () => (
     <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
   </svg>
 );
-const IconSwap = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M7 7h12l-3-3M17 17H5l3 3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+const IconExpand = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
-/** "Trade <SYM>" card: the token, a swap button and the small Full Exchange link. */
+/** "Trade <SYM>" card: the token, the 1-click buy amounts and the small Full Exchange link. */
 export function WhatsNewTradeCard({
   trade,
   onClose,
@@ -218,7 +204,7 @@ export function WhatsNewTradeCard({
   const titleId = useId();
   const sym = trade.symbol.replace(/^\$/, "").toUpperCase();
   const chain = trade.chain ?? null;
-  const sub = [trade.name && trade.name !== sym ? trade.name : null, chain ? CHAIN_LABEL[chain] : null]
+  const sub = [trade.name && trade.name !== sym ? trade.name : null, chain ? TOKEN_CHAIN_META[chain].label : null]
     .filter(Boolean)
     .join(" · ");
 
@@ -229,7 +215,7 @@ export function WhatsNewTradeCard({
         {/* design report.html .rail-trade__ex: the Exchange page with this token (exchange.html?to=…) */}
         <Link
           className="rx-wn-trade__ex"
-          href={hrefForExchange({ to: trade.address, chain: trade.chain })}
+          href={hrefForExchange({ to: trade.address })}
           onClick={(e) => {
             if (trade.onFullExchange) {
               e.preventDefault();
@@ -249,18 +235,14 @@ export function WhatsNewTradeCard({
           {sub ? <small>{sub}</small> : null}
         </span>
       </div>
-      <button
-        type="button"
-        className="rx-btn rx-btn--primary rx-btn--l rx-btn--block"
-        onClick={() => {
+      <QuickBuy
+        tokenAddress={trade.address}
+        symbol={sym}
+        onCustom={() => {
           trade.onTrade();
           onClose();
         }}
-      >
-        <IconSwap />
-        Swap {sym}
-      </button>
-      <p className="rx-help">Opens the swap beside the chart with {sym} already selected.</p>
+      />
     </section>
   );
 }
@@ -497,6 +479,17 @@ export function WhatsNewModal({
     [onClose],
   );
 
+  // the full page opens with this read (a new tab shares localStorage) instead of asking for another one
+  const cacheAddress = trade?.address || facts?.contract || result?.metadata?.contractAddress || "";
+  useEffect(() => {
+    if (!result || !cacheAddress) return;
+    try {
+      localStorage.setItem(WHATS_NEW_CACHE_KEY(cacheAddress), JSON.stringify({ at: Date.now(), result }));
+    } catch {
+      /* storage blocked: the page asks again */
+    }
+  }, [result, cacheAddress]);
+
   useEffect(() => {
     if (!open) return;
     const lastFocus = document.activeElement as HTMLElement | null;
@@ -551,6 +544,10 @@ export function WhatsNewModal({
   const tradeCard = trade
     ? { ...trade, address: trade.address || facts?.contract || meta?.contractAddress || null }
     : null;
+  /* the expand button (design shell.js whatsnew: top right, the full page in a new tab) */
+  const fullAddress = tradeCard?.address || facts?.contract || meta?.contractAddress || null;
+  const fullHref = fullAddress ? hrefForWhatsNew(trade?.chain ?? "base", fullAddress) : null;
+
   const tradeInline = tradeCard ? (
     <WhatsNewTradeCard trade={tradeCard} onClose={onClose} className="rx-wn__trade-inline" />
   ) : null;
@@ -577,6 +574,18 @@ export function WhatsNewModal({
             </div>
           </div>
           <div className="rx-wn__acts">
+            {fullHref && fullHref.startsWith("/whats-new/") ? (
+              <a
+                className="rx-icon-btn rx-icon-btn--s"
+                href={fullHref}
+                target="_blank"
+                rel="noopener"
+                aria-label="Open the full What's New report in a new tab"
+                title="Open full report"
+              >
+                <IconExpand />
+              </a>
+            ) : null}
             <button
               ref={closeRef}
               type="button"

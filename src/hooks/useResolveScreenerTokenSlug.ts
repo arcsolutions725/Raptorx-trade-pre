@@ -7,7 +7,6 @@ import {
   tokenMatchesChain,
   tokenMatchesPathSegment,
   isEvmContractAddress,
-  isSolanaMintAddress,
 } from "@/lib/rexscreenerRoutes";
 
 function extractItems(payload: unknown): TrendingToken[] {
@@ -30,8 +29,6 @@ async function resolveToken(
   const normalized = normalizeTokenPathSlug(pathSlug);
   if (!normalized || chain === "all") return null;
 
-  const verifiedOnly = chain === "solana";
-
   const searchWith = async (
     search_query: string,
     search_type: "ticker" | "address"
@@ -48,7 +45,7 @@ async function resolveToken(
         sort_type: "desc",
         min_liquidity: 100,
         ui_amount_mode: "scaled",
-        verified_only: verifiedOnly,
+        verified_only: false,
         search_query,
         search_type,
       }),
@@ -60,15 +57,13 @@ async function resolveToken(
 
   let rows: TrendingToken[] = [];
 
-  if (isEvmContractAddress(pathSlug) || isSolanaMintAddress(pathSlug)) {
-    rows = await searchWith(pathSlug.trim(), "address");
-    const trimmed = pathSlug.trim();
+  if (isEvmContractAddress(pathSlug)) {
+    const trimmed = pathSlug.trim().toLowerCase();
+    rows = await searchWith(trimmed, "address");
     const exact = rows.find(
       (t) =>
         tokenMatchesChain(t, chain) &&
-        (isSolanaMintAddress(trimmed)
-          ? (t.tokenAddress || "") === trimmed
-          : (t.tokenAddress || "").toLowerCase() === trimmed.toLowerCase())
+        (t.tokenAddress || "").toLowerCase() === trimmed
     );
     if (exact) return exact;
     const loose = rows.filter((t) => tokenMatchesChain(t, chain));

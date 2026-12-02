@@ -124,8 +124,13 @@ export function SwapMark({ size = 13 }: IconProps) {
 }
 
 type ReportPaneHeadProps = {
+  /** "Technical analysis" in the report's frame; the report by default. */
+  title?: string;
+  /** gold title */
+  gold?: boolean;
   /** Back to the Generate / chart view (only while a saved report is open). */
   onBack?: () => void;
+  backLabel?: string;
   /** Opens the Report history drawer. */
   onHistory?: () => void;
   historyCount?: number;
@@ -137,7 +142,10 @@ type ReportPaneHeadProps = {
 
 /** Intelligence report pane head (prototype #report .panel__head). */
 export function ReportPaneHead({
+  title = "Intelligence report",
+  gold = false,
   onBack,
+  backLabel = "Back to Generate Report",
   onHistory,
   historyCount = 0,
   onMinimize,
@@ -150,7 +158,7 @@ export function ReportPaneHead({
           type="button"
           className="rx-icon-btn panel-ctl"
           onClick={onBack}
-          aria-label="Back to Generate Report"
+          aria-label={backLabel}
           title="Back"
         >
           <IconBack />
@@ -159,7 +167,7 @@ export function ReportPaneHead({
       <ClawMark size={17} />
       <div className="panel__title">
         <b>
-          <span className="t">Intelligence report</span>
+          <span className={gold ? "t is-gold" : "t"}>{title}</span>
         </b>
         <span className="panel__sub">Rex Pilot · your AI pilot for everything crypto</span>
       </div>

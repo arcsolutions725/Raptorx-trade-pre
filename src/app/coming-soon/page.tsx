@@ -65,7 +65,7 @@ export default function ComingSoonPage() {
       <div className="absolute bottom-0 left-0 right-0 w-full py-3 sm:py-4 px-4 sm:px-5 z-20">
         <div className="text-center">
           <p className="text-white/70 text-xs sm:text-sm drop-shadow-md">
-            © 2025 RaptorX. Building the future of DeFi trading on Solana.
+            © 2025 RaptorX. Building the future of DeFi trading on Base.
           </p>
         </div>
       </div>

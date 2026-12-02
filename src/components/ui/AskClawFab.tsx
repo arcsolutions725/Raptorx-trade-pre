@@ -43,7 +43,7 @@ const CONTEXTS: Record<AskClawContext, { sub: string; ask: string[] }> = {
   exchange: {
     sub: "Ask before you swap",
     ask: [
-      "Is now a good time to swap ETH into SOL?",
+      "Is now a good time to swap ETH into VVV?",
       "Which Base token has the most liquidity?",
       "What fees will I pay on this swap?",
     ],

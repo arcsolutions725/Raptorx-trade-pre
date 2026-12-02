@@ -57,15 +57,8 @@ export function TokenSearchBar({
       };
     }
 
-    // Check if it looks like a BNB/BSC contract address (0x prefixed, 42 chars)
-    const bnbAddressPattern = /^0x[a-fA-F0-9]{40}$/;
-    if (bnbAddressPattern.test(trimmed)) {
-      return { isValid: true, type: "address" };
-    }
-
-    // Check if it looks like a Solana contract address (base58, typically 32-44 chars)
-    const solanaAddressPattern = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-    if (solanaAddressPattern.test(trimmed)) {
+    // A Base contract address (0x, 42 chars)
+    if (/^0x[a-fA-F0-9]{40}$/.test(trimmed)) {
       return { isValid: true, type: "address" };
     }
 

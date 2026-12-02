@@ -30,15 +30,10 @@ const LABEL_BY_MODE: Record<PredictionMarketMode, string> = {
   Polymarket: "Prediction Markets",
 };
 
-type CryptoChain = "solana" | "ethereum" | "base" | "bnb" | "monad";
+/** RaptorX covers Base only. */
+type CryptoChain = "base";
 
-const CRYPTO_CHAIN_LABEL: Record<CryptoChain, string> = {
-  solana: "Solana",
-  ethereum: "Ethereum",
-  base: "Base",
-  bnb: "BNB",
-  monad: "Monad",
-};
+const CRYPTO_CHAIN_LABEL: Record<CryptoChain, string> = { base: "Base" };
 
 /** Chains offered under Crypto in the picker: Base only. */
 const MENU_CRYPTO_CHAINS: CryptoChain[] = ["base"];
@@ -70,16 +65,8 @@ const PLACEHOLDER_INTERNET_MARKETS =
   "Search prediction events, arbitrage, wallets, cryptocurrencies and more!";
 const PLACEHOLDER_CRYPTO =
   "Ask Claw about crypto, indicators, technical analysis and more!";
-const PLACEHOLDER_SOLANA =
-  "Ask about Solana tokens, DEXs, momentum, or technicals (e.g. $SOL 15m MACD)...";
 const PLACEHOLDER_BASE =
   "Ask about Base chain tokens, DEXs, momentum, or technicals...";
-const PLACEHOLDER_BNB =
-  "Ask about BNB chain tokens, DEXs, momentum, or technicals...";
-const PLACEHOLDER_MONAD =
-  "Ask about Monad tokens, DEXs, momentum, or technicals (e.g. $MON/USDC on Octoswap)...";
-const PLACEHOLDER_ETHEREUM =
-  "Ask about Ethereum tokens, DEXs, momentum, or technicals...";
 const PLACEHOLDER_PREDICTION_MARKETS =
   "Ask about prediction markets across Polymarket, Kalshi, Limitless, Myriad, and Predict.fun...";
 const PLACEHOLDER_POLYMARKET =
@@ -214,11 +201,7 @@ export default function ChatInput({
     if (disabledProp && disabledPlaceholder) return disabledPlaceholder;
     if (marketMode === "Crypto") {
       if (cryptoDisplayLevel === "category") return PLACEHOLDER_CRYPTO;
-      if (selectedCryptoChain === "solana") return PLACEHOLDER_SOLANA;
-      if (selectedCryptoChain === "ethereum") return PLACEHOLDER_ETHEREUM;
-      if (selectedCryptoChain === "base") return PLACEHOLDER_BASE;
-      if (selectedCryptoChain === "monad") return PLACEHOLDER_MONAD;
-      return PLACEHOLDER_BNB;
+      return PLACEHOLDER_BASE;
     }
     if (marketMode === "Markets") {
       if (selectedPredictionSubmode === "limitless") return PLACEHOLDER_LIMITLESS;
@@ -271,10 +254,7 @@ export default function ChatInput({
     e.preventDefault();
     if (message.trim() && !isInputDisabled) {
       const context: ClawSelectionContext = {
-        cryptoChain:
-          marketMode === "Crypto" && cryptoDisplayLevel === "chain"
-            ? selectedCryptoChain
-            : undefined,
+        cryptoChain: marketMode === "Crypto" ? selectedCryptoChain : undefined,
         predictionSubmode:
           (marketMode === "Polymarket" ||
             marketMode === "Kalshi" ||

@@ -27,7 +27,7 @@ import {
   recomputeClawStreamingAssistantText,
 } from "@/lib/clawV5/streamingReportDisplay";
 import Message, { MessageData } from "../_components/chat/Message";
-import { CryptoSwapPanel } from "../_components/chat/CryptoSwapPanel";
+import { CryptoSwapPanel, isBaseCryptoPayload } from "../_components/chat/CryptoSwapPanel";
 import RexHeader from "@/components/ui/layout/Header";
 import Footer from "@/components/ui/layout/Footer";
 import {
@@ -147,41 +147,12 @@ export default function ChatDetailPage() {
     return null;
   }, []);
 
-  // Extract contract/mint from text and infer chain for swap prefill.
-  // For generic 0x addresses, default to Ethereum unless chain keywords say otherwise.
+  // A contract address in the text, to open the Buy/Sell panel with (Base only).
   const extractContractFromText = useCallback((text: string): { address: string; chainId: string } | null => {
-    const t = (text || "").trim();
-    if (!t) return null;
-    const evmWord = /^0x[a-fA-F0-9]{40}$/;
-    const solanaWord = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-    const evmAny = /0x[a-fA-F0-9]{40}/g;
-    const solanaAny = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
-    const lower = t.toLowerCase();
-
-    const inferEvmChain = (): "bsc" | "base" | "monad" | "ethereum" => {
-      if (
-        lower.includes(" bsc") ||
-        lower.includes("bnb chain") ||
-        lower.includes("binance smart chain")
-      ) {
-        return "bsc";
-      }
-      if (lower.includes(" base")) return "base";
-      if (lower.includes("monad")) return "monad";
-      return "ethereum";
-    };
-
-    const words = t.split(/\s+/);
-    for (const w of words) {
-      const clean = w.replace(/[.,;:!?)]+$/, "").trim();
-      if (evmWord.test(clean)) return { address: clean, chainId: inferEvmChain() };
-      if (solanaWord.test(clean)) return { address: clean, chainId: "solana" };
-    }
-    const evmMatch = t.match(evmAny);
-    if (evmMatch?.[0]) return { address: evmMatch[0], chainId: inferEvmChain() };
-    const solMatch = t.match(solanaAny);
-    if (solMatch?.[0]) return { address: solMatch[0], chainId: "solana" };
-    return null;
+    // The user names another chain: don't offer to trade a same-looking address on Base.
+    if (/\b(solana|ethereum|bsc|bnb|binance|monad|robinhood|polygon|arbitrum|optimism)\b/i.test(text || "")) return null;
+    const m = /\b0x[a-fA-F0-9]{40}\b/.exec(text || "");
+    return m ? { address: m[0], chainId: "base" } : null;
   }, []);
 
   // Removed memoization - ChatSidebar no longer uses memo, so direct chats prop is fine
@@ -711,8 +682,9 @@ export default function ChatDetailPage() {
                     (payload.token.tokenAddress ||
                       payload.token.contractAddress);
                   if (
-                    (payload?.kind === "indicator" && payload?.analysis) ||
-                    (payload?.kind === "technical_report" && hasToken)
+                    isBaseCryptoPayload(payload) &&
+                    ((payload?.kind === "indicator" && payload?.analysis) ||
+                      (payload?.kind === "technical_report" && hasToken))
                   ) {
                     setActiveCryptoPayload(payload);
                     setIsSwapOpen(true);
@@ -782,8 +754,9 @@ export default function ChatDetailPage() {
                   (payload.token.tokenAddress ||
                     payload.token.contractAddress);
                 if (
-                  (payload?.kind === "indicator" && payload?.analysis) ||
-                  (payload?.kind === "technical_report" && hasToken)
+                  isBaseCryptoPayload(payload) &&
+                  ((payload?.kind === "indicator" && payload?.analysis) ||
+                    (payload?.kind === "technical_report" && hasToken))
                 ) {
                   setActiveCryptoPayload(payload);
                   setIsSwapOpen(true);
@@ -1137,8 +1110,9 @@ export default function ChatDetailPage() {
         const payload = JSON.parse(match[1]);
         const hasToken = payload?.token && (payload.token.tokenAddress || payload.token.contractAddress);
         if (
-          (payload?.kind === "indicator" && payload?.analysis) ||
-          (payload?.kind === "technical_report" && hasToken)
+          isBaseCryptoPayload(payload) &&
+          ((payload?.kind === "indicator" && payload?.analysis) ||
+            (payload?.kind === "technical_report" && hasToken))
         ) {
           openedSwapForMessageIdsRef.current.add(newestAssistant.id);
           setActiveCryptoPayload(payload);
@@ -1514,7 +1488,6 @@ export default function ChatDetailPage() {
         <CryptoSwapPanel
           isOpen={isSwapOpen}
           onClose={() => setIsSwapOpen(false)}
-          currentUserId={currentUserId}
           payload={activeCryptoPayload}
         />
       </div>

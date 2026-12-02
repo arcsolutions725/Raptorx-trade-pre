@@ -19,7 +19,8 @@
 .rx-acct .rx-dw .rx-seg__item:disabled { opacity: .45; cursor: not-allowed; }
 
 /* asset / import-kind segments and token icons */
-.rx-acct .rx-dw .dw-assets { display: inline-flex; align-self: flex-start; }
+.rx-acct .rx-dw .dw-assets { display: inline-flex; flex-wrap: wrap; align-self: flex-start; }
+.rx-acct .rx-dw .cw-tok--mono { display: inline-flex; align-items: center; justify-content: center; background: var(--rx-surface-3); font: 600 8px/1 var(--rx-mono); color: var(--rx-text-2); }
 .rx-acct .rx-dw .cw-tok { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 
 /* wallet picker (only with an imported or extra wallet) */
@@ -48,6 +49,21 @@
 .rx-acct .rx-dw .cw-hash { margin: -6px 0 0; text-align: center; }
 .rx-acct .rx-dw a.rx-btn { text-decoration: none; }
 
+/* recent withdrawals */
+.rx-acct .rx-dw .cw-recent { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rx-line); }
+.rx-acct .rx-dw .cw-recent__all { font-size: 13px; font-weight: 600; color: var(--rx-gold-hi); text-decoration: none; }
+.rx-acct .rx-dw .cw-recent__all:hover { text-decoration: underline; }
+.rx-acct .rx-dw .cw-recent ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.rx-acct .rx-dw .cw-recent li a { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; color: var(--rx-text-2); text-decoration: none; }
+.rx-acct .rx-dw .cw-recent li a:hover { background: var(--rx-surface-2); }
+.rx-acct .rx-dw .cw-recent li a:focus-visible, .rx-acct .rx-dw .cw-recent__all:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; border-radius: 8px; }
+.rx-acct .rx-dw .cw-recent li svg { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-acct .rx-dw .cw-recent .rx-tok { width: 30px; height: 30px; }
+.rx-acct .rx-dw .cw-recent__t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rx-acct .rx-dw .cw-recent__t b, .rx-acct .rx-dw .cw-recent__t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-acct .rx-dw .cw-recent__t b { font-size: 13px; font-weight: 600; color: var(--rx-text); }
+.rx-acct .rx-dw .cw-recent__t small { font-size: 12px; color: var(--rx-text-3); }
+
 /* the red-edged warning (design .rx-alert.dw-warn) */
 .rx-acct .rx-dw .dw-warn { border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.06); }
 
@@ -57,6 +73,12 @@
 .rx-acct .rx-dw .cw-textarea:focus { border-color: var(--rx-gold); box-shadow: 0 0 0 3px rgba(255,184,0,.14); }
 .rx-acct .rx-dw .cw-textarea:disabled { opacity: .55; cursor: not-allowed; }
 .rx-acct .rx-dw .cw-limits { margin: -4px 0 0; }
+/* the phrase or key is masked until the eye is held */
+.rx-acct .rx-dw .cw-secret { position: relative; }
+.rx-acct .rx-dw .cw-secret .cw-textarea { padding-right: 46px; }
+.rx-acct .rx-dw .cw-eye { position: absolute; right: 8px; top: 8px; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--rx-text-3); cursor: pointer; touch-action: none; }
+.rx-acct .rx-dw .cw-eye:hover { color: var(--rx-text); background: var(--rx-surface-2); }
+.rx-acct .rx-dw .cw-eye:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
 
 /* export: "I understand" checkbox (design .rx-check with a native box) */
 .rx-acct .rx-dw .cw-check { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; line-height: 1.4; color: var(--rx-text); cursor: pointer; }

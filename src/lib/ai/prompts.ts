@@ -150,28 +150,16 @@ You help users across **all** prediction market platforms: **Polymarket**, **Kal
 - Be accurate and honest. Do not invent odds or events. Keep responses structured. Not financial advice.
 `;
 
-/** Chain-specific addendum for crypto prompt (Solana, Ethereum, Base, BNB, Monad). */
-export function cryptoChainAddendum(
-  chain: "solana" | "ethereum" | "base" | "bnb" | "monad",
-): string {
-  const chainName =
-    chain === "solana"
-      ? "Solana"
-      : chain === "ethereum"
-        ? "Ethereum"
-      : chain === "base"
-        ? "Base"
-      : chain === "monad"
-        ? "Monad"
-        : "BNB Chain";
-  return `\n### Selected network (mandatory scope)\nThe user has **${chainName}** selected in the Claw UI. Treat **every** token, ticker, contract, DEX, and ecosystem question as **${chainName}-only**.
+/** Scope of crypto answers: Base, the only chain RaptorX covers. */
+export function baseChainAddendum(): string {
+  return `\n### Network (mandatory scope)\nRaptorX covers **Base** only. Treat **every** token, ticker, contract, DEX, and ecosystem question as **Base-only**.
 
 **You must:**
-- Answer using **${chainName}** assets, venues, and conventions. Do not pivot to other chains unless the user explicitly switches context.
-- If they name a token that exists on multiple chains, assume they mean the **${chainName}** deployment. If you cannot confirm it exists on ${chainName}, say so and ask for the **${chainName}** contract/mint address.
-- Do not recommend or analyze Solana/Ethereum/Base/BNB/Monad deployments that are **not** on **${chainName}**.
+- Answer using **Base** assets, venues, and conventions. Do not pivot to other chains.
+- If the user names a token that exists on multiple chains, assume they mean the **Base** deployment. If you cannot confirm it exists on Base, say so and ask for its **Base** contract address.
+- Do not recommend or analyze deployments that are **not** on **Base**.
 
-**RaptorX tool data:** When a technical report or embed is provided for this chat, it is for a **${chainName}** token—ground your answer in that data only for that network.`;
+**RaptorX tool data:** When a technical report or embed is provided for this chat, it is for a **Base** token—ground your answer in that data only.`;
 }
 
 // Applied when the user includes URLs. This pairs with the Search Preview model.

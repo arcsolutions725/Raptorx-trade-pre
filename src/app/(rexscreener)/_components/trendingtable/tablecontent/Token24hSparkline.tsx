@@ -214,7 +214,7 @@ export function Token24hSparkline({
     shownVersion.current = version;
     const el = plotRef.current;
     if (!el || !shape || reducedMotion() || typeof el.animate !== "function") return;
-    if (live && !el.closest(".rx-row[data-vis]")) return;
+    if (live && !el.closest("[data-vis]")) return;
     el.animate(
       [{ transform: `translateX(${shape.step.toFixed(2)}px)` }, { transform: "translateX(0)" }],
       { duration: 1100, easing: "cubic-bezier(.22,.7,.2,1)" },
@@ -289,8 +289,14 @@ export function Token24hSparkline({
                   preserveAspectRatio="none"
                   aria-hidden
                 >
+                  {area ? (
+                    <path
+                      d={`${shape.d}L${(w - padR).toFixed(1)} ${h}L${PAD_X} ${h}Z`}
+                      fill={`url(#${fillId})`}
+                    />
+                  ) : null}
                   {line}
-                  <circle cx={shape.lx} cy={shape.ly} r="2" fill={color} />
+                  <circle cx={shape.lx} cy={shape.ly} r={area ? 2.6 : 2} fill={color} />
                 </svg>
               </div>
             </div>

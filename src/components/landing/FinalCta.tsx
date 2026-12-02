@@ -17,7 +17,7 @@ export default function FinalCta() {
         decoding="async"
       />
       <h2 id="final-title" className="reveal" style={cssVars({ "--d": ".06s" })}>
-        Stop missing the moves that cost millions.<span>Hunt intelligently with RaptorX.</span>
+        Stop missing moves that cost millions.<span>Hunt intelligently with RaptorX.</span>
       </h2>
       <Link className="rx-btn rx-btn--primary js-ring rx-btn--l reveal" style={cssVars({ "--d": ".18s" })} href="/base">
         Enter RaptorX

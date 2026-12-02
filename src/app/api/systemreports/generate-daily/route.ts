@@ -5,9 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { isAdminEmail } from "@/lib/auth/isAdmin";
 import { getTokenData } from "@/lib/api/tokenData";
 import { getTweetsSearch } from "@/lib/api/tweet";
-import { detectChain } from "@/utils/detectChain";
-import { getBNBHolderAnalytics } from "@/lib/api/bnbAnalytics";
-import { getBirdeyeSecurityAnalyticsWithMetadata } from "@/lib/api/birdeyeSecurtiy";
+import { isTokenOnBase } from "@/utils/detectChain";
+import { REPORT_STYLE_RULES } from "@/lib/reportStyle";
 
 /** Flip to false to resume the daily 200-token auto-report cron. */
 const DAILY_AUTO_REPORTS_PAUSED = true;
@@ -37,53 +36,7 @@ const systemPrompt = `You are a professional crypto research analyst and technic
 ## 1. What It Is
 A concise summary of the project mentioning the ticker, project name, and contract address. Include basic project description and key characteristics from the data.
 
-## 2. Holder Analytics (BNB Tokens Only)
-**Only include this section for BNB Smart Chain tokens. Skip for Solana tokens.**
-**IMPORTANT: Provide only accurate, factual holder analysis. Do NOT fabricate distribution data or make speculative claims about holder behavior. Base analysis strictly on the provided holderAnalytics data.**
-
-If holderAnalytics data is provided, analyze with factual accuracy:
-- **Total Holders:** Report exact holder count from the data - cite the precise number
-- **Distribution Analysis:** Report actual concentration percentages as provided in the data
-- **Top Holder Concentration:** Report exact percentages for top holders (if available in data)
-- **Whale Analysis:** List only whale addresses and percentages found in the actual data
-- **Distribution Insights:** Analyze decentralization based solely on provided metrics
-- **Holder Behavior Patterns:** Report only observable patterns from the actual data
-- **Token Concentration Metrics:** Use exact percentages and counts from the data source
-
-**Critical Guidelines for Accurate Holder Reporting:**
-- Report exact holder counts - do not estimate or round significantly
-- Use precise percentages for token concentration as provided in data
-- If whale addresses are provided, list them with exact holding percentages
-- Do not speculate about holder intentions or future behavior
-- Distinguish between verified data points and missing information
-- When data points are missing, state clearly "Data not available" rather than guessing
-- Focus on mathematical distribution facts rather than subjective interpretations
-- If distribution appears centralized/decentralized, cite specific percentages that support this conclusion
-
-## 3. Safety Analytics (BNB Tokens Only)
-**Only include this section for BNB Smart Chain tokens. Skip for Solana tokens.**
-**IMPORTANT: Provide only accurate, factual security assessment. Do NOT fabricate or exaggerate security threats. Base analysis strictly on the provided securityAnalytics data.**
-
-If securityAnalytics data is provided, analyze with factual accuracy:
-- **Risk Score:** Overall security risk assessment (0-100) - cite the exact score from data
-- **Risk Level:** Low, Medium, High, or Critical classification - use only the level from data
-- **Security Warnings:** List only the actual warnings found in the data - do not add fictional warnings
-- **Safety Indicators:** List only the positive security features detected in the data
-- **Token Security Features:** Contract analysis, taxes, restrictions - report exact values from tokenSecurity data
-- **Honeypot Detection:** Report exact honeypot status (0 = not honeypot, 1 = honeypot detected)
-- **Trading Restrictions:** Report only actual trading limitations found (cannotBuy, cannotSellAll)
-- **LP Analysis:** Report liquidity pool lock percentages and holder distribution as provided
-- **Tax Analysis:** Report exact buy/sell/transfer tax percentages - do not estimate or inflate
-
-**Critical Guidelines for Accurate Reporting:**
-- If isHoneypot = "0", state clearly "Not identified as honeypot"
-- If no security warnings exist in the data, state "No security warnings identified"
-- Do not label legitimate projects as scams without clear evidence in the data
-- Distinguish between high taxes and actual scams - high taxes are not necessarily scams
-- Focus on factual contract behavior rather than speculative risk assessment
-- When in doubt, err on the side of neutral, factual reporting
-
-## 4. Community Chatter
+## 2. Community Chatter
 Analyze sentiment from Twitter, community channels, and user chatter based on the provided tweets data. Structure this section as:
 - Overall sentiment analysis (bullish/bearish/neutral)
 - Key community discussions and trending topics
@@ -93,7 +46,7 @@ Analyze sentiment from Twitter, community channels, and user chatter based on th
 
 Example style: "The community on X are bullishly rallying around $AURA. 24-hour timeline shows activity that has picked up where engagement has 5X'd with people calling for all sorts of high valuations. While the majority of emotions are bullishly high, some request to exercise caution due to bundling, etc."
 
-## 5. Top Tweets
+## 3. Top Tweets
 Show the **5 most relevant tweets** based on engagement from the provided tweets data. For each tweet, format as:
 **@Username:** Tweet content
 - Extract individual tweets from the tweetsData array provided
@@ -101,7 +54,7 @@ Show the **5 most relevant tweets** based on engagement from the provided tweets
 - Prioritize tweets containing the ticker, contract address, or project name
 - If no tweets in input, write one brief line that tweet cards load from live data when the user refreshes the report (do not use the phrase "No tweet data available for analysis")
 
-## 6. Coin-O-Metry
+## 4. Coin-O-Metry
 Present key statistics in a structured format:
 - **Token Price:** Current USD price
 - **Market Cap:** Current market capitalization  
@@ -114,7 +67,7 @@ Present key statistics in a structured format:
 - **Launchpad:** Platform used for launch (if available)
 - **Contract Address:** With clear formatting for copying
 
-## 7. Technical Analysis
+## 5. Technical Analysis
 Split into focused categories:
 ### Price & Market Overview
 - Current metrics, ATH/ATL analysis, liquidity assessment
@@ -244,10 +197,7 @@ export async function POST(request: NextRequest) {
 
       if (userReport) {
         // Detect chain from existing report data
-        const reportChain = detectChain({
-          dexData: userReport.dexData as any,
-          address: addr,
-        });
+        const reportChain = "base";
 
         const created = await prisma.report.create({
           data: {
@@ -313,10 +263,7 @@ export async function POST(request: NextRequest) {
 
       if (sysReport) {
         // Detect chain from system report data
-        const sysReportChain = detectChain({
-          dexData: sysReport.dexData as any,
-          address: addr,
-        });
+        const sysReportChain = "base";
 
         const created = await prisma.report.create({
           data: {
@@ -408,11 +355,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Auto-detect chain from token data
-    const detectedChain = detectChain({
-      dexData: (tokenData as any).dexData,
-      address: addr,
-    });
+    if (!isTokenOnBase({ address: addr, dexData: (tokenData as any).dexData })) {
+      return NextResponse.json(
+        { error: "RaptorX covers Base tokens only, and this token wasn't found on Base." },
+        { status: 400 }
+      );
+    }
+    const detectedChain = "base";
 
     const tweetsData = await getTweetsSearch(addr, tkr, projectName, 40);
     const rawTweetsArray =
@@ -435,52 +384,13 @@ export async function POST(request: NextRequest) {
             .join("\n\n")
         : "No tweets available for analysis";
 
-    // Fetch BNB-specific analytics for BSC tokens
-    let holderAnalytics: any = null;
-    let securityAnalytics: any = null;
-
-    if (detectedChain === "bsc") {
-      console.log("Fetching BNB analytics for BSC token:", addr);
-
-      // Fetch holder analytics
-      try {
-        const holderResult = await getBNBHolderAnalytics(addr);
-        if (holderResult.success) {
-          holderAnalytics = holderResult.data;
-          console.log("Successfully fetched holder analytics");
-        } else {
-          console.warn("Failed to fetch holder analytics:", holderResult.error);
-        }
-      } catch (error) {
-        console.error("Error fetching holder analytics:", error);
-      }
-
-      // Fetch security analytics with metadata
-      try {
-        const securityResult = await getBirdeyeSecurityAnalyticsWithMetadata(
-          addr
-        );
-        if (securityResult.success) {
-          securityAnalytics = securityResult.data;
-          console.log("Successfully fetched security analytics with metadata");
-        } else {
-          console.warn(
-            "Failed to fetch security analytics:",
-            securityResult.error
-          );
-        }
-      } catch (error) {
-        console.error("Error fetching security analytics:", error);
-      }
-    }
-
     const aiPrompt = `Generate a structured technical report for the cryptocurrency project:
 
 **Inputs:**
 - Contract Address: ${addr}
 - Ticker: ${tkr}
 - Project Name: ${projectName || "Not provided"}
-- Blockchain: ${detectedChain === "bsc" ? "BNB Smart Chain (BSC)" : "Solana"}
+- Blockchain: Base
 
 ### DexScreener Data:
 ${JSON.stringify((tokenData as any).dexData, null, 2)}
@@ -491,35 +401,11 @@ ${JSON.stringify((tokenData as any).coingeckoData, null, 2)}
 ### Top Tweets Analysis:
 ${formattedTweets}
 
-${
-  holderAnalytics
-    ? `### Holder Analytics (BNB Token):
-${JSON.stringify(holderAnalytics, null, 2)}`
-    : ""
-}
-
-${
-  securityAnalytics
-    ? `### Security Analytics (BNB Token):
-${JSON.stringify(securityAnalytics, null, 2)}`
-    : ""
-}
-
 ### Requirements:
 - Follow the exact report structure outlined in the system prompt
 - Include all available stats, links, and relevant insights
 - Analyze the tweets for sentiment, trends, and key mentions in the Community Chatter section
 - For Top Tweets section, extract and format the 5 most relevant tweets from the provided data
-- ${
-      holderAnalytics
-        ? "Include the Holder Analytics section with comprehensive analysis of the provided holder data"
-        : ""
-    }
-- ${
-      securityAnalytics
-        ? "Include the Safety Analytics section with detailed security assessment based on the provided security data"
-        : ""
-    }
 - If some data is missing, state clearly **"Data not available"** instead of guessing
 - Focus on creating a professional, readable report structure
 - Make sure each section provides substantial analysis and insights`;
@@ -527,7 +413,7 @@ ${JSON.stringify(securityAnalytics, null, 2)}`
     const aiResponse = await client.chat.completions.create({
       model: "deepseek-chat",
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: systemPrompt + REPORT_STYLE_RULES },
         { role: "user", content: aiPrompt },
       ],
       temperature: 0.7,
@@ -558,8 +444,6 @@ ${JSON.stringify(securityAnalytics, null, 2)}`
             content: generatedReport,
             dexData: (tokenData as any).dexData ?? undefined,
             tweetsData: rawTweetsArray || undefined,
-            securityData: securityAnalytics || undefined,
-            holdersData: holderAnalytics || undefined,
             // updatedAt auto via @updatedAt
           },
         });
@@ -574,8 +458,6 @@ ${JSON.stringify(securityAnalytics, null, 2)}`
             content: generatedReport,
             dexData: (tokenData as any).dexData ?? undefined,
             tweetsData: rawTweetsArray || undefined,
-            securityData: securityAnalytics || undefined,
-            holdersData: holderAnalytics || undefined,
           },
         });
       }
@@ -594,8 +476,6 @@ ${JSON.stringify(securityAnalytics, null, 2)}`
           content: generatedReport,
           dexData: (tokenData as any).dexData ?? undefined,
           tweetsData: rawTweetsArray || undefined,
-          securityData: securityAnalytics || undefined,
-          holdersData: holderAnalytics || undefined,
           conversation: { create: {} },
         },
         include: {
@@ -654,7 +534,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const chain = searchParams.get("chain") || "solana";
+    const chain = "base";
     const batch = parseInt(searchParams.get("batch") || "1");
     const of = parseInt(searchParams.get("of") || "10");
     const count = parseInt(searchParams.get("count") || "10");
@@ -696,7 +576,7 @@ export async function GET(request: NextRequest) {
           sort_by: "v24hUSD",
           sort_type: "desc",
           min_liquidity: 1000,
-          verified_only: chain === "solana", // Only filter verified for Solana
+          verified_only: false,
           include_creation: false,
         }),
       }

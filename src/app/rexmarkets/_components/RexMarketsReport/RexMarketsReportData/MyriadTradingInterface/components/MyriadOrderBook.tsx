@@ -165,7 +165,7 @@ export default function MyriadOrderBook({
           orderBook.asks.length === 0 ? (
             <p className="mk-ob__msg mkb-ob-note">
               Order book unavailable for this market or outcome ({outcomeLabel}).{" "}
-              <span>Only order-book venues expose depth; you can still trade on Myriad.</span>
+              <span>Only order-book venues expose depth; you can still trade this market.</span>
             </p>
           ) : null}
           {!orderBookEnabled ? null : (

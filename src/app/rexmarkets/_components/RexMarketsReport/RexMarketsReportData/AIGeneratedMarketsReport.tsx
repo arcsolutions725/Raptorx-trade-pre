@@ -12,6 +12,7 @@ import { PaywallModal, type PaywallLimitCode } from "@/components/ui/modal/Paywa
 import { useReportGenStatus } from "@/lib/storage/reportGenStore";
 import { useMarketReportStream } from "@/lib/storage/marketReportStreamStore";
 import { stripFeaturedImageAndTitleSections } from "@/lib/rexmarkets/reportMarkdownDisplay";
+import { cleanReportMarkdown } from "@/lib/reportClean";
 import { useRexMarketsGenerateReportOptional } from "@/app/rexmarkets/_components/RexMarketsGenerateReportContext";
 import { AskBar, ClawIco, IconDoc, QaThread, SkeletonLines } from "./pilotUi";
 
@@ -303,12 +304,12 @@ export default function AIGeneratedMarketsReport({
   const { partialText } = useMarketReportStream(reportGenLookupKey);
 
   const preparedStreamMarkdown = useMemo(
-    () => stripFeaturedImageAndTitleSections(partialText),
+    () => cleanReportMarkdown(stripFeaturedImageAndTitleSections(partialText)),
     [partialText],
   );
 
   const preparedReportMarkdown = useMemo(
-    () => stripFeaturedImageAndTitleSections(activeReport?.content ?? ""),
+    () => cleanReportMarkdown(stripFeaturedImageAndTitleSections(activeReport?.content ?? "")),
     [activeReport?.content],
   );
 

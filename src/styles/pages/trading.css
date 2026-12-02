@@ -1,0 +1,54 @@
+/* Pieces shared by the trading screens: token mark (.rx-tok), "Your position" strip (.rx-pos).
+   Rendered by src/components/trading/{tradeUi,PositionStrip,CryptoOrders}.tsx. */
+
+/* ---------- token logo with the Base badge ---------- */
+.rx-tok { width: 34px; height: 34px; font-size: 11px; overflow: visible; }
+.rx-tok__img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 50%; object-fit: cover; opacity: 0; }
+.rx-tok__img.is-in { opacity: 1; }
+.rx-tok__chain { overflow: hidden; background: var(--rx-surface-3); }
+.rx-tok__chain img { width: 100%; height: 100%; display: block; object-fit: cover; }
+/* inside an orders row: not the name's text column */
+.rx-acct .o-name > .rx-tok { flex-direction: row; gap: 0; align-items: center; flex-shrink: 0; min-width: 34px; }
+.rx-acct .rc__head .o-name > .rx-tok { width: 38px; height: 38px; }
+.rx-acct .o-pts { color: var(--rx-gold-hi); }
+.rx-acct .o-table td .up, .rx-acct .o-cards dd .up, .rx-acct .o-table td small.up, .rx-acct .o-cards dd small.up { color: var(--rx-up); }
+.rx-acct .o-table td .down, .rx-acct .o-cards dd .down, .rx-acct .o-table td small.down, .rx-acct .o-cards dd small.down { color: var(--rx-down); }
+.rx-acct .o-more { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0 4px; }
+
+/* ---------- "Your position" on a swap card ---------- */
+.rx-pos { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.rx-pos .up { color: var(--rx-up); }
+.rx-pos .down { color: var(--rx-down); }
+.rx-pos__bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: transparent; color: var(--rx-text); font: inherit; text-align: left; cursor: pointer; }
+.rx-pos__bar:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: -2px; border-radius: var(--rx-r-m); }
+.rx-pos__bar .rx-eyebrow { flex-shrink: 0; }
+.rx-pos__sum { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 10px; font-size: 13px; line-height: 1.35; }
+.rx-pos__held { color: var(--rx-text-2); }
+.rx-pos__sum b { font-weight: 600; white-space: nowrap; }
+.rx-pos__chev { flex-shrink: 0; color: var(--rx-text-3); transition: transform .15s var(--rx-ease); }
+.rx-pos.is-open .rx-pos__chev { transform: rotate(180deg); }
+.rx-pos__more { display: flex; flex-direction: column; gap: 12px; padding: 2px 12px 12px; }
+.rx-pos__more[hidden] { display: none; }
+.rx-pos__facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding-top: 10px; border-top: 1px solid var(--rx-line); }
+.rx-pos__facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; font-size: 13px; line-height: 1.4; }
+.rx-pos__facts dt { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-pos__facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.rx-pos__trades { margin: 0; padding: 10px 0 0; list-style: none; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--rx-line); font-size: 13px; }
+.rx-pos__trades li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rx-pos__trades li > span:first-child { flex: 0 0 52px; font-weight: 600; }
+.rx-pos__trades .is-off { color: var(--rx-text-3); }
+.rx-pos__amt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rx-text-2); }
+.rx-pos__trades a { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--rx-text-3); text-decoration: none; }
+.rx-pos__trades a:hover { color: var(--rx-gold-hi); }
+.rx-pos__all { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--rx-gold-hi); text-decoration: none; }
+.rx-pos__all:hover { text-decoration: underline; }
+
+@container (max-width: 380px) {
+  .rx-pos__facts { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+@media (max-width: 767px) {
+  .rx-pos__all, .rx-pos__trades a { min-height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rx-pos__chev { transition: none; }
+}

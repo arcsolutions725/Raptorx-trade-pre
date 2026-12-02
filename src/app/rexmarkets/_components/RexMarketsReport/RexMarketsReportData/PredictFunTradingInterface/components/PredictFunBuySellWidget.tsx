@@ -807,7 +807,7 @@ export default function PredictFunBuySellWidget({
       />
 
       {/* Mini market head */}
-      <TicketHead imageUrl={symbolImageUrl} title={marketTitle ?? "Market"} sub="Predict.fun" />
+      <TicketHead imageUrl={symbolImageUrl} title={marketTitle ?? "Market"} />
 
       {marketResolved ? (
         <div className="mkb-notice" role="status">
@@ -925,10 +925,10 @@ export default function PredictFunBuySellWidget({
       </button>
       <p className="mkb-foot">
         {redeemMode
-          ? "Redeem is an on-chain transaction via Predict.fun (BNB Chain)."
+          ? "Redeem is an on-chain transaction (BNB Chain)."
           : isBuy
             ? `Trades are signed with your wallet. Minimum buy size is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
-            : "Trades are signed with your connected wallet and submitted to Predict.fun."}
+            : "Trades are signed with your connected wallet and submitted to the exchange."}
       </p>
     </div>
   );

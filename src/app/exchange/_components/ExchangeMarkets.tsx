@@ -187,6 +187,7 @@ export function ExchangeMarkets({
           <IconSearch />
           <span className="sr-only">Search tokens</span>
           <input
+            id="exMarketSearch"
             type="search"
             placeholder="Search token"
             autoComplete="off"

@@ -10,7 +10,7 @@ export default function Flow() {
         <h2 id="flow-title">
           From Research to Trade.
           <br />
-          In One Workflow.
+          <span className="lp-gold">In One Workflow.</span>
         </h2>
         <p>
           Discover and hunt any digital asset or prediction event with our powerful AI, understand real-time

@@ -32,7 +32,7 @@ RaptorX is an advanced AI-powered trading intelligence platform designed for cry
 💱 Swap & Exchange
 
 - **Multi-Chain Swaps**: Token swaps across supported blockchains
-- **LiFi Integration**: Cross-chain swap functionality via LiFi protocol
+- **Buy/Sell on Base**: swaps through 0x with the user's RaptorX (Privy) wallet
 - **Transaction Tracking**: Track swap transactions and earn points
 - **Points System**: Earn points for trading activity
 
@@ -79,7 +79,7 @@ RaptorX is an advanced AI-powered trading intelligence platform designed for cry
 - Ethers.js for Ethereum/Polygon interactions
 - Viem and Wagmi for Ethereum ecosystem
 - @solana/kit for Solana wallet management
-- LiFi SDK for cross-chain swaps
+- 0x Swap API (Base) for Buy/Sell
 
 **APIs & Services**
 - Dexscreener API for market data
@@ -389,3 +389,27 @@ For support and questions:
 Built with ❤️ for the crypto and DeFi community
 
 RaptorX - Where AI meets multi-chain trading intelligence
+
+Trading (0x on Base)
+--------------------
+
+Buy/Sell, withdrawals, PnL, PnL cards and the portfolio: contracts in `src/lib/contracts/`, server code in
+`src/lib/trading/`, hooks in `src/hooks/trading/`. The server never holds keys: it prepares transactions, the user's
+Privy wallet signs them, and they are recorded only once they are on Base.
+
+Environment variables (server only unless they start with `NEXT_PUBLIC_`):
+
+| Variable | Needed | What it is |
+|---|---|---|
+| `ZEROX_API_KEY` | yes | 0x Swap API key. Without it every price and quote answers "temporarily unavailable" |
+| `PRIVY_APP_SECRET`, `NEXT_PUBLIC_PRIVY_APP_ID` | yes | The server reads the user's wallets from Privy and checks login tokens |
+| `SWAP_FEE_BPS`, `SWAP_FEE_RECIPIENT` | for a fee | RaptorX's fee (100 = 1%, at most 300) and the Base address that receives it. No fee until both are set |
+| `BASE_RPC_URL` | strongly advised | Private Base RPC with about a day of history (Alchemy does). The public one is rate limited |
+| `CRON_SECRET` | yes | Vercel sends it to `/api/swap/reconcile` and `/api/portfolio/snapshot` (see `vercel.json`); without it they answer 401 |
+| `PRIVY_VERIFICATION_KEY` | optional | Privy's verification key, so login tokens are checked without a call to Privy |
+| `PRIVY_WEBHOOK_SECRET` | optional | Signing secret of the Privy webhook (`/api/webhooks/privy`): records key exports and account changes |
+| `NEXT_PUBLIC_SITE_URL` | optional | Public address used in shared PnL card links (default `https://raptorx.trade`); `PNL_SHARE_BASE_URL` overrides it |
+| `BLOCKED_TOKENS` | optional | Token addresses nobody may trade here, comma separated |
+
+The new database tables are added by `prisma db push` (part of `npm run build`); no existing table changes.
+Tests: `npm test` (unit, no network) and `scripts/e2e/README.md` (end to end, against a throwaway database).

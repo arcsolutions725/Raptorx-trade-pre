@@ -6,14 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import RexHeader from "@/components/ui/layout/Header";
 import Footer from "@/components/ui/layout/Footer";
 import { AskClawFab } from "@/components/ui/AskClawFab";
-import { SwapWidget } from "@/components/swap/SwapWidget";
+import { BuySellPanel } from "@/components/trading/BuySellPanel";
 import { useTrendingTokens, type TrendingToken } from "@/hooks/useTrendingTokens";
-import { useEthereumWalletAddress } from "@/hooks/useEthereumWalletAddress";
-import { useSolanaWalletAddress } from "@/hooks/useSolanaWalletAddress";
-import { normalizeSwapChain, type SwapChain } from "@/lib/swapChain";
+import { PRICE_REFRESH_SECONDS } from "@/lib/contracts/trading";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { hrefForExchange, hrefForTokenReport } from "@/lib/appRoutes";
-import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
+import { hrefForScreenerToken, isBaseChainId } from "@/lib/rexscreenerRoutes";
 import type { WhatsNewActions, WhatsNewFacts } from "@/components/ui/modal/WhatsNewModal";
 import { ExchangeMarkets } from "./ExchangeMarkets";
 import { ExchangeWhatsNew } from "./ExchangeWhatsNew";
@@ -29,11 +27,12 @@ import {
 } from "./exchangeData";
 import "@/styles/pages/exchange.css";
 
-type Target = { to: string | null; chain: SwapChain };
+/** Every token here is on Base. `onBase` is false for an old link to a token on another chain. */
+type Target = { to: string | null; onBase: boolean };
 
 const targetOf = (to?: string | null, chain?: string | null): Target => ({
   to: to?.trim() || null,
-  chain: normalizeSwapChain(chain) ?? "base",
+  onBase: !chain?.trim() || isBaseChainId(chain),
 });
 
 /** Does this row answer `?to=` (a contract, or a ticker like the prototype's `?to=SOL`)? */
@@ -69,8 +68,6 @@ export default function ExchangeView({
 }) {
   const router = useRouter();
   const user = useExchangeUser();
-  const { ethereumAddress } = useEthereumWalletAddress();
-  const { solanaAddress } = useSolanaWalletAddress();
   const swapRef = useRef<HTMLElement>(null);
 
   const [target, setTarget] = useState<Target>(() => targetOf(initialTo, initialChain));
@@ -106,7 +103,7 @@ export default function ExchangeView({
   const topAddress = items[0]?.tokenAddress ?? null;
   useEffect(() => {
     if (!topAddress) return;
-    setTarget((t) => (t.to ? t : { to: topAddress, chain: "base" }));
+    setTarget((t) => (t.to ? t : { to: topAddress, onBase: true }));
   }, [topAddress, target.to]);
 
   /* ---------- the token being bought ---------- */
@@ -116,9 +113,9 @@ export default function ExchangeView({
 
   // ?to= that isn't in the list: look it up through the same list API (its search)
   const lookup = useQuery({
-    queryKey: ["exchange-token", target.chain, (to || "").toLowerCase()],
-    queryFn: ({ signal }) => searchTrending({ chain: target.chain, query: to!, signal, limit: 10 }),
-    enabled: !!to && !fromPick && !fromList && (target.chain !== "base" || listSettled),
+    queryKey: ["exchange-token", "base", (to || "").toLowerCase()],
+    queryFn: ({ signal }) => searchTrending({ chain: "base", query: to!, signal, limit: 10 }),
+    enabled: !!to && target.onBase && !fromPick && !fromList && listSettled,
     staleTime: 60_000,
     retry: false,
   });
@@ -126,22 +123,20 @@ export default function ExchangeView({
 
   const selected: TrendingToken | null = to ? (fromList ?? fromPick ?? fromLookup) : null;
 
-  // the swap: the selected row, else the contract from the link (Li.Fi resolves it itself)
+  // the swap: the selected row, else the contract from the link (the server reads its details on Base)
   const swapTo = selected?.tokenAddress ?? (to && looksLikeAddress(to) ? to : null);
-  const swapChain: SwapChain = (selected && normalizeSwapChain(selected.chainId)) || target.chain;
-  const lookupDone = lookup.isSuccess || lookup.isError;
+  const lookupDone = !target.onBase || lookup.isSuccess || lookup.isError;
   const swapReady = to ? looksLikeAddress(to) || !!selected || lookupDone : listSettled;
   /** Still finding the token (What's New waits); false once it's known or can't be found. */
   const tokenPending = !selected && (to ? !lookupDone : !listSettled);
-  const swapWallet = swapChain === "solana" ? solanaAddress : ethereumAddress;
 
   const pick = useCallback((t: TrendingToken) => {
     if (!t.tokenAddress) return;
     setPicked(t);
-    setTarget({ to: t.tokenAddress, chain: normalizeSwapChain(t.chainId) ?? "base" });
+    setTarget({ to: t.tokenAddress, onBase: true });
     try {
       // same page, new token: keep the address bar shareable without a navigation
-      window.history.replaceState(null, "", hrefForExchange({ to: t.tokenAddress, chain: t.chainId }));
+      window.history.replaceState(null, "", hrefForExchange({ to: t.tokenAddress }));
     } catch {
       /* history blocked */
     }
@@ -152,18 +147,26 @@ export default function ExchangeView({
     }
   }, []);
 
+  /** The swap's "To" token is chosen in Markets: take the user to its search. */
+  const focusMarketSearch = useCallback(() => {
+    const el = document.getElementById("exMarketSearch") as HTMLInputElement | null;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+  }, []);
+
   /* ---------- What's New for the selected token ---------- */
   const wnToken: WhatsNewToken | null = useMemo(() => {
     if (!selected?.tokenAddress || !selected.symbol) return null;
-    const chain = (selected.chainId || swapChain).toLowerCase();
     return {
       address: selected.tokenAddress,
-      chain,
+      chain: "base",
       symbol: selected.symbol.replace(/^\$/, ""),
       name: selected.name ?? null,
-      logo: selected.logo || dexScreenerTokenImageUrl(chain, selected.tokenAddress) || null,
+      logo: selected.logo || dexScreenerTokenImageUrl("base", selected.tokenAddress) || null,
     };
-  }, [selected, swapChain]);
+  }, [selected]);
 
   const facts: WhatsNewFacts | null = selected
     ? {
@@ -239,12 +242,15 @@ export default function ExchangeView({
                 </div>
                 <div className="panel__body">
                   {swapReady ? (
-                    // one swap widget on the page: Li.Fi's widget events are a page-wide singleton
-                    <SwapWidget
-                      currentUserId={user.status === "ready" ? user.id : ""}
-                      toTokenAddress={swapTo}
-                      forceChain={swapChain}
-                      walletAddress={swapWallet}
+                    <BuySellPanel
+                      key={swapTo ?? "none"}
+                      tokenAddress={swapTo}
+                      symbol={selected?.symbol}
+                      name={selected?.name}
+                      logoUrl={wnToken?.logo ?? selected?.logo}
+                      onBase={target.onBase}
+                      variant="large"
+                      onChooseToken={focusMarketSearch}
                     />
                   ) : (
                     <div className="ex-swap-skel" aria-hidden="true">
@@ -257,7 +263,7 @@ export default function ExchangeView({
                 </div>
               </section>
               <p className="rx-small ex-note">
-                Quotes refresh every minute. Check the amount you receive before you confirm.
+                Quotes refresh every {PRICE_REFRESH_SECONDS} seconds. Check the amount you receive before you confirm.
               </p>
             </div>
 

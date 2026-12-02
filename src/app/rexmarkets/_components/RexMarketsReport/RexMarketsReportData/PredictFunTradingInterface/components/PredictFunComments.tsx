@@ -77,7 +77,7 @@ export default function PredictFunComments({
     return (
       <div className="mk-msg">
         <b>No comments yet</b>
-        Community comments for this event appear on Predict.fun when available. Trading and
+        Community comments for this event appear here when available. Trading and
         activity below are scoped to the selected outcome.
       </div>
     );

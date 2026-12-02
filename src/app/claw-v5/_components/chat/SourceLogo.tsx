@@ -37,7 +37,7 @@ const LOGOS: Record<Exclude<SourceLogoKind, "internet">, { src: string; bg?: str
 /**
  * Logo tile used in the composer's source menu, on the source button and next to the
  * prediction-card groups. Styles: `.menu__ico` in styles/pages/claw.css.
- * `onButton` renders the round 18px version (Internet Markets shows a bare globe there).
+ * `onButton`: the tile on the source button (Internet Markets: the gold globe tile, as in the menu).
  */
 export default function SourceLogo({
   kind,
@@ -47,12 +47,10 @@ export default function SourceLogo({
   onButton?: boolean;
 }) {
   if (kind === "internet") {
-    if (onButton) {
-      return <Globe className="size-3.5 shrink-0" aria-hidden="true" />;
-    }
+    // the same gold globe tile on the button as in the menu (owner, 2026-12-02)
     return (
       <span
-        className="menu__ico"
+        className={clsx("menu__ico", onButton && "menu__ico--btn")}
         style={{ background: "var(--rx-gold)", color: "var(--rx-gold-ink)" }}
         aria-hidden="true"
       >

@@ -909,7 +909,7 @@ export default function BuySellWidget({
         !isProofVerified && (
           <div className="mk-kyc">
             <p>
-              Verify your identity to buy on Kalshi. Selling does not require
+              Verify your identity to buy. Selling does not require
               verification.
             </p>
             <button
@@ -1065,10 +1065,10 @@ export default function BuySellWidget({
             aria-modal="true"
             aria-labelledby="proof-kyc-title"
           >
-            <span className="rx-eyebrow">Kalshi</span>
+            <span className="rx-eyebrow">Identity check</span>
             <h2 id="proof-kyc-title">Identity verification required</h2>
             <p>
-              Kalshi requires identity verification (KYC) to buy on prediction
+              This market requires identity verification (KYC) to buy on prediction
               markets. You can still sell without verification. Complete
               verification once to keep buying.
             </p>

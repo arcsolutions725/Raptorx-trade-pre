@@ -4,6 +4,14 @@
     {
       "path": "/api/trending/prewarm",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/swap/reconcile",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/portfolio/snapshot",
+      "schedule": "5 * * * *"
     }
   ]
 }

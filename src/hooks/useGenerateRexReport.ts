@@ -7,7 +7,7 @@ import { ReportCache } from "@/lib/storage/reportCache";
 import { useQueryClient } from "@tanstack/react-query";
 import { reportGenStore } from "@/lib/storage/reportGenStore";
 import { marketReportStreamStore } from "@/lib/storage/marketReportStreamStore";
-import { normalizeSwapChain, type SwapChain } from "@/lib/swapChain";
+import { isBaseChainId } from "@/lib/rexscreenerRoutes";
 
 export type Report = {
   id: string;
@@ -24,17 +24,13 @@ type GenerateArgs = {
   contractAddress: string;
   ticker: string;
   projectName?: string;
-  /**
-   * Chain from the token row, so the report is stored with the right chain and the
-   * Exchange widget can later be pinned to it. When this is omitted the API falls
-   * back to `Report.chain`'s "solana" default — which is how Ethereum tokens ended
-   * up with Solana-pinned swap widgets.
-   */
-  chain?: SwapChain;
+  /** Chain from the token row. RaptorX reports cover Base tokens only. */
+  chain?: "base";
 };
 
-/** Token `chainId` → API chain value. Shared with the Exchange widget's resolver. */
-const normalizeTokenChain = normalizeSwapChain;
+/** Token `chainId` → API chain value. */
+const normalizeTokenChain = (raw?: string | null): "base" | undefined =>
+  isBaseChainId(raw) ? "base" : undefined;
 
 type UseGenerateRexReportOptions = {
   onReportGenerated?: (report: Report) => void;

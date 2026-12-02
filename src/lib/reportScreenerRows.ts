@@ -8,15 +8,12 @@ import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { applyDexMarketOverlay } from "@/lib/dexscreenerMarketData";
 import { normGoldenDbChain } from "@/lib/goldenReportRegistryMatch";
 import { prisma } from "@/lib/prisma";
-import { getRobinhoodTokenByAddress } from "@/lib/robinhoodTokens";
 
 /** Invalidated by the admin dashboard when a project is added/edited/removed. */
 export const REPORT_SCREENER_ROWS_TAG = "report-screener-rows";
 
 const UNIBLOCK_BIRDEYE_BASE = "https://api.uniblock.dev/direct/v1/Birdeye";
 const BIRDEYE_TOKEN_OVERVIEW = `${UNIBLOCK_BIRDEYE_BASE}/defi/token_overview`;
-
-const EVM_BIRDEYE_CHAINS = ["ethereum", "bsc", "base", "monad"] as const;
 
 /** Avoid replacing good overview rows when Birdeye rate-limits on background refetch. */
 const OVERVIEW_CACHE = new Map<string, { data: any; expiresAt: number }>();
@@ -201,32 +198,14 @@ function isEvmAddress(addr: string) {
   return /^0x[a-fA-F0-9]{40}$/.test(addr.trim());
 }
 
-function dbChainToBirdeyeXChain(dbChain: string): string | null {
-  const c = normGoldenDbChain(dbChain);
-  if (c === "solana") return "solana";
-  if (c === "bsc") return "bsc";
-  if (c === "base") return "base";
-  if (c === "ethereum") return "ethereum";
-  if (c === "monad") return "monad";
-  // Robinhood is intentionally absent: Birdeye doesn't support it (see below).
-  return null;
-}
-
 /** Minimal row so registry projects always appear even when Birdeye overview fails. */
-function stubRowFromProject(contractAddress: string, dbChain: string): any {
-  const addr = contractAddress.trim();
-  const tokenAddress = isEvmAddress(addr) ? addr.toLowerCase() : addr;
-  const chainId =
-    normGoldenDbChain(dbChain) === "robinhood"
-      ? "robinhood"
-      : (dbChainToBirdeyeXChain(dbChain) ??
-        (isEvmAddress(addr) ? "ethereum" : "solana"));
-
+function stubRowFromProject(contractAddress: string): any {
+  const tokenAddress = contractAddress.trim().toLowerCase();
   return {
-    chainId,
+    chainId: "base",
     tokenAddress,
     uniqueName: null,
-    logo: dexScreenerTokenImageUrl(chainId, tokenAddress),
+    logo: dexScreenerTokenImageUrl("base", tokenAddress),
   };
 }
 
@@ -238,38 +217,13 @@ function ensureRowLogo(row: any): any {
 
 async function tokenRowFromProject(
   contractAddress: string,
-  dbChain: string,
   apiKey: string,
 ): Promise<any> {
   const addr = contractAddress.trim();
-  if (!addr) return stubRowFromProject(contractAddress, dbChain);
-
-  // Robinhood Chain: Uniblock/Birdeye doesn't support it, so this row comes from
-  // DexScreener — same source the Robinhood tab of the trending table uses.
-  if (normGoldenDbChain(dbChain) === "robinhood") {
-    const row = await getRobinhoodTokenByAddress(addr);
-    return row ?? stubRowFromProject(addr, dbChain);
-  }
-
-  if (!isEvmAddress(addr)) {
-    const data = await fetchBirdeyeTokenOverview(addr, "solana", apiKey);
-    return data
-      ? normalizeBirdeyeTokenOverview(data, "solana")
-      : stubRowFromProject(addr, dbChain);
-  }
-
-  const mapped = dbChainToBirdeyeXChain(dbChain);
-  if (mapped && mapped !== "solana") {
-    const data = await fetchBirdeyeTokenOverview(addr, mapped, apiKey);
-    if (data) return normalizeBirdeyeTokenOverview(data, mapped);
-  }
-
-  for (const c of EVM_BIRDEYE_CHAINS) {
-    const data = await fetchBirdeyeTokenOverview(addr, c, apiKey);
-    if (data) return normalizeBirdeyeTokenOverview(data, c);
-  }
-
-  return stubRowFromProject(addr, dbChain);
+  const data = await fetchBirdeyeTokenOverview(addr, "base", apiKey);
+  return data
+    ? normalizeBirdeyeTokenOverview(data, "base")
+    : stubRowFromProject(addr);
 }
 
 /**
@@ -290,11 +244,18 @@ async function buildReportScreenerTokenRows(
     throw new Error("Missing UNIBLOCK_API_KEY");
   }
 
-  const projects = await prisma.goldenReportProject.findMany({
-    where: { isGolden },
-    select: { contractAddress: true, chain: true, createdAt: true },
-    orderBy: { updatedAt: "desc" },
-  });
+  // Base only: RaptorX has no pages for tokens on other chains. Projects on
+  // other chains stay in the database, unlisted.
+  const projects = (
+    await prisma.goldenReportProject.findMany({
+      where: { isGolden },
+      select: { contractAddress: true, chain: true, createdAt: true },
+      orderBy: { updatedAt: "desc" },
+    })
+  ).filter(
+    (p) =>
+      normGoldenDbChain(p.chain) === "base" && isEvmAddress(p.contractAddress),
+  );
 
   const registryCount = projects.length;
   if (!registryCount) {
@@ -308,7 +269,7 @@ async function buildReportScreenerTokenRows(
   const limiter = createLimiter(3);
   const rows = await Promise.all(
     projects.map((p) =>
-      limiter(() => tokenRowFromProject(p.contractAddress, p.chain, apiKey)).then(
+      limiter(() => tokenRowFromProject(p.contractAddress, apiKey)).then(
         // when the project joined the report list (ms): the Reports view's "Newest" sort
         (row) => ({ ...row, reportCreatedAt: p.createdAt.getTime() }),
       ),

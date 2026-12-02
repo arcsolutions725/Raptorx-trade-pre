@@ -68,7 +68,7 @@ import type {
   WhatsNewFacts,
 } from "@/components/ui/modal/WhatsNewModal";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
-import { resolveSwapChain } from "@/lib/swapChain";
+import { reportTokenChain } from "@/lib/tokenChain";
 
 export interface DexScreenerPair {
   chainId: string;
@@ -310,6 +310,12 @@ export default function ChatInterface({
     [dexData],
   );
 
+  const reportChain = reportTokenChain({
+    contractAddress: reportData?.contractAddress,
+    chain: reportData?.chain,
+    dexChainId: dexData?.chainId,
+  });
+
   const isBNBToken = useMemo(
     () =>
       isBscForBnbAnalyticsSections({
@@ -491,7 +497,8 @@ export default function ChatInterface({
   const reportMenuItems = useMemo(
     () => [
       ...(inShort ? [{ title: "In short", id: IN_SHORT_ID }] : []),
-      ...reportSectionsDisplay.map((s) => ({
+      // the report's own title is not a place to jump to
+      ...reportSectionsDisplay.filter((s) => !s.isReportTitle).map((s) => ({
         title: displayReportSectionTitle(s.title),
         id: s.id,
       })),
@@ -1201,22 +1208,16 @@ export default function ChatInterface({
       }}
       recent={recent}
       trade={
-        onOpenExchange && reportData?.ticker && reportData?.contractAddress
+        // Base tokens only: an old report on another chain has nothing to trade here
+        onOpenExchange &&
+        reportData?.ticker &&
+        reportData?.contractAddress &&
+        reportChain === "base"
           ? {
               symbol: String(reportData.ticker),
               name: reportData.projectName,
               logo,
-              chain: resolveSwapChain({
-                swapTokenAddress: String(reportData.contractAddress),
-                token: dexData?.chainId
-                  ? {
-                      tokenAddress: String(reportData.contractAddress),
-                      chainId: dexData.chainId,
-                    }
-                  : null,
-                reportChain: reportData.chain,
-                reportContractAddress: String(reportData.contractAddress),
-              }),
+              chain: reportChain,
               onTrade: () => onOpenExchange(),
             }
           : null

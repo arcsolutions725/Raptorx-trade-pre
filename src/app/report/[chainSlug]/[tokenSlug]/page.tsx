@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { slugToChain } from "@/lib/rexscreenerRoutes";
+import { normalizeTokenChain } from "@/lib/tokenChain";
 import { fetchScreenerTokenOgData } from "@/lib/og/screenerTokenOg";
 import ReportPageView from "./_components/ReportPageView";
 
@@ -19,7 +19,7 @@ const tokenForTitle = cache(async (chainSlug: string, tokenSlug: string) => {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { chainSlug, tokenSlug } = await params;
-  if (!slugToChain(chainSlug) || !tokenSlug?.trim()) return { title: "Full Report" };
+  if (!normalizeTokenChain(chainSlug) || !tokenSlug?.trim()) return { title: "Full Report" };
   const t = await tokenForTitle(chainSlug, tokenSlug);
   const symbol = (t?.symbol || "").replace(/^\$/, "").trim();
   const name = t?.name && t.name !== symbol ? t.name : symbol;
@@ -32,16 +32,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-/** design/report.html: the Full Report page for a token (`/report/<chain>/<address>`, hrefForTokenReport). */
+/**
+ * design/report.html: the Full Report page for a token (`/report/<chain>/<address>`, hrefForTokenReport).
+ * Base tokens; a report saved before RaptorX was Base-only stays readable under its own chain.
+ */
 export default async function TokenReportPage({ params }: Props) {
   const { chainSlug, tokenSlug } = await params;
-  const chain = slugToChain(chainSlug);
+  const chain = normalizeTokenChain(chainSlug);
   let address = "";
   try {
     address = decodeURIComponent(tokenSlug || "").trim();
   } catch {
     address = "";
   }
-  if (!chain || chain === "all" || !address) notFound();
+  if (!chain || !address) notFound();
   return <ReportPageView key={`${chain}:${address}`} chain={chain} address={address} />;
 }

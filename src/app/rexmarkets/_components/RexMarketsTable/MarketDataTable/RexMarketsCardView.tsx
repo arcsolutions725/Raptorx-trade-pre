@@ -9,7 +9,9 @@ import {
   useRef,
   memo,
   type MouseEvent,
+  type RefObject,
 } from "react";
+import { LiveBar, LiveFlow } from "./LiveFlow";
 import clsx from "clsx";
 import type { KalashiMarket } from "@/hooks/useKalashiMarkets";
 import type { PolymarketMarket } from "@/hooks/usePolymarketMarkets";
@@ -25,7 +27,6 @@ import {
   CheckIcon,
   MarketThumb,
   ReportIcon,
-  VenueBadge,
   formatCents,
   formatPct,
 } from "./listUi";
@@ -487,10 +488,12 @@ const MarketDenseCard = memo(function MarketDenseCard({
                 {market.title}
               </button>
             </h3>
-            <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-rx-text-2">
-              <VenueBadge venue={source} />
-              {category && <span className="truncate">{category}</span>}
-            </div>
+            {/* no venue names on the list (owner, 2026-12-02): they show inside the market */}
+            {category ? (
+              <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-rx-text-2">
+                <span className="truncate">{category}</span>
+              </div>
+            ) : null}
           </div>
         </header>
 
@@ -506,20 +509,14 @@ const MarketDenseCard = memo(function MarketDenseCard({
               </div>
               <span className="rx-small whitespace-nowrap">Implied odds</span>
             </div>
-            <div
-              className="rx-split"
-              role="img"
-              aria-label={`Implied probability ${yes != null ? formatPct(yes) : "—"} yes versus ${no != null ? formatPct(no) : "—"} no`}
-            >
-              <span
-                className="transition-[width] duration-300 ease-out"
-                style={{ width: `${yesPct}%`, background: "var(--rx-up)" }}
-              />
-              <span
-                className="transition-[width] duration-300 ease-out"
-                style={{ width: `${noPct}%`, background: "var(--rx-down)" }}
-              />
-            </div>
+            <LiveBar
+              split
+              parts={[
+                { pct: yesPct, color: "var(--rx-up)" },
+                { pct: noPct, color: "var(--rx-down)" },
+              ]}
+              label={`Implied probability ${yes != null ? formatPct(yes) : "—"} yes versus ${no != null ? formatPct(no) : "—"} no`}
+            />
             <div className="flex gap-2">
               <button type="button" onClick={handleTrade} className="rx-yes rx-yes--l">
                 Yes
@@ -574,9 +571,14 @@ const MarketDenseCard = memo(function MarketDenseCard({
                         No
                       </button>
                     </div>
-                    <div className="rx-bar h-1" aria-hidden>
-                      <span style={{ width: `${hasPct ? row.yesPct : 0}%` }} />
-                    </div>
+                    {rowIdx < VISIBLE_OUTCOMES ? (
+                      <LiveBar className="h-1" parts={[{ pct: hasPct ? (row.yesPct as number) : 0 }]} />
+                    ) : (
+                      // rows scrolled out of the card keep a still bar: hundreds of them must not animate
+                      <div className="rx-bar h-1" aria-hidden>
+                        <span style={{ width: `${hasPct ? row.yesPct : 0}%` }} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -641,6 +643,10 @@ const MarketDenseCard = memo(function MarketDenseCard({
 
 export type RexMarketsCardViewProps = {
   markets: MarketWithSource[];
+  /** The page's scroll area (the cards flow in it). */
+  scrollRef: RefObject<HTMLElement | null>;
+  /** Page / category / search: the flow starts from the top. */
+  resetKey: string;
   onMarketClick: (m: MarketWithSource) => void;
   onMarketSelected?: (
     eventTicker: string,
@@ -655,6 +661,8 @@ export type RexMarketsCardViewProps = {
 
 export default function RexMarketsCardView({
   markets,
+  scrollRef,
+  resetKey,
   onMarketClick,
   onMarketSelected,
   onReportGenerated,
@@ -669,11 +677,18 @@ export default function RexMarketsCardView({
   }
 
   return (
-    <ul className="m-0 grid w-full list-none items-stretch gap-4 p-0 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+    <LiveFlow
+      as="ul"
+      grid
+      resetKey={resetKey}
+      scrollRef={scrollRef}
+      label="Prediction markets"
+      className="m-0 grid w-full list-none items-stretch gap-4 p-0 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]"
+    >
       {markets.map((market) => (
         <li
           key={`${(market as any)._source || "x"}-${market.ticker || market.id}`}
-          className="min-w-0"
+          className="rx-flow__item min-w-0"
         >
           <MarketDenseCard
             market={market}
@@ -684,6 +699,6 @@ export default function RexMarketsCardView({
           />
         </li>
       ))}
-    </ul>
+    </LiveFlow>
   );
 }

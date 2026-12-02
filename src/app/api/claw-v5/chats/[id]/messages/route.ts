@@ -14,7 +14,7 @@ import {
   myriadPrompt,
   predictfunPrompt,
   predictionMarketsPrompt,
-  cryptoChainAddendum,
+  baseChainAddendum,
 } from "@/lib/ai/prompts";
 import { classifyQuestionDomain, type QuestionDomain } from "@/lib/ai/intent";
 import {
@@ -158,24 +158,8 @@ function extractReportContextFromHistory(
   return null;
 }
 
-type ClawCryptoChainUi = "solana" | "ethereum" | "base" | "bnb" | "monad";
-
-function trendingChainHintFromUi(
-  chain: ClawCryptoChainUi | undefined,
-): "solana" | "bsc" | "base" | "ethereum" | "monad" | "all" | undefined {
-  if (!chain) return undefined;
-  if (chain === "bnb") return "bsc";
-  if (chain === "ethereum") return "ethereum";
-  return chain;
-}
-
-function reportExplicitChainFromUi(
-  chain: ClawCryptoChainUi | undefined,
-): string | undefined {
-  if (!chain) return undefined;
-  if (chain === "ethereum") return "ethereum";
-  return chain === "bnb" ? "bsc" : chain;
-}
+/** Crypto answers are about Base tokens (the only chain RaptorX covers). */
+const CLAW_CHAIN = "base" as const;
 
 function rexmarketsProviderFromClawUi(
   marketMode: "Markets" | "Crypto" | "Kalshi" | "Polymarket" | undefined,
@@ -218,7 +202,7 @@ export async function POST(
       role?: "user" | "assistant";
       history?: Array<{ role: "user" | "assistant"; content: string }>;
       marketMode?: "Markets" | "Crypto" | "Kalshi" | "Polymarket";
-      cryptoChain?: ClawCryptoChainUi;
+      cryptoChain?: string;
       predictionSubmode?: "polymarket" | "kalshi" | "limitless" | "myriad" | "predictfun";
       predictionDisplayLevel?: "category" | "provider";
     } = body;
@@ -374,11 +358,6 @@ export async function POST(
           const directMarketLink = extractDirectMarketLink(content, baseUrl);
           const marketLink = rexLink ?? directMarketLink;
 
-          const forcedUiCryptoChain: ClawCryptoChainUi | undefined =
-            marketMode === "Crypto" ? cryptoChain : undefined;
-          const trendingHintForSelectedChain =
-            trendingChainHintFromUi(forcedUiCryptoChain);
-
           // Avoid a long silent gap while `classifyQuestionDomain` runs (LLM call for non-obvious queries).
           // The client otherwise shows only "Connecting…" + countdown until the first status event.
           const needsDomainClassify =
@@ -398,7 +377,7 @@ export async function POST(
                 });
           const basePrompt = (() => {
             if (marketMode === "Crypto") {
-              const chainAdd = cryptoChain ? cryptoChainAddendum(cryptoChain) : "";
+              const chainAdd = cryptoChain ? baseChainAddendum() : "";
               return cryptoPrompt + chainAdd;
             }
             if (marketMode === "Kalshi") {
@@ -647,31 +626,16 @@ export async function POST(
               };
 
               if (cryptoIntent?.kind === "technical_report") {
-                const resolveChainHint:
-                  | "solana"
-                  | "bsc"
-                  | "base"
-                  | "ethereum"
-                  | "monad"
-                  | "all" =
-                  trendingHintForSelectedChain ??
-                  (cryptoIntent.chainHint === "bsc"
-                    ? "bsc"
-                    : cryptoIntent.chainHint === "solana"
-                      ? "solana"
-                      : cryptoIntent.chainHint === "ethereum"
-                        ? "ethereum"
-                      : "all");
                 const token = await resolveTokenFromQuery({
                   baseUrl,
                   rawTokenQuery: cryptoIntent.rawTokenQuery,
-                  chainHint: resolveChainHint,
+                  chainHint: CLAW_CHAIN,
                 });
                 if (!token) {
                   cryptoToolData = {
                     kind: "needs_token",
                     reason:
-                      "I couldn’t resolve the token. Please provide a token mint/contract address or a clearer ticker (e.g. $SOL, $WIF, or the mint address).",
+                      "I couldn’t resolve the token. I cover Base tokens: send the token’s 0x contract address on Base, or a clearer ticker (e.g. $VVV, $AERO).",
                   };
                 } else {
                   sendStatus("report");
@@ -686,11 +650,7 @@ export async function POST(
                     ticker,
                     projectName: token.name,
                     forceRefresh: false,
-                    explicitChain:
-                      reportExplicitChainFromUi(
-                        forcedUiCryptoChain ??
-                          (cryptoChain as ClawCryptoChainUi | undefined),
-                      ),
+                    explicitChain: CLAW_CHAIN,
                     onToken: (d) => {
                       controller.enqueue(
                         encoder.encode(
@@ -729,7 +689,7 @@ export async function POST(
                   userId: chat.userId,
                   userText: content,
                   forceRefresh: false,
-                  forcedUiCryptoChain,
+                  forcedUiCryptoChain: CLAW_CHAIN,
                   onTechnicalReportToken: (d) => {
                     controller.enqueue(
                       encoder.encode(

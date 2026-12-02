@@ -15,7 +15,13 @@ import Image from "next/image";
 import dynamic from "next/dynamic";
 import clsx from "clsx";
 import { dexDisplayName } from "@/lib/screenerFrames";
-import { fetchPoolCandles, gtNetwork } from "@/lib/api/geckoterminal";
+import { gtNetwork } from "@/lib/api/geckoterminal";
+import {
+  DEFAULT_CHART_FRAME,
+  chartFrame,
+  fetchFrameCandles,
+  type ChartFrameId,
+} from "@/lib/chartFrames";
 import {
   loadSize,
   resizeKey,
@@ -23,6 +29,7 @@ import {
   startResizeDrag,
 } from "@/app/rexmarkets/_components/RexMarketsReport/shared/dragResize";
 import TokenTradesPanel from "../../tokenchart/TokenTradesPanel";
+import { ChartFrameMenu } from "../../tokenchart/ChartFrameMenu";
 import { useQuery } from "@tanstack/react-query";
 import copy from "copy-to-clipboard";
 import { usePrivy } from "@privy-io/react-auth";
@@ -40,10 +47,8 @@ import {
 import { GlossyReportButton } from "./GlossyReportButton";
 import {
   dexScreenerTokenImageUrl,
-  toDexChainSlug,
   type DexScreenerPair,
 } from "@/lib/api/dexscreener";
-import { resolveSwapChain } from "@/lib/swapChain";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { hrefForTokenReport } from "@/lib/appRoutes";
 import { formatUsd } from "@/utils/format";
@@ -80,12 +85,8 @@ type DexscreenerViewProps = {
   generateFromToken: (t: TrendingToken) => Promise<unknown>;
 };
 
-/** DexScreener embed default interval (15m), matching previous default selection. */
-const EMBED_CHART_INTERVAL = "15";
-/** The same interval as the chart head shows it (design token.html: "on Aerodrome · 15m"). */
-const EMBED_CHART_INTERVAL_LABEL = "15m";
-/** Our own candles use the same 15m interval. */
-const CANDLE_MINUTES = 15;
+/** The viewer's last chart timeframe (1s is never remembered: most coins don't trade every second). */
+const FRAME_KEY = "rx-tk-frame";
 /** Saved chart height above the trades (design token.js gTrades). */
 const CHART_H_KEY = "tk-chart-h";
 
@@ -149,6 +150,26 @@ export default function DexscreenerView({
   // Explorer modal state
   const [isExplorerOpen, setIsExplorerOpen] = useState(false);
 
+  /** Chart timeframe (1s … 1M, ALL), from the list in the chart head. */
+  const [frameId, setFrameId] = useState<ChartFrameId>(DEFAULT_CHART_FRAME);
+  const frame = chartFrame(frameId);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(FRAME_KEY);
+      if (saved) setFrameId(chartFrame(saved).id);
+    } catch {
+      /* storage blocked: the default */
+    }
+  }, []);
+  const pickFrame = (id: ChartFrameId) => {
+    setFrameId(id);
+    try {
+      if (id !== "1s") localStorage.setItem(FRAME_KEY, id);
+    } catch {
+      /* not remembered */
+    }
+  };
+
   const params = useMemo(() => {
     const p = new URLSearchParams({
       embed: "1",
@@ -158,12 +179,12 @@ export default function DexscreenerView({
       tabs: "0",
       chartLeftToolbar: "0",
       loadChartSettings: "0",
-      interval: EMBED_CHART_INTERVAL,
+      interval: frame.embed,
     });
     return p;
-  }, []);
+  }, [frame.embed]);
 
-  const chain = toDexChainSlug(token?.chainId) ?? "solana";
+  const chain = "base";
 
   /**
    * The pair the table's Mcap was read from (/api/trending overlays it from
@@ -198,43 +219,64 @@ export default function DexscreenerView({
     staleTime: 120_000,
   });
 
-  const embedChain = (
-    dexPair?.chainId ? String(dexPair.chainId).toLowerCase() : chain
-  ) as string;
   const embedTarget = rowPairAddress || dexPair?.pairAddress || tokenAddress;
   const awaitingDexPair =
     !rowPairAddress && dexPairFetching && !dexPairError && !dexPair;
-  const src = `https://dexscreener.com/${embedChain}/${embedTarget}?${params.toString()}`;
+  const src = `https://dexscreener.com/${chain}/${embedTarget}?${params.toString()}`;
 
   /**
    * The chart (design token.html): our own candles for the same pool, from GeckoTerminal's free API.
    * A chain or pool it doesn't cover, or no data at all, falls back to the DexScreener embed.
    */
-  const gtNet = gtNetwork(embedChain);
+  const gtNet = gtNetwork(chain);
   const chartPool = rowPairAddress || dexPair?.pairAddress || undefined;
+  const canChart = Boolean(gtNet && chartPool && tokenAddress);
   const candlesQuery = useQuery({
-    queryKey: ["gt-candles", gtNet, chartPool, tokenAddress, CANDLE_MINUTES],
+    queryKey: ["gt-candles", gtNet, chartPool, tokenAddress, frame.id],
     queryFn: ({ signal }) =>
-      fetchPoolCandles(
-        gtNet as string,
-        chartPool as string,
-        tokenAddress,
-        { minutes: CANDLE_MINUTES, limit: 300 },
-        signal,
-      ),
-    enabled: Boolean(gtNet && chartPool && tokenAddress),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+      fetchFrameCandles(frame, gtNet as string, chartPool as string, tokenAddress, signal),
+    enabled: canChart,
+    staleTime: frame.refreshMs / 2,
+    refetchInterval: frame.refreshMs,
     retry: 1,
   });
   const candles = candlesQuery.data;
+  const isBaseFrame = frame.id === DEFAULT_CHART_FRAME;
+  /** Nothing to draw at this timeframe (a coin that rarely trades at 1s, a brand-new one at 1M). */
+  const frameEmpty = candlesQuery.isSuccess && (candles?.length ?? 0) < 2;
+  const frameFailed = candlesQuery.isError && !candles?.length;
+  // …then the default timeframe says whether the source covers this pool at all
+  const probeQuery = useQuery({
+    queryKey: ["gt-candles", gtNet, chartPool, tokenAddress, DEFAULT_CHART_FRAME],
+    queryFn: ({ signal }) =>
+      fetchFrameCandles(
+        chartFrame(DEFAULT_CHART_FRAME),
+        gtNet as string,
+        chartPool as string,
+        tokenAddress,
+        signal,
+      ),
+    enabled: canChart && !isBaseFrame && frameEmpty,
+    staleTime: 300_000,
+    retry: 1,
+  });
+  const base = isBaseFrame ? candlesQuery : probeQuery;
   const useEmbed =
     !awaitingDexPair &&
     (!gtNet ||
       !chartPool ||
-      (candlesQuery.isError && !candles?.length) ||
-      (candlesQuery.isSuccess && (candles?.length ?? 0) < 2));
-  const chartLoading = !useEmbed && (awaitingDexPair || !candles?.length);
+      ((isBaseFrame || frameEmpty) &&
+        ((base.isError && !base.data?.length) || (base.isSuccess && base.data.length < 2))));
+  /** A timeframe without candles keeps the chart's place and says so. */
+  const frameNote =
+    useEmbed || isBaseFrame
+      ? null
+      : frameFailed
+        ? `The ${frame.id} chart is busy right now. It tries again by itself, or pick another timeframe.`
+        : frameEmpty && base.isSuccess
+          ? `Not enough trades for ${frame.id} candles yet. Pick a longer timeframe.`
+          : null;
+  const chartLoading = !useEmbed && !frameNote && (awaitingDexPair || (candles?.length ?? 0) < 2);
   const showTrades = !useEmbed && Boolean(gtNet && chartPool);
 
   /**
@@ -285,32 +327,8 @@ export default function DexscreenerView({
     applyChartH(Math.round(Math.max(min, Math.min(max, sec.getBoundingClientRect().height + k))));
   };
 
-  const explorerUrl =
-    chain === "base"
-      ? `https://basescan.org/token/${token?.tokenAddress}`
-      : chain === "ethereum"
-        ? `https://etherscan.io/token/${token?.tokenAddress}`
-      : chain === "bsc"
-        ? `https://bscscan.com/token/${token?.tokenAddress}`
-        : chain === "monad"
-          ? `https://monadscan.com/address/${token?.tokenAddress}`
-        : chain === "robinhood"
-          ? // Robinhood Chain's official explorer is Blockscout (per Li.Fi chain 4663).
-            `https://robinhoodchain.blockscout.com/token/${token?.tokenAddress}`
-          : `https://solscan.io/token/${token?.tokenAddress}`;
-
-  const explorerName =
-    chain === "base"
-      ? "BaseScan"
-      : chain === "ethereum"
-        ? "Etherscan"
-        : chain === "bsc"
-          ? "BSCScan"
-          : chain === "monad"
-            ? "MonadScan"
-            : chain === "robinhood"
-              ? "RobinhoodScan"
-              : "SolScan";
+  const explorerUrl = `https://basescan.org/token/${token?.tokenAddress}`;
+  const explorerName = "BaseScan";
 
   // Token bar: logo (DexScreener icon as fallback, then a monogram), name, quote, stats.
   const constructedLogo = dexScreenerTokenImageUrl(token?.chainId, tokenAddress);
@@ -695,26 +713,12 @@ export default function DexscreenerView({
               {displaySymbol}
               {pairQuote ? ` / ${pairQuote}` : ""}
             </b>
-            <span className="rx-small rx-tk__sub">
-              {dexName ? `on ${dexName} · ` : ""}
-              {EMBED_CHART_INTERVAL_LABEL}
-            </span>
-            {useEmbed || !gtNet || !chartPool ? (
-              <span className="rx-eyebrow">Chart by DexScreener</span>
-            ) : (
-              // design token.html; TradingView's Lightweight Charts licence asks for this credit and link
-              <a
-                className="rx-eyebrow"
-                href="https://www.tradingview.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Chart by TradingView
-              </a>
-            )}
+            {dexName ? <span className="rx-small rx-tk__sub">on {dexName}</span> : null}
+            {/* owner: every timeframe from 1s to ALL, in one list (no "Chart by" credit here) */}
+            <ChartFrameMenu value={frame.id} onChange={pickFrame} />
             {/* `group` + `relative` anchor the tooltip; no native `title` here or
                 the browser would draw its own tooltip on top of ours. */}
-            <div className="group relative shrink-0">
+            <div className="group relative ml-auto shrink-0">
               <button
                 type="button"
                 onClick={() => setIsChartExpanded((v) => !v)}
@@ -770,10 +774,17 @@ export default function DexscreenerView({
                 loading="eager"
                 allow="clipboard-write"
               />
+            ) : frameNote ? (
+              <div className="rx-tk__loading" role="status">
+                <span>{frameNote}</span>
+              </div>
             ) : (
               <CandleChart
+                key={`${chartPool}:${frame.id}`}
                 candles={candles ?? []}
-                label={`${displaySymbol} price, ${CANDLE_MINUTES}-minute candles`}
+                label={`${displaySymbol} price, ${frame.name} candles`}
+                seconds={frame.id === "1s"}
+                fit={frame.id === "ALL"}
               />
             )}
           </div>
@@ -806,7 +817,6 @@ export default function DexscreenerView({
         isOpen={isExplorerOpen}
         onClose={() => setIsExplorerOpen(false)}
         tokenAddress={tokenAddress}
-        chainId={token?.chainId}
         tokenName={token?.name || token?.symbol}
       />
       <PaywallModal
@@ -841,10 +851,7 @@ export default function DexscreenerView({
                 symbol: token.symbol,
                 name: token.name,
                 logo: token.logo,
-                chain: resolveSwapChain({
-                  swapTokenAddress: tokenAddress || token.tokenAddress,
-                  token,
-                }),
+                chain: "base",
                 // This chart's token is the panel's swap target: open the panel's Exchange.
                 onTrade: () => {
                   requestShellAction("exchange");

@@ -732,7 +732,7 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 :where(.lp) .rd__cv{position:absolute;inset:0;width:100%;height:100%}
 :where(.lp) .rd__eye{position:absolute;left:var(--cx);top:var(--cy);width:clamp(170px,19vw,300px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
   animation:lp-rd-eye-in 1.8s cubic-bezier(.16,.8,.24,1) .2s both}
-:where(.lp) .rd__eye img{width:100%;height:100%;border-radius:50%;object-fit:cover;
+:where(.lp) .rd__eye img,:where(.lp) .rd__eye .rd__lids{width:100%;height:100%;border-radius:50%;object-fit:cover;
   -webkit-mask:radial-gradient(closest-side,#000 62%,rgba(0,0,0,.6) 78%,transparent 100%);mask:radial-gradient(closest-side,#000 62%,rgba(0,0,0,.6) 78%,transparent 100%);
   animation:lp-rd-breathe 7s ease-in-out infinite}
 :where(.lp) .rd__eye::before{content:"";position:absolute;inset:-34%;border-radius:50%;z-index:-1;background:radial-gradient(closest-side,rgba(255,150,30,.32),rgba(255,106,19,.12) 50%,transparent 75%);animation:lp-rd-glow 3.5s ease-in-out infinite}
@@ -777,7 +777,7 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
   :where(.lp) .gc--report img,:where(.lp) .gc--pump img{width:32px;height:32px}
 }
 @media (prefers-reduced-motion:reduce){
-  :where(.lp) .rd__eye,:where(.lp) .rd__eye img,:where(.lp) .rd__eye::before{animation:none}
+  :where(.lp) .rd__eye,:where(.lp) .rd__eye img,:where(.lp) .rd__eye .rd__lids,:where(.lp) .rd__eye::before{animation:none}
   :where(.lp) .hx .gc{opacity:1}
 }
 
@@ -1142,3 +1142,24 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 :where(.lp) [role="region"][tabindex="0"]:focus-visible,:where(.lp) ol[tabindex="0"]:focus-visible,:where(.lp) ul[tabindex="0"]:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:4px;border-radius:12px}
 /* tap targets: the footer links get a taller hit area without moving */
 :where(.lp) .lp-foot nav a{padding-block:6px;margin-block:-6px}
+
+/* ---------- owner feedback 2026-12-02 ----------
+   the gold of "Not anymore with RaptorX." on the other headlines; the eye blinks (EyeLids.tsx) */
+:where(.lp) .rd__eye .rd__lids{position:absolute;inset:0;display:block;pointer-events:none}
+:where(.lp) .lp-gold{background:linear-gradient(100deg,#FFE29A,#FFB800 45%,#F04A2C);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding-bottom:.08em}
+:where(.lp) .ticks b.lp-gold{color:transparent;padding-bottom:0}
+:where(.lp) .pillars li b.lp-gold{width:fit-content;max-width:100%}
+/* these headlines keep one sentence on a line: the copy under them keeps its own width */
+:where(.lp) .flow .sec-head,:where(.lp) .feats .sec-head,:where(.lp) .rewards .sec-head,:where(.lp) .mobile .sec-head,:where(.lp) .compare .sec-head{max-width:none}
+:where(.lp) .flow .sec-head > p:not(.eyebrow),:where(.lp) .feats .sec-head > p:not(.eyebrow),:where(.lp) .rewards .sec-head > p:not(.eyebrow){max-width:760px}
+:where(.lp) .mobile .sec-head > p:not(.eyebrow){max-width:760px;margin-left:auto;margin-right:auto}
+:where(.lp) .rewards .sec-head h2{font-size:clamp(34px,4.6vw,64px)}
+:where(.lp) .feats .sec-head h2 .lp-gold{white-space:nowrap}
+:where(.lp) .compare .sec-head > p:not(.eyebrow){max-width:900px;text-wrap:balance}
+@media (max-width:820px){
+  :where(.lp) .flow .sec-head h2,:where(.lp) .rewards .sec-head h2,:where(.lp) .mobile .sec-head h2{font-size:clamp(19px,6.3vw,44px)}
+  :where(.lp) .feats .sec-head h2{font-size:clamp(28px,5.2vw,40px)}
+}
+/* final CTA: the gold sentence is the big one */
+:where(.lp) .final h2{font-size:clamp(23px,3.4vw,44px);line-height:1.1;max-width:1200px;text-wrap:balance}
+:where(.lp) #final-title span{margin-top:.22em;font-size:clamp(31px,5vw,64px);line-height:1.08;padding-bottom:.06em}

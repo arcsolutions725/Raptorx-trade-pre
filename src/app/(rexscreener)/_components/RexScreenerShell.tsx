@@ -14,7 +14,6 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
-import { peekPhantomResumeSwap } from "@/lib/phantomReturnUrl";
 import { GenerateRexscreenerReport } from "@/app/(rexscreener)/_components/generatereport";
 import { TrendingTable } from "@/app/(rexscreener)/_components/trendingtable";
 import { DailyTasksPopup } from "@/components/leaderboard/DailyTaskPopup";
@@ -27,12 +26,9 @@ import Footer from "@/components/ui/layout/Footer";
 import { AskClawFab } from "@/components/ui/AskClawFab";
 import { useResolveScreenerTokenSlug } from "@/hooks/useResolveScreenerTokenSlug";
 import {
-  chainFromToken,
-  chainPathSegmentForToken,
   hrefForScreenerChain,
   isScreenerChainSlug,
   parseRexScreenerPath,
-  pathSegmentForChain,
   pushScreenerTokenPathThenNavigate,
   slugToChain,
   tokenMatchesChain,
@@ -154,36 +150,11 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
     seq: number;
   } | null>(null);
   const paneRequestSeqRef = useRef(0);
+  /** Desktop token view: how many of the Exchange and the report are open (the column's width follows). */
+  const [openPanes, setOpenPanes] = useState<1 | 2>(2);
   const isPhone = useMediaQuery(PHONE_MQ);
   const rootRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
-
-  /**
-   * Coming back from the Phantom app, land the user on the Exchange.
-   *
-   * The report sidebar (which hosts the swap widget) is always mounted and merely
-   * translated off-screen, so the report component happily consumed the resume flag
-   * and set itself up correctly — inside a panel the user could not see. Opening
-   * that panel is this component's job.
-   *
-   * PEEK during render, don't consume: React runs child effects BEFORE parent
-   * effects, so by the time any effect here could run, the report below has already
-   * eaten the flag. Reading it in the render pass gets us in first, and leaves the
-   * child's own consume intact.
-   *
-   * Applied from an effect rather than as the initial state so the first client
-   * render still matches the server's (closed) markup and hydration stays clean.
-   */
-  const phantomResumeRef = useRef<boolean | null>(null);
-  if (phantomResumeRef.current === null) {
-    phantomResumeRef.current = peekPhantomResumeSwap();
-  }
-  useEffect(() => {
-    if (!phantomResumeRef.current) return;
-    setShowReportSidebar(true);
-    setForceShowExchange(true);
-    setSheetPane("exchange");
-  }, []);
 
   /**
    * "Enter the Exchange" from another page (header button / phone tab bar) lands here with
@@ -433,20 +404,10 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
     openSidebarForReportGen,
   );
 
-  const reportChain: Chain = useMemo(() => {
-    if (routeChain !== "all") return routeChain;
-    if (chartToken) return chainFromToken(chartToken);
-    return "solana";
-  }, [routeChain, chartToken]);
-
   const handleReportGenerated = useCallback(
     (report: Report, token?: TrendingToken | null) => {
       if (token?.tokenAddress) {
-        const seg =
-          routeChain === "all"
-            ? chainPathSegmentForToken(token)
-            : pathSegmentForChain(routeChain);
-        const nextPath = `/${seg}/${tokenToPathSegment(token)}`;
+        const nextPath = `/base/${tokenToPathSegment(token)}`;
         if (
           typeof window !== "undefined" &&
           browserPathMatchesTarget(window.location.pathname, nextPath)
@@ -471,7 +432,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
       // Phones: the sheet shows the report that was just generated
       setSheetPane("report");
     },
-    [routeChain, router]
+    [router]
   );
 
   const handleTokenSelect = useCallback(
@@ -485,11 +446,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
           const b = openAddr.trim().toLowerCase();
           return a === b ? prev : null;
         });
-        const pathSeg =
-          routeChain === "all"
-            ? chainPathSegmentForToken(token)
-            : pathSegmentForChain(routeChain);
-        const nextPath = `/${pathSeg}/${tokenToPathSegment(token)}`;
+        const nextPath = `/base/${tokenToPathSegment(token)}`;
         if (
           typeof window !== "undefined" &&
           browserPathMatchesTarget(window.location.pathname, nextPath)
@@ -598,12 +555,13 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
   }, [viewingChart]);
 
   /** Desktop: drag the sidebar's left edge to resize it (saved per viewer). A token page uses the
-   *  design's token-page column (440px by default); the list keeps the Rex Pilot width (700px). */
+   *  design's token-page column (440px by default, half the window while the Exchange and the report are
+   *  side by side); the list keeps the Rex Pilot width (700px). */
   const sidebarWidth = useSidebarWidth(
     rootRef,
     sidebarRef,
     !isUnknownScreenerPath(pathname),
-    viewingChart ? "token" : "list",
+    viewingChart ? (openPanes === 2 ? "token2" : "token") : "list",
   );
 
   /**
@@ -912,13 +870,13 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
                   selectedTokenAddress ?? resolvedToken?.tokenAddress ?? null
                 }
                 isViewingChart={viewingChart}
-                selectedChain={reportChain}
                 hideHeader={true}
                 onClose={closeReportSidebar}
                 forceShowExchange={forceShowExchange}
                 onDismissGeneratedReport={() => setGeneratedReport(null)}
                 shellUserId={currentUserId}
                 onParkBoth={viewingChart ? parkPanes : undefined}
+                onPaneCount={setOpenPanes}
                 paneRequest={paneRequest}
                 sheetPane={phoneSheetPane}
               />

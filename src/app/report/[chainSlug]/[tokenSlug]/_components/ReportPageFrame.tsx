@@ -21,9 +21,9 @@ import {
   type RecentReports,
   type WhatsNewFacts,
 } from "@/components/ui/modal/WhatsNewModal";
-import type { Chain } from "@/hooks/useTrendingTokens";
+import type { TokenChain } from "@/lib/tokenChain";
 import type { ProjectSocialLinks } from "@/lib/api/projectSocials";
-import { hrefForScreenerChain, hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
+import { REX_SCREENER_ALL_HREF, hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
 import { hrefForTokenReport } from "@/lib/appRoutes";
 import { CopyReportButton } from "@/app/(rexscreener)/_components/rexchat/fullReportUi";
 import { IconNews } from "@/app/(rexscreener)/_components/rexchat/screenerSideUi";
@@ -42,7 +42,7 @@ import "@/styles/pages/screener-side.css";
 import "@/styles/pages/report-page.css";
 
 export type ReportFrameProps = {
-  chain: Exclude<Chain, "all">;
+  chain: TokenChain;
   address: string;
   /** The page scrolls inside this element (sections spy, jumps). */
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -112,7 +112,7 @@ export function ReportPageFrame({
           <nav className="crumbs" aria-label="Breadcrumb">
             <Link href="/base">RexScreener</Link>
             <IcoChevR />
-            <Link href={hrefForScreenerChain(chain)}>{chainBadgeFor(chain).label}</Link>
+            <Link href={REX_SCREENER_ALL_HREF}>{chainBadgeFor(chain).label}</Link>
             <IcoChevR />
             <Link href={tokenHref}>{sym ?? "Token"}</Link>
             <IcoChevR />

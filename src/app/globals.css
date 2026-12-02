@@ -224,6 +224,42 @@ textarea {
   color: rgba(255, 255, 255, 0.88);
 }
 
+.rex-pilot-body-text a {
+  color: var(--rx-gold-hi);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rx-gold-line);
+  overflow-wrap: anywhere;
+}
+/* a contract address in a report: short, a click copies it (rexPilotReportMarkdown.tsx) */
+.rx-rep-addr {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--rx-line);
+  border-radius: 7px;
+  background: rgba(255, 236, 205, 0.04);
+  color: inherit;
+  font-family: var(--rx-mono);
+  font-size: 0.88em;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rx-rep-addr:hover {
+  border-color: var(--rx-gold-line);
+  color: var(--rx-gold-hi);
+}
+.rx-rep-addr:focus-visible {
+  outline: 2px solid var(--rx-gold-hi);
+  outline-offset: 1px;
+}
+.rx-rep-addr svg {
+  flex-shrink: 0;
+  color: var(--rx-text-3);
+}
 .rex-pilot-body-text strong {
   font-weight: 600;
   color: #f0cf7a;

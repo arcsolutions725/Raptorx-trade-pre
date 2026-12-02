@@ -5,10 +5,7 @@ import Image from "next/image";
 import copy from "copy-to-clipboard";
 import { useParams, usePathname } from "next/navigation";
 import { formatPrice } from "@/utils/polymarketTrading";
-import {
-  MarketThumb,
-  VenueBadge,
-} from "@/app/rexmarkets/_components/RexMarketsTable/MarketDataTable/listUi";
+import { MarketThumb } from "@/app/rexmarkets/_components/RexMarketsTable/MarketDataTable/listUi";
 import {
   IconCheck,
   IconDoc,
@@ -20,7 +17,7 @@ import {
 
 /**
  * Market head shared by every venue's detail page (prototype design/market.html: .crumbs + .mk-head):
- * breadcrumbs, icon, title + venue badge, stat strip, and the tools (news intelligence report,
+ * breadcrumbs, icon, title, stat strip, and the tools (news intelligence report,
  * share, Claw AI 5.0 toggle for the Rex Pilot sidebar). Styles: styles/pages/market.css (.rx-mk-top).
  */
 type TradingHeaderProps = {
@@ -36,7 +33,7 @@ type TradingHeaderProps = {
   seriesVolume?: number;
   /** Category shown in the breadcrumbs (Rex Predictions › category › market) */
   category?: string | null;
-  /** Venue badge next to the title; derived from the URL when omitted */
+  /** The venue (no longer shown next to the title: owner, 2026-12-02) */
   venue?: string;
   onBack?: () => void;
   onGenerateClick?: () => void;
@@ -53,14 +50,6 @@ type TradingHeaderProps = {
   pilotControlsId?: string;
 };
 
-const VENUE_FROM_PATH: Record<string, string> = {
-  kalshi: "kalshi",
-  polymarket: "polymarket",
-  limitless: "limitless",
-  myriad: "myriad",
-  "predict-fun": "predictfun",
-};
-
 export default function TradingHeader({
   marketTitle,
   symbolImageUrl,
@@ -70,7 +59,6 @@ export default function TradingHeader({
   volumePrefix,
   seriesVolume,
   category,
-  venue,
   onBack,
   onGenerateClick,
   isGenerating,
@@ -119,8 +107,6 @@ export default function TradingHeader({
     }
   };
 
-  const venueKey =
-    venue ?? VENUE_FROM_PATH[(pathname || "").split("/").filter(Boolean)[1] ?? ""];
 
   // Same numbers as before; "Change" keeps the existing calculation, shown as a down move.
   const changePct =
@@ -161,8 +147,8 @@ export default function TradingHeader({
 
         <div className="mk-head__main">
           <h1 className="mk-head__title">
+            {/* no venue name here (owner, 2026-12-02): the Claw AI 5.0 panel shows it */}
             <span className="t">{marketTitle}</span>
-            {venueKey ? <VenueBadge venue={venueKey} /> : null}
           </h1>
           <StatStrip items={stats} />
         </div>

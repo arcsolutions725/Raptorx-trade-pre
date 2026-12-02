@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,6 +14,7 @@ import {
 } from "react";
 import { Conveyor } from "./liveConveyor";
 import {
+  applyGridMove,
   planMoves,
   playNext,
   priceShift,
@@ -22,6 +24,7 @@ import {
   type Shift,
 } from "./liveMoves";
 import { TONE_HOLD_MS } from "./liveTone";
+import { useLiveHold } from "./liveHold";
 import { useLiveLevel, useLiveWave, useReducedMotion } from "./liveWave";
 
 /**
@@ -49,9 +52,6 @@ const STEP_MIN_MS = 180;
 const STEP_MAX_MS = 420;
 /** Look again this soon while the list is held. */
 const HELD_MS = 150;
-/** The list goes on this long after the finger is up and the scrolling has stopped. */
-const AFTER_MS = 350;
-const POPUP_POLL_MS = 400;
 /** Rows each side of the one under the mouse that keep their places too. */
 const PIN_AROUND = 2;
 
@@ -59,23 +59,6 @@ const PIN_AROUND = 2;
 const SLIDE_MS = 400;
 const SLIDE_PLACE_MS = 70;
 const SLIDE_EASING = "cubic-bezier(.22,.8,.25,1)";
-
-/** Something on top of the page: the list holds still. */
-const POPUP_SEL =
-  '[aria-modal="true"], dialog[open], .rx-cf:not([hidden]), [aria-haspopup][aria-expanded="true"], [role="combobox"][aria-expanded="true"]';
-
-/** A popup / dialog is open over the page (closed ones stay mounted inert, hidden or unrendered). */
-function popupOpen(): boolean {
-  for (const el of document.querySelectorAll<HTMLElement>(POPUP_SEL)) {
-    if (el.closest('[inert], [aria-hidden="true"], [hidden]')) continue;
-    if (!el.getClientRects().length) continue;
-    // The report / Exchange side column docked next to the list (desktop) isn't on top of it; on
-    // tablets and phones the same panel covers the list (position: fixed).
-    if (el.matches("[data-rx-sidebar]") && getComputedStyle(el).position !== "fixed") continue;
-    return true;
-  }
-  return false;
-}
 
 const itemsOf = (track: HTMLElement) =>
   Array.from(track.children).filter((el) => el.classList.contains("rx-flow__item")) as HTMLElement[];
@@ -126,10 +109,12 @@ export function LiveRows<T>({
   const winRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const heldRef = useRef(false);
-  /** The speed check (useLiveLevel) holds the list for a moment to compare. */
-  const suspendedRef = useRef(false);
-  const judgeRef = useRef<() => void>(() => {});
+  const { heldRef, suspendedRef, judgeRef, focusedRef, onHeldRef, mouseOnlyRef } = useLiveHold({
+    winRef,
+    scrollRef,
+    extraScrollRefs,
+    hold,
+  });
   const levelTools = useMemo(
     () => ({
       busy: () => heldRef.current,
@@ -138,7 +123,7 @@ export function LiveRows<T>({
         judgeRef.current();
       },
     }),
-    [],
+    [heldRef, suspendedRef, judgeRef],
   );
   const level = useLiveLevel(winRef, !reduced, levelTools);
   useLiveWave(trackRef, scrollRef, ".rx-row", !reduced && level === 0);
@@ -161,14 +146,14 @@ export function LiveRows<T>({
     }
     return mine ? reconcileOrder(mine, base) : base;
     // the list is re-read at every refresh (`base`), so it catches up after the hold
-  }, [moving, live, resetKey, base, flow]);
+  }, [moving, live, resetKey, base, flow, heldRef]);
 
   /* The newest of everything for the timers and listeners below. */
   const orderRef = useRef(order);
-  const ctxRef = useRef({ moving, resetKey, hold });
+  const ctxRef = useRef({ moving, resetKey });
   useLayoutEffect(() => {
     orderRef.current = order;
-    ctxRef.current = { moving, resetKey, hold };
+    ctxRef.current = { moving, resetKey };
     shownRef.current = { reset: resetKey, keys: order };
     const memory = new Map<string, T>();
     for (const k of order) {
@@ -177,126 +162,6 @@ export function LiveRows<T>({
     }
     memoryRef.current = memory;
   });
-
-  /* ---------------- is the trader on the list? ---------------- */
-  const focusedRef = useRef(false);
-  /** Told when `held` or the keyboard focus changes (the flow). */
-  const onHeldRef = useRef<(() => void) | null>(null);
-  /** Only the mouse holds the list (the moves go on, the rows at the mouse stay). */
-  const mouseOnlyRef = useRef(false);
-  useEffect(() => {
-    const win = winRef.current;
-    const track = trackRef.current;
-    if (!win || !track) return;
-    let hovered = !!window.matchMedia?.("(hover: hover)").matches && win.matches(":hover");
-    let touching = false;
-    let popup = false;
-    let until = 0;
-    let timer = 0;
-    const judge = () => {
-      const now = performance.now();
-      const stop =
-        touching ||
-        popup ||
-        focusedRef.current ||
-        ctxRef.current.hold ||
-        document.hidden ||
-        now < until;
-      const next = stop || hovered || suspendedRef.current;
-      mouseOnlyRef.current = next && !stop;
-      if (now < until) {
-        window.clearTimeout(timer);
-        timer = window.setTimeout(judge, until - now + 10);
-      }
-      if (next === heldRef.current) return;
-      heldRef.current = next;
-      onHeldRef.current?.();
-    };
-    judgeRef.current = judge;
-    const onEnter = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      hovered = true;
-      judge();
-    };
-    const onLeave = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      hovered = false;
-      judge();
-    };
-    // touch events, not pointer events: a pointer is cancelled as soon as the finger scrolls
-    const onDown = () => {
-      touching = true;
-      judge();
-    };
-    const onUp = (e: TouchEvent) => {
-      if (!touching || e.touches.length) return;
-      touching = false;
-      until = performance.now() + AFTER_MS;
-      judge();
-    };
-    const onScroll = () => {
-      until = performance.now() + AFTER_MS;
-      judge();
-    };
-    const onFocusIn = (e: FocusEvent) => {
-      // Mouse clicks focus buttons too; only keyboard focus stops the list.
-      let keyboard = false;
-      try {
-        keyboard = !!(e.target as HTMLElement | null)?.matches(":focus-visible");
-      } catch {
-        keyboard = false;
-      }
-      if (!keyboard || focusedRef.current) return;
-      focusedRef.current = true;
-      judge();
-      onHeldRef.current?.();
-    };
-    const onFocusOut = (e: FocusEvent) => {
-      const to = e.relatedTarget as Node | null;
-      if (!focusedRef.current || (to && win.contains(to))) return;
-      focusedRef.current = false;
-      judge();
-      onHeldRef.current?.();
-    };
-    const scroller = scrollRef.current;
-    const touchRoot = scroller ?? win;
-    const ups = ["touchend", "touchcancel"] as const;
-    win.addEventListener("pointerenter", onEnter);
-    win.addEventListener("pointerleave", onLeave);
-    win.addEventListener("focusin", onFocusIn);
-    win.addEventListener("focusout", onFocusOut);
-    touchRoot.addEventListener("touchstart", onDown, { capture: true, passive: true });
-    for (const t of ups) window.addEventListener(t, onUp, { passive: true });
-    const scrollers = [scroller, ...(extraScrollRefs ?? []).map((r) => r.current)].filter(
-      (el): el is HTMLElement => !!el,
-    );
-    for (const el of scrollers) el.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("visibilitychange", judge);
-    const poll = window.setInterval(() => {
-      if (document.hidden) return;
-      const open = popupOpen();
-      if (open === popup) return;
-      popup = open;
-      judge();
-    }, POPUP_POLL_MS);
-    judge();
-    return () => {
-      judgeRef.current = () => {};
-      window.clearInterval(poll);
-      window.clearTimeout(timer);
-      win.removeEventListener("pointerenter", onEnter);
-      win.removeEventListener("pointerleave", onLeave);
-      win.removeEventListener("focusin", onFocusIn);
-      win.removeEventListener("focusout", onFocusOut);
-      touchRoot.removeEventListener("touchstart", onDown, { capture: true });
-      for (const t of ups) window.removeEventListener(t, onUp);
-      for (const el of scrollers) el.removeEventListener("scroll", onScroll);
-      document.removeEventListener("visibilitychange", judge);
-    };
-    // the scrollers are the same elements for the table's whole life
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollRef]);
-  useEffect(() => judgeRef.current(), [hold]);
 
   /* ---------------- flow ---------------- */
   const [overflows, setOverflows] = useState(false);
@@ -544,19 +409,209 @@ export function LiveRows<T>({
   );
 }
 
-/** Golden / Pump Reports cards: the same live figures and shine, the cards keep their places. */
-export function LiveCards({
+/** A card's slide to its new place. */
+const CARD_SLIDE_MS = 720;
+
+type CardsProps<T> = Omit<ComponentPropsWithoutRef<"ul">, "children"> & {
+  items: T[];
+  keyOf: (item: T, index: number) => string;
+  priceOf: (item: T) => number | undefined;
+  tick: number | undefined;
+  /** Cards change places with their price (the view's default order). */
+  moves: boolean;
+  /** Sort / search / report type: start again in the view's own order. */
+  resetKey: string;
+  hold?: boolean;
+  scrollRef: RefObject<HTMLElement | null>;
+  /** One card (`li.rx-rp-item`) at its current place. */
+  children: (item: T, index: number) => ReactNode;
+};
+
+/**
+ * Golden / Pump Reports cards (owner request): the same rules as the list's rows, by the cent — a card whose
+ * price went up moves up (it changes places with the card above it), a card whose price went down moves down.
+ * A big change takes it two rows. Cards at the mouse keep their places; the rest is LiveRows' hold.
+ */
+export function LiveCards<T>({
+  items,
+  keyOf,
+  priceOf,
+  tick,
+  moves,
+  resetKey,
+  hold = false,
   scrollRef,
   children,
   ...ul
-}: { scrollRef: RefObject<HTMLElement | null> } & ComponentPropsWithoutRef<"ul">) {
+}: CardsProps<T>) {
   const ref = useRef<HTMLUListElement>(null);
   const reduced = useReducedMotion();
+  const { heldRef, mouseOnlyRef } = useLiveHold({ winRef: ref, scrollRef, hold });
   const level = useLiveLevel(ref, !reduced);
   useLiveWave(ref, scrollRef, ".rx-rp-item", !reduced && level === 0);
+  const moving = moves && !reduced;
+
+  const base = useMemo(() => items.map(keyOf), [items, keyOf]);
+  const byKey = useMemo(() => new Map(items.map((t, i) => [base[i], t])), [items, base]);
+  const [live, setLive] = useState<{ reset: string; keys: string[] } | null>(null);
+  const order = useMemo(
+    () => (moving && live && live.reset === resetKey ? reconcileOrder(live.keys, base) : base),
+    [moving, live, resetKey, base],
+  );
+  const orderRef = useRef(order);
+  const ctxRef = useRef({ moving, resetKey });
+  useLayoutEffect(() => {
+    orderRef.current = order;
+    ctxRef.current = { moving, resetKey };
+  });
+
+  const stepsRef = useRef<Move[]>([]);
+  const dirsRef = useRef(new Map<string, { dir: MoveDir; at: number }>());
+  const pricesRef = useRef(new Map<string, number>());
+  const tickRef = useRef<number | undefined>(undefined);
+  const moverRef = useRef<{ key: string; dir: MoveDir } | null>(null);
+  const timerRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+  useEffect(() => {
+    stepsRef.current = [];
+    window.clearTimeout(timerRef.current);
+  }, [resetKey, moving]);
+
+  /** Plays the next move that can be played (false: none). */
+  const step = useCallback((): boolean => {
+    const el = ref.current;
+    if (!el) return false;
+    const cards = Array.from(el.children) as HTMLElement[];
+    const first = cards[0]?.offsetTop;
+    const cols = Math.max(1, cards.findIndex((c) => c.offsetTop !== first));
+    const keys = orderRef.current;
+    let pinned: Set<string> | undefined;
+    const at = cards.findIndex((c) => c.matches(":hover"));
+    if (at >= 0) pinned = new Set([keys[at]]);
+    const dirs = new Map<string, MoveDir>();
+    for (const [k, d] of dirsRef.current) dirs.set(k, d.dir);
+    const next = playNext(stepsRef.current, keys, dirs, pinned, (o, m, d, p) => applyGridMove(o, m, d, cols, p));
+    if (!next) return false;
+    moverRef.current = { key: next.move.key, dir: next.move.dir };
+    orderRef.current = next.order;
+    setLive({ reset: ctxRef.current.resetKey, keys: next.order });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (tick === undefined || tick === tickRef.current) return;
+    tickRef.current = tick;
+    const shifts = new Map<string, Shift>();
+    const prices = new Map<string, number>();
+    items.forEach((t, i) => {
+      const value = priceOf(t);
+      if (value == null || !Number.isFinite(value)) return;
+      const before = pricesRef.current.get(base[i]);
+      const shift = before === undefined ? null : priceShift(before, value);
+      if (shift) shifts.set(base[i], shift);
+      prices.set(base[i], shift || before === undefined ? value : before);
+    });
+    pricesRef.current = prices;
+    if (!moving) return;
+    for (const [k, d] of dirsRef.current) if (tick - d.at >= TONE_HOLD_MS) dirsRef.current.delete(k);
+    for (const [k, s] of shifts) dirsRef.current.set(k, { dir: s.dir, at: tick });
+    const cards = ref.current ? (Array.from(ref.current.children) as HTMLElement[]) : [];
+    const seen = new Set(order.filter((_, i) => cards[i]?.dataset.vis != null));
+    stepsRef.current = planMoves(orderRef.current, shifts, (k) => seen.has(k));
+    window.clearTimeout(timerRef.current);
+    if (!stepsRef.current.length) return;
+    const gap = Math.max(STEP_MAX_MS, Math.min(CARD_SLIDE_MS, PLAY_MS / stepsRef.current.length));
+    const play = () => {
+      if (!ctxRef.current.moving || !stepsRef.current.length) return;
+      if (heldRef.current && !mouseOnlyRef.current) {
+        timerRef.current = window.setTimeout(play, HELD_MS);
+        return;
+      }
+      if (step()) timerRef.current = window.setTimeout(play, gap);
+      else if (mouseOnlyRef.current) timerRef.current = window.setTimeout(play, HELD_MS * 2);
+    };
+    timerRef.current = window.setTimeout(play, 60);
+    // `order` only tells which cards are in view at this refresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, items, base, priceOf, moving, step]);
+
+  /* slide the cards that changed places */
+  const placesRef = useRef<{ reset: string; at: Map<string, [number, number]> }>({ reset: "", at: new Map() });
+  const slidesRef = useRef(new Map<HTMLElement, Animation>());
+  const orderSig = order.join("|");
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mover = moverRef.current;
+    moverRef.current = null;
+    const before = placesRef.current;
+    const at = new Map<string, [number, number]>();
+    const todo: { card: HTMLElement; dx: number; dy: number; dir?: MoveDir }[] = [];
+    (Array.from(el.children) as HTMLElement[]).forEach((card, i) => {
+      const key = order[i];
+      if (key === undefined) return;
+      const place: [number, number] = [card.offsetLeft, card.offsetTop];
+      at.set(key, place);
+      const was = before.at.get(key);
+      if (!was || (was[0] === place[0] && was[1] === place[1])) return;
+      let dx = was[0] - place[0];
+      let dy = was[1] - place[1];
+      if (slidesRef.current.get(card)?.playState === "running") {
+        const m = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+        dx += m.m41;
+        dy += m.m42;
+      }
+      todo.push({ card, dx, dy, dir: mover?.key === key ? mover.dir : undefined });
+    });
+    placesRef.current = { reset: resetKey, at };
+    if (before.reset !== resetKey || reduced || level === 2) return;
+    for (const { card, dx, dy, dir } of todo) {
+      if (typeof card.animate !== "function") continue;
+      if (dir) {
+        card.dataset.dir = dir === 1 ? "up" : "down";
+        card.animate([{ opacity: 1 }, { opacity: 0.9, offset: 0.4 }, { opacity: 0 }], {
+          duration: 2000,
+          easing: "ease-out",
+          pseudoElement: "::after",
+        });
+      }
+      slidesRef.current.get(card)?.cancel();
+      const an = card.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+        { duration: CARD_SLIDE_MS, easing: SLIDE_EASING },
+      );
+      slidesRef.current.set(card, an);
+      if (dir) card.dataset.moving = "";
+      an.onfinish = an.oncancel = () => {
+        if (slidesRef.current.get(card) !== an) return;
+        slidesRef.current.delete(card);
+        delete card.dataset.moving;
+      };
+    }
+    // orderSig stands for `order`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderSig, resetKey]);
+
+  // The columns change with the width: remember the new places without sliding there.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const cards = Array.from(el.children) as HTMLElement[];
+      orderRef.current.forEach((k, i) => {
+        if (cards[i]) placesRef.current.at.set(k, [cards[i].offsetLeft, cards[i].offsetTop]);
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
     <ul ref={ref} {...ul}>
-      {children}
+      {order.map((k, i) => {
+        const item = byKey.get(k);
+        return item === undefined ? null : <Fragment key={k}>{children(item, i)}</Fragment>;
+      })}
     </ul>
   );
 }

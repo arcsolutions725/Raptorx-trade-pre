@@ -128,14 +128,8 @@ export function sortTokens(
   });
 }
 
-export type Chain =
-  | "solana"
-  | "robinhood"
-  | "bsc"
-  | "base"
-  | "monad"
-  | "ethereum"
-  | "all";
+/** RaptorX lists Base only. "all" means "no chain in the URL" (not a screener path). */
+export type Chain = "base" | "all";
 
 export function useTrendingTokens(
   customBody?: Partial<{
@@ -170,8 +164,7 @@ export function useTrendingTokens(
     if (typeof customBody?.verified_only === "boolean") {
       return customBody.verified_only;
     }
-    // DexScreener-style trending: rank by live market activity, not Jupiter's verified catalog.
-    // (Verified-only Solana used to surface old blue-chip / stale FDV leaders, not hype pairs.)
+    // DexScreener-style trending: rank by live market activity.
     return false;
   }, [customBody?.verified_only]);
 
@@ -201,7 +194,7 @@ export function useTrendingTokens(
         body: JSON.stringify({
           limit: pageSize,
           offset,
-          chain: "solana",
+          chain: "base",
           sort_by: "v24hUSD",
           sort_type: "desc",
           min_liquidity: 100,
@@ -231,7 +224,7 @@ export function useTrendingTokens(
   });
 
   /* The list itself reports no total (see /api/trending `count_only`). Asked once the page is there. */
-  const countChain = customBody?.chain ?? "solana";
+  const countChain = customBody?.chain ?? "base";
   const countQuery = useQuery({
     queryKey: ["trending-total", countChain],
     enabled:
@@ -256,8 +249,11 @@ export function useTrendingTokens(
         }),
       });
       if (!res.ok) throw new Error(`Trending total failed: ${res.statusText}`);
-      return res.json() as Promise<{ total?: number | null; capped?: boolean }>;
+      return res.json() as Promise<{ total?: number | null; capped?: boolean; retryAfter?: number }>;
     },
+    // until it is there: the server counts in steps (and after a rate limit waits a little)
+    refetchInterval: (q) =>
+      typeof q.state.data?.total === "number" ? false : Math.max(2, q.state.data?.retryAfter ?? 30) * 1000,
     staleTime: 60 * 60_000,
     gcTime: 2 * 60 * 60_000,
     refetchOnWindowFocus: false,

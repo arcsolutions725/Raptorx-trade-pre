@@ -3,16 +3,13 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
-import { chainFromToken } from "@/lib/rexscreenerRoutes";
 
 const EMPTY_SERIES: Record<string, number[]> = {};
 
 export function trendSparklineCacheKey(t: TrendingToken): string {
   const addr = (t.tokenAddress || "").trim();
   if (!addr) return "";
-  const chain = chainFromToken(t);
-  if (chain === "solana") return `solana:${addr}`;
-  return `${chain}:${addr.toLowerCase()}`;
+  return `base:${addr.toLowerCase()}`;
 }
 
 export function useTrendingSparklines(rows: TrendingToken[]) {
@@ -24,15 +21,10 @@ export function useTrendingSparklines(rows: TrendingToken[]) {
       if (out.length >= max) break;
       const raw = t.tokenAddress?.trim();
       if (!raw) continue;
-      const chain = chainFromToken(t);
-      const k =
-        chain === "solana" ? `solana:${raw}` : `${chain}:${raw.toLowerCase()}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push({
-        chain,
-        address: chain === "solana" ? raw : raw.toLowerCase(),
-      });
+      const address = raw.toLowerCase();
+      if (seen.has(address)) continue;
+      seen.add(address);
+      out.push({ chain: "base", address });
     }
     return out;
   }, [rows]);
@@ -40,11 +32,7 @@ export function useTrendingSparklines(rows: TrendingToken[]) {
   const requestKey = useMemo(
     () =>
       tokens
-        .map((x) =>
-          x.chain === "solana"
-            ? `solana:${x.address}`
-            : `${x.chain}:${x.address.toLowerCase()}`
-        )
+        .map((x) => `${x.chain}:${x.address}`)
         .sort()
         .join("|"),
     [tokens]

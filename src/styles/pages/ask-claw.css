@@ -9,10 +9,9 @@
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
-/* Where the pill sits; pages leave this much room after their last item so it scrolls clear of the
-   pill (screener.css .rx-list-fab-room). */
+/* Where the pill sits: 19px above the 47px footer (design .claw-fab, bottom 66px). */
 :root {
-  --rx-claw-fab-bottom: 114px;
+  --rx-claw-fab-bottom: 66px;
   --rx-claw-fab-h: 52px;
 }
 
@@ -68,6 +67,17 @@
 }
 
 .rx-ask-claw.is-open { transform: scale(0.94); }
+
+/* Room after the end of a list (RexScreener, Rex Predictions), so scrolled to the bottom its pager or
+   last card sits above the pill, not under it: the pill's top (plus its 3px ring) and 16px, less the
+   47px footer the list ends on. Phones have no pill. */
+.rx-claw-room { display: none; }
+@media (min-width: 768px) {
+  .rx-claw-room {
+    display: block;
+    height: calc(var(--rx-claw-fab-bottom) + var(--rx-claw-fab-h) + 3px + 16px - 47px);
+  }
+}
 
 /* ---- The pop-up (design .cf-panel): sits above the pill, same right edge ---- */
 .rx-cf {

@@ -26,17 +26,16 @@ import {
   type TrendingToken,
 } from "@/hooks/useTrendingTokens";
 import {
-  chainFromToken,
   hrefForScreenerChain,
   hrefForScreenerToken,
+  isBaseToken,
   isEvmContractAddress,
   isRexScreenerPathname,
-  isSolanaMintAddress,
   parseRexScreenerPath,
   REX_SCREENER_ALL_HREF,
 } from "@/lib/rexscreenerRoutes";
 import { getRexmarketsDetailHref } from "@/lib/rexmarkets/marketRoutes";
-import { ACCOUNT_HUB, hrefForExchange } from "@/lib/appRoutes";
+import { ACCOUNT_HUB, TRADE_HISTORY_HREF, WITHDRAWALS_HREF, hrefForExchange } from "@/lib/appRoutes";
 import {
   requestScreenerReports,
   screenerReportsHref,
@@ -155,11 +154,6 @@ const SCREENER_CHAINS: {
   aliases: string[];
 }[] = [
   { chain: "base", label: "Base", aliases: ["base"] },
-  { chain: "solana", label: "Solana", aliases: ["solana", "sol"] },
-  { chain: "ethereum", label: "Ethereum", aliases: ["ethereum", "eth"] },
-  { chain: "bsc", label: "BNB Chain", aliases: ["bnb chain", "bnb", "bsc", "binance"] },
-  { chain: "robinhood", label: "Robinhood", aliases: ["robinhood"] },
-  { chain: "monad", label: "Monad", aliases: ["monad"] },
 ];
 
 /** The account section's orders page (Portfolio · My orders & positions · Report history). */
@@ -187,6 +181,8 @@ function buildPages(screenerHref: string): PageDef[] {
     page({ key: "claw", title: "Claw AI 5.0", sub: "Chat with Claw", href: "/claw-v5", icon: "claw", action: "claw" }),
     page({ key: "exchange", title: "Enter the Exchange", sub: "Swap tokens", href: hrefForExchange(), icon: "swap", action: "exchange" }),
     page({ key: "orders", title: "My orders and positions", sub: "Kalshi and Polymarket", href: ORDERS_HREF, icon: "list", action: "orders" }),
+    page({ key: "trades", title: "Trade history", sub: "Your buys and sells on Base", href: TRADE_HISTORY_HREF, icon: "clock" }),
+    page({ key: "withdrawals", title: "Withdrawal history", sub: "Sent from your RaptorX wallet", href: WITHDRAWALS_HREF, icon: "wallet" }),
     page({ key: "history", title: "Report history", sub: "Token and prediction reports", href: ACCOUNT_HUB.history, icon: "doc" }),
     page({ key: "library", title: "Claw chats and Library", sub: "Claw AI 5.0", href: "/claw-v5/library", icon: "book" }),
     page({ key: "portfolio", title: "Portfolio and PNL", sub: "Holdings and profit and loss", href: "/portfolio", icon: "wallet" }),
@@ -208,7 +204,7 @@ function planSearch(raw: string): SearchPlan {
     tooShort: q.length > 0 && q.length < 2,
   };
   if (!q) return none;
-  if (isEvmContractAddress(q) || isSolanaMintAddress(q)) {
+  if (isEvmContractAddress(q)) {
     return { ...none, tokenType: "address", tokenQuery: q, looksAddress: true, fullAddress: true };
   }
   // part of an address: nothing to search until the whole address is pasted
@@ -240,21 +236,10 @@ function extractTokens(payload: unknown): TrendingToken[] {
   );
 }
 
-/** A row we can link to: its address fits its chain (Birdeye's "all" search also returns chains
- *  RexScreener does not list, which the API labels as Solana). */
-function tokenUsable(t: TrendingToken): boolean {
-  const addr = (t.tokenAddress ?? "").trim();
-  if (!addr) return false;
-  return chainFromToken(t) === "solana"
-    ? isSolanaMintAddress(addr)
-    : isEvmContractAddress(addr);
-}
+/** A row we can link to: a token on Base. */
+const tokenUsable = (t: TrendingToken): boolean => isBaseToken(t);
 
-function tokenKey(t: TrendingToken): string {
-  const chain = chainFromToken(t);
-  const addr = (t.tokenAddress ?? "").trim();
-  return `tok:${chain}:${chain === "solana" ? addr : addr.toLowerCase()}`;
-}
+const tokenKey = (t: TrendingToken): string => `tok:base:${(t.tokenAddress ?? "").trim().toLowerCase()}`;
 
 async function postTokenSearch(
   chain: Chain,
@@ -275,7 +260,7 @@ async function postTokenSearch(
       sort_type: "desc",
       min_liquidity: 100,
       ui_amount_mode: "scaled",
-      verified_only: chain === "solana",
+      verified_only: false,
       search_query: query,
       search_type: type,
     }),
@@ -284,30 +269,20 @@ async function postTokenSearch(
   return extractTokens(await res.json());
 }
 
-/** Ticker: every Birdeye chain at once ("all") plus Robinhood Chain. Address: "all" finds the chain. */
+/** Tokens on Base (the only chain RaptorX lists). */
 async function searchTokens(
   type: "ticker" | "address",
   query: string,
   signal?: AbortSignal,
 ): Promise<TrendingToken[]> {
-  const chains: Chain[] = type === "address" ? ["all"] : ["all", "robinhood"];
-  const settled = await Promise.allSettled(
-    chains.map((c) => postTokenSearch(c, query, type, signal)),
-  );
-  if (settled.every((s) => s.status === "rejected")) {
-    throw (settled[0] as PromiseRejectedResult).reason;
-  }
   const seen = new Set<string>();
   const rows: TrendingToken[] = [];
-  for (const s of settled) {
-    if (s.status !== "fulfilled") continue;
-    for (const t of s.value) {
-      if (!tokenUsable(t)) continue;
-      const k = tokenKey(t);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      rows.push(t);
-    }
+  for (const t of await postTokenSearch("base", query, type, signal)) {
+    if (!tokenUsable(t)) continue;
+    const k = tokenKey(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    rows.push(t);
   }
   const q = query.toLowerCase();
   const exact = (t: TrendingToken) => ((t.symbol ?? "").toLowerCase() === q ? 0 : 1);
@@ -791,7 +766,7 @@ export default function UniversalSearch({
     const tokenOption = (t: TrendingToken): Option => ({
       kind: "token",
       key: tokenKey(t),
-      href: hrefForScreenerToken(chainFromToken(t), t.tokenAddress),
+      href: hrefForScreenerToken("base", t.tokenAddress),
       token: t,
     });
     const marketOption = (m: MarketHit): Option => ({ kind: "market", key: m.key, href: m.href, market: m });

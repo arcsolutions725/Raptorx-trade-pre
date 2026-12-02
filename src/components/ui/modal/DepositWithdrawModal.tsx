@@ -158,7 +158,7 @@ export default function DepositWithdrawModal({
   const isWalletsLoading = !privyReady || !walletsReady;
 
   // Crypto wallet tab: the RaptorX Base wallet (Privy embedded wallet)
-  const cryptoWallets = useCryptoWallets();
+  const cryptoWallets = useCryptoWallets({ enabled: isOpen });
   const [cryptoBusy, setCryptoBusy] = useState(false);
   const [cryptoFootSlot, setCryptoFootSlot] = useState<HTMLDivElement | null>(null);
   // read by the outside-click / Esc handlers: never close mid-withdrawal or under Privy's own window
@@ -1730,6 +1730,9 @@ export default function DepositWithdrawModal({
             wallets={cryptoWallets.wallets}
             ready={cryptoWallets.ready}
             privyAuth={cryptoWallets.privyAuth}
+            walletError={cryptoWallets.error}
+            onSetActive={cryptoWallets.setActive}
+            settingActive={cryptoWallets.settingActive}
             footSlot={cryptoFootSlot}
             onClose={onClose}
             onBusyChange={setCryptoBusy}

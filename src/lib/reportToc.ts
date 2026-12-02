@@ -1,4 +1,5 @@
 /** Stable HTML ids and labels for in-report navigation (RexScreener + similar). */
+import { cleanReportMarkdown } from "@/lib/reportClean";
 
 /** UI label for legacy report headings still titled "Individual Tweets" in markdown. */
 export function displayReportSectionTitle(title: string): string {
@@ -19,7 +20,15 @@ export function slugifyReportHeading(text: string): string {
   return s || "section";
 }
 
-export type RexReportSection = { title: string; body: string[]; id: string };
+export type RexReportSection = {
+  title: string;
+  body: string[];
+  id: string;
+  /** The report's own title ("Cash Cat ($CASHCAT) Technical Research Report"): shown, but not a menu entry. */
+  isReportTitle?: boolean;
+};
+
+const REPORT_TITLE_RE = /\b(?:research|technical|intelligence|analysis|alpha|token|crypto|market)\b.*\breport\s*$/i;
 
 const BNB_ONLY_SECTION_TITLE_MARKERS = [
   "holder analytics",
@@ -76,28 +85,35 @@ export function parseRexScreenerReportSections(
   text: string,
   isBNBToken: boolean
 ): RexReportSection[] {
-  const lines = text.split("\n");
+  const lines = cleanReportMarkdown(text).split("\n");
   let cur = "";
   const sections: Record<string, string[]> = {};
   const order: string[] = [];
+  const levels: Record<string, number> = {};
 
-  const startSection = (rawLine: string) => {
+  const startSection = (rawLine: string, level: number) => {
     cur = rawLine.replace(/^\d+\.\s*/, "").trim();
     if (!(cur in sections)) {
       sections[cur] = [];
+      levels[cur] = level;
       order.push(cur);
     }
   };
 
   lines.forEach((line) => {
     if (line.startsWith("## ")) {
-      startSection(line.substring(3).trim());
+      startSection(line.substring(3).trim(), 2);
     } else if (line.startsWith("# ") && !line.startsWith("##")) {
-      startSection(line.substring(2).trim());
+      startSection(line.substring(2).trim(), 1);
     } else if (cur && line.trim()) {
       sections[cur].push(line);
     }
   });
+
+  const first = order[0];
+  const isReportTitle = (title: string) =>
+    title === first &&
+    (REPORT_TITLE_RE.test(title) || (levels[title] === 1 && order.some((t) => levels[t] === 2)));
 
   const out: RexReportSection[] = [];
   let visibleIndex = 0;
@@ -111,6 +127,7 @@ export function parseRexScreenerReportSections(
       title,
       body: sections[title] ?? [],
       id: `rex-report-section-${visibleIndex}-${slug}`,
+      ...(isReportTitle(title) ? { isReportTitle: true } : {}),
     });
     visibleIndex++;
   }

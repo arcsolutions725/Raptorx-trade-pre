@@ -86,7 +86,6 @@
 .rx-rp .rp-trade__head h2{margin:0;font-family:var(--rx-ui);font-size:13px;font-weight:600;line-height:1.3;letter-spacing:0;color:var(--rx-text)}
 .rx-rp .rp-trade__ex{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;font-weight:600;color:var(--rx-gold-hi);text-decoration:none;white-space:nowrap}
 .rx-rp .rp-trade__ex:hover{text-decoration:underline}
-.rx-rp .rp-trade .rx-swap{height:auto}
 .rx-rp .rp-trade--inline{margin:2px 0;font-size:14px;line-height:1.5}
 /* Key facts as on the report page (design pages.css .facts) */
 .rx-rp .rx-wn-facts dt{color:var(--rx-text-3)}
@@ -127,8 +126,3 @@
 @media (prefers-reduced-motion:reduce){
   .rx-rp .rp-toc a{transition:none}
 }
-
-/* the swap sits flush in the trade card (design .rail-trade .swap: no padding, no own head title) */
-.rx-rp .rp-trade .rx-swap .rx-swap__scroll [id^="widget-header"]{padding:0 0 12px}
-.rx-rp .rp-trade .rx-swap .rx-swap__scroll [id^="widget-header"] .MuiTypography-alignLeft{visibility:hidden}
-.rx-rp .rp-trade .rx-swap .rx-swap__scroll .MuiContainer-root{padding-left:0;padding-right:0}

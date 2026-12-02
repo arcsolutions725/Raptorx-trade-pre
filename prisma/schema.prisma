@@ -66,6 +66,15 @@ model User {
   polymarketTrades PolymarketTrade[]
   subscriptions Subscription[]
 
+  // Trading: Base wallet, 0x swaps, PnL (models at the end of this file)
+  wallets        Wallet[]
+  swapQuotes     SwapQuote[]
+  trades         Trade[]
+  withdrawals    Withdrawal[]
+  pnlCards       PnlCard[]
+  securityEvents SecurityEvent[]
+  portfolioSnapshots PortfolioSnapshot[]
+
   @@map("users")
 }
 
@@ -236,7 +245,7 @@ model SwapTransaction {
   chain           String   // "solana" | "bnb"
   isBuy           Boolean  // true for buy, false for sell
   pointsAwarded   Int      @default(0)
-  // LiFi tracking fields
+  // Swap tracking fields
   walletAddress   String?  // wallet that performed the swap (proof of purchase)
   fromAmountRaw   String?  // raw token amount spent (e.g. SOL/USDC)
   toAmountRaw     String?  // raw token amount received (coins purchased)
@@ -277,4 +286,238 @@ model ClawV5Message {
 
   @@index([chatId])
   @@map("clawv5messages")
+}
+
+// ---------------------------------------------------------------------------
+// Trading: Base wallet, 0x swaps, PnL and PnL cards.
+// API contract: src/lib/contracts/trading.ts. Additive only (production's
+// build runs `prisma db push`). Addresses are stored lowercase; token amounts
+// are integer strings in base units; USD values are display floats.
+// ---------------------------------------------------------------------------
+
+enum WalletKind {
+  GENERATED
+  IMPORTED
+}
+
+enum TradeSide {
+  BUY
+  SELL
+}
+
+enum TradeStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+/// The user's Base (EVM) wallets, read from Privy on the server, never from
+/// the browser. Exactly one per user is active: the wallet that trades.
+model Wallet {
+  id            String     @id @default(cuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address       String     @unique
+  privyWalletId String?    @unique
+  kind          WalletKind
+  isActive      Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([userId])
+  @@map("wallets")
+}
+
+/// A firm 0x quote given to the user. Confirm checks the sent transaction
+/// against it (wallet, contract, calldata, value) before recording a trade.
+model SwapQuote {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress   String
+  side            TradeSide
+  tokenAddress    String
+  /// Token details at quote time (the trade records these, never a guess).
+  tokenSymbol     String
+  tokenName       String
+  tokenDecimals   Int
+  payTokenAddress String
+  /// USD price of the pay token at quote time: trades are valued at this, so
+  /// delaying the confirm can't change a trade's value or points.
+  payPriceUsd     Float?
+  sellAmountRaw   String
+  buyAmountRaw    String
+  minBuyAmountRaw String
+  slippageBps     Int
+  feeBps          Int
+  /// Platform + router fees in payToken base units, as quoted.
+  feeRaw          String    @default("0")
+  txTo            String
+  txDataHash      String
+  txValue         String
+  expiresAt       DateTime
+  createdAt       DateTime  @default(now())
+  /// Set once the reconcile job has looked for this quote's transaction for the
+  /// last time (src/lib/trading/reconcile.ts).
+  scannedAt       DateTime?
+  trade           Trade?
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("swap_quotes")
+}
+
+/// A swap made on RaptorX, recorded from the on-chain receipt (never from
+/// amounts the browser reports). Source of PnL and swap points.
+model Trade {
+  id               String      @id @default(cuid())
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quoteId          String?     @unique
+  quote            SwapQuote?  @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  walletAddress    String
+  chainId          Int         @default(8453)
+  side             TradeSide
+  tokenAddress     String
+  tokenSymbol      String
+  tokenName        String
+  tokenDecimals    Int
+  /// Tokens bought or sold.
+  tokenAmountRaw   String
+  payTokenAddress  String
+  payTokenSymbol   String
+  payTokenDecimals Int
+  /// ETH/USDC spent (buy) or received (sell).
+  payAmountRaw     String
+  priceUsd         Float?
+  /// USD spent (buy, fee included) or received (sell, after fee).
+  valueUsd         Float?
+  feeUsd           Float?
+  slippageBps      Int
+  pointsAwarded    Int         @default(0)
+  txHash           String      @unique
+  blockNumber      BigInt?
+  status           TradeStatus @default(PENDING)
+  failureReason    String?
+  createdAt        DateTime    @default(now())
+  confirmedAt      DateTime?
+
+  @@index([userId, createdAt])
+  @@index([userId, tokenAddress])
+  @@index([status])
+  @@map("trades")
+}
+
+enum WithdrawalStatus {
+  /// The user was given the transaction to sign; nothing seen on Base yet.
+  PREPARED
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+/// Sending ETH or a token out of the user's wallet. Holds exactly what the user
+/// was asked to sign; recorded as sent only when that transaction is on Base.
+model Withdrawal {
+  id            String           @id
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress String
+  toAddress     String
+  chainId       Int              @default(8453)
+  tokenAddress  String
+  tokenSymbol   String
+  tokenName     String
+  tokenDecimals Int
+  amountRaw     String
+  /// What arrived (tokens that tax transfers deliver less).
+  receivedRaw   String?
+  /// USD price of the token when prepared.
+  priceUsd      Float?
+  txTo          String
+  txDataHash    String
+  txValue       String
+  txHash        String?          @unique
+  status        WithdrawalStatus @default(PREPARED)
+  failureReason String?
+  blockNumber   BigInt?
+  networkFeeWei String?
+  createdAt     DateTime         @default(now())
+  sentAt        DateTime?
+  confirmedAt   DateTime?
+  /// See SwapQuote.scannedAt.
+  scannedAt     DateTime?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("withdrawals")
+}
+
+/// A shared PnL card: `snapshot` is the frozen public PnlCard JSON. The id is
+/// random and unguessable (set by the app, not a cuid).
+model PnlCard {
+  id           String    @id
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// null on a card of the whole portfolio.
+  tokenAddress String?
+  hideAmounts  Boolean   @default(false)
+  snapshot     Json
+  createdAt    DateTime  @default(now())
+  deletedAt    DateTime?
+
+  @@index([userId, createdAt])
+  @@map("pnl_cards")
+}
+
+/// Wallet security events (key export, wallet import), from Privy webhooks or
+/// the app. Addresses only: never a seed phrase or key.
+model SecurityEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// e.g. export_opened, import_completed, withdrawal_sent, privy:wallet.private_key_export
+  type      String
+  /// app | privy_webhook
+  source    String
+  address   String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@map("security_events")
+}
+
+/// Hourly value (and RaptorX PnL) of one wallet, or of all of the user's
+/// wallets ("all"): the portfolio chart. Older rows are thinned out.
+model PortfolioSnapshot {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Lowercase address, or "all".
+  walletAddress String
+  /// Start of the hour.
+  at            DateTime
+  /// 1 = hourly (kept 8 days), 2 = every 6 hours (kept 40 days), 3 = daily (kept).
+  keep          Int
+  valueUsd      Float
+  pnlUsd        Float?
+
+  @@unique([userId, walletAddress, at])
+  @@index([keep, at])
+  @@map("portfolio_snapshots")
+}
+
+/// Cached price history of a traded token, for PnL over time: [unix seconds,
+/// USD close] pairs, oldest first.
+model TokenPriceHistory {
+  tokenAddress String    @id
+  hourly       Json      @default("[]")
+  hourlyAt     DateTime?
+  daily        Json      @default("[]")
+  dailyAt      DateTime?
+
+  @@map("token_price_history")
 }

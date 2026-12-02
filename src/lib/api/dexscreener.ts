@@ -1,20 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const DEXSCREENER_BASE = "https://api.dexscreener.com";
 
-/** Our chain ids → DexScreener chain slugs. Unmapped chains fall back to search. */
+/** Our chain ids → DexScreener chain slugs (Base only). */
 export const DEX_CHAIN_SLUG: Record<string, string> = {
-  solana: "solana",
-  bsc: "bsc",
-  "56": "bsc",
   base: "base",
   "8453": "base",
-  ethereum: "ethereum",
-  eth: "ethereum",
-  "1": "ethereum",
-  monad: "monad",
-  "10143": "monad",
-  robinhood: "robinhood",
-  "4663": "robinhood",
 };
 
 export const toDexChainSlug = (chain?: string | null): string | undefined =>

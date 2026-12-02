@@ -7,7 +7,7 @@ export default function Predictions() {
     <section className="pred" id="predictions" aria-labelledby="pred-title">
       <div className="pred__copy reveal">
         <h2 id="pred-title">
-          Rex Predictions.
+          <span className="lp-gold">Rex Predictions.</span>
           <br />
           The AI for Event Markets.
         </h2>
@@ -17,13 +17,13 @@ export default function Predictions() {
         </p>
         <ul className="ticks">
           <li>
-            <b>Rex Pilot</b> sits next to every market: a situation brief, the key numbers and a chat that knows the event.
+            <b className="lp-gold">Rex Pilot</b> sits next to every market: a situation brief, the key numbers and a chat that knows the event.
           </li>
           <li>
-            <b>Odds you can read.</b> One chart, one scale, the current price tagged on the axis.
+            <b className="lp-gold">Odds you can read.</b> One chart, one scale, the current price tagged on the axis.
           </li>
           <li>
-            <b>Buy Yes or No</b> or trade any prediction event in 2 taps. Claw AI 5.0 auto-manages your orders and
+            <b className="lp-gold">Buy Yes or No</b> or trade any prediction event in 2 taps. Claw AI 5.0 auto-manages your orders and
             positions with real-time portfolio updates.
           </li>
         </ul>

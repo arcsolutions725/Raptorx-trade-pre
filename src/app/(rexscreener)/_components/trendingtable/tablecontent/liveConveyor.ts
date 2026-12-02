@@ -40,6 +40,23 @@ function measure(items: HTMLElement[]) {
   return { ys, L: y, r: Math.ceil(Math.max(0, ...heights)) };
 }
 
+/**
+ * A grid (the prediction cards): places from the layout (a row of cards shares one), the cycle is the grid's
+ * height plus one gap, and the tallest row with its gap is what hides at the end.
+ */
+function measureGrid(items: HTMLElement[], track: HTMLElement) {
+  const gap = parseFloat(getComputedStyle(track).rowGap) || 0;
+  const ys = new Map<HTMLElement, number>();
+  let bottom = 0;
+  let tallest = 0;
+  for (const el of items) {
+    ys.set(el, el.offsetTop);
+    bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+    tallest = Math.max(tallest, el.offsetHeight);
+  }
+  return { ys, L: bottom + gap, r: Math.ceil(tallest + gap) };
+}
+
 const clock = () => Number(document.timeline?.currentTime ?? performance.now());
 
 export class Conveyor {
@@ -51,7 +68,13 @@ export class Conveyor {
   constructor(
     private readonly win: HTMLElement,
     private readonly track: HTMLElement,
+    /** The items are a grid of cards, several to a row. */
+    private readonly grid = false,
   ) {}
+
+  private measure(items: HTMLElement[]) {
+    return this.grid ? measureGrid(items, this.track) : measure(items);
+  }
 
   get on(): boolean {
     return this.built != null;
@@ -83,7 +106,7 @@ export class Conveyor {
     const items = itemsOf(this.track);
     if (items.length < 3 || typeof items[0].animate !== "function") return false;
     // reads first, then writes: one layout
-    const { ys, L, r } = measure(items);
+    const { ys, L, r } = this.measure(items);
     if (L <= r * 2) return false;
     const T = (L / LIST_FLOW_SPEED) * 1000;
     this.built = { items, ys, anims: new Map(), L, r, T };
@@ -100,7 +123,7 @@ export class Conveyor {
     const b = this.built;
     if (!b) return;
     const items = itemsOf(this.track);
-    const now = measure(items);
+    const now = this.measure(items);
     const same =
       items.length === b.items.length &&
       items.every((el) => b.ys.has(el)) &&

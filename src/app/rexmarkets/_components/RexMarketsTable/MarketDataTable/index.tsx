@@ -42,6 +42,7 @@ import {
   TableSkeleton,
 } from "./listUi";
 import RexPager from "./RexPager";
+import { LiveFlow } from "./LiveFlow";
 import Image from "next/image";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import {
@@ -860,6 +861,25 @@ export default function MarketDataTable({
   const showPager =
     (showMarkets || (showEmpty && hasPrev)) &&
     (hasPrev || hasNext || (totalPages ?? 1) > 1 || showPageSizePicker);
+  /** The flow starts from the top again with another page, category, search or view (LiveFlow). */
+  const flowKey = [dataSource, category, tag ?? "", searchQuery ?? "", pageIndex, effectivePageSize, layoutView].join("|");
+  const pager = (where: "top" | "bottom") => (
+    <RexPager
+      page={pageIndex}
+      totalPages={totalPages}
+      hasPrev={hasPrev}
+      hasNext={hasNext}
+      randomAccess={RANDOM_ACCESS_SOURCES.has(dataSource)}
+      onPage={handlePageChange}
+      size={effectivePageSize}
+      sizes={pageSizes}
+      onSize={handlePageSizeChange}
+      // the top one is the page buttons only (owner: the navigation at the top too)
+      showSize={where === "bottom" && showPageSizePicker}
+      busy={!RANDOM_ACCESS_SOURCES.has(dataSource) && isFetching}
+      label={where === "top" ? "Rex Predictions pages (top)" : undefined}
+    />
+  );
 
   const layoutToggle = (
     <div className="rx-seg shrink-0" role="group" aria-label="Markets layout">
@@ -995,6 +1015,11 @@ export default function MarketDataTable({
           }}
           aria-busy={showSkeleton || showRefetchOverlay || undefined}
         >
+          {/* the page buttons above the markets too (owner, 2026-12-02) */}
+          {showPager && (hasPrev || hasNext || (totalPages ?? 1) > 1) ? (
+            <div className={clsx("pt-3", isTable ? "px-3 pb-3 sm:px-0" : "px-3 sm:px-5")}>{pager("top")}</div>
+          ) : null}
+
           {isTable ? (
             <div className="sticky top-0 z-40 overflow-hidden bg-[#0C0C0C]">
               <div
@@ -1051,24 +1076,34 @@ export default function MarketDataTable({
 
               {showMarkets &&
                 (isTable ? (
-                  <div className={clsx("w-full", REX_TABLE_MIN_W)}>
+                  <LiveFlow
+                    resetKey={flowKey}
+                    scrollRef={mainScrollRef}
+                    className={clsx("w-full", REX_TABLE_MIN_W)}
+                  >
                     {markets.map((market, i) => (
-                      <TableRow
+                      <div
                         key={`${market._source || dataSource}-${market.ticker || market.id}`}
-                        market={market}
-                        onMarketClick={handleMarketClick}
-                        onMarketSelected={onMarketSelected}
-                        onReportGenerated={onReportGenerated}
-                        currentUserId={currentUserId}
-                        index={i}
-                        showSourceColumn={false}
-                        showSourceLogo={isAllMode}
-                      />
+                        className="rx-flow__item"
+                      >
+                        <TableRow
+                          market={market}
+                          onMarketClick={handleMarketClick}
+                          onMarketSelected={onMarketSelected}
+                          onReportGenerated={onReportGenerated}
+                          currentUserId={currentUserId}
+                          index={i}
+                          showSourceColumn={false}
+                          showSourceLogo={isAllMode}
+                        />
+                      </div>
                     ))}
-                  </div>
+                  </LiveFlow>
                 ) : (
                   <RexMarketsCardView
                     markets={markets as any}
+                    scrollRef={mainScrollRef}
+                    resetKey={flowKey}
                     onMarketClick={handleMarketClick as any}
                     onMarketSelected={onMarketSelected}
                     onReportGenerated={onReportGenerated}
@@ -1080,22 +1115,12 @@ export default function MarketDataTable({
 
           {/* Pager: in flow under the last row, like the prototype (never scrolls sideways with the table) */}
           {showPager ? (
-            <div className={clsx("pb-6 pt-4", isTable ? "px-3 sm:px-0" : "px-3 sm:px-5")}>
-              <RexPager
-                page={pageIndex}
-                totalPages={totalPages}
-                hasPrev={hasPrev}
-                hasNext={hasNext}
-                randomAccess={RANDOM_ACCESS_SOURCES.has(dataSource)}
-                onPage={handlePageChange}
-                size={effectivePageSize}
-                sizes={pageSizes}
-                onSize={handlePageSizeChange}
-                showSize={showPageSizePicker}
-                busy={!RANDOM_ACCESS_SOURCES.has(dataSource) && isFetching}
-              />
+            <div className={clsx("pb-6 pt-4 md:pb-0", isTable ? "px-3 sm:px-0" : "px-3 sm:px-5")}>
+              {pager("bottom")}
             </div>
           ) : null}
+          {/* Room for the floating Ask Claw pill (ask-claw.css), so it doesn't cover Next or the last card */}
+          <div aria-hidden="true" className="rx-claw-room" />
         </div>
       </div>
     </div>

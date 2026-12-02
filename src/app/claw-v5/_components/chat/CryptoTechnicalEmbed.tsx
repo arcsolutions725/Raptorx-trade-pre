@@ -20,6 +20,7 @@ import {
   type RexReportSection,
 } from "@/lib/reportToc";
 import { mergeGoldenTeamUpdatesSections } from "@/lib/goldenReportTeamUpdate";
+import { cleanReportMarkdown } from "@/lib/reportClean";
 import { renderRexPilotMarkdownSection } from "@/app/(rexscreener)/_components/rexchat/rexPilotReportMarkdown";
 import { isBscForBnbAnalyticsSections } from "@/utils/detectChain";
 
@@ -190,7 +191,7 @@ function renderMarkdownSection(body: string) {
         ]}
         components={markdownComponents as any}
       >
-        {body}
+        {cleanReportMarkdown(body)}
       </ReactMarkdown>
     </div>
   );
@@ -720,7 +721,7 @@ function IndicatorEmbed({ payload }: { payload: any }) {
                   ]}
                   components={markdownComponents as any}
                 >
-                  {String(analysis.analysis).trim()}
+                  {cleanReportMarkdown(String(analysis.analysis).trim())}
                 </ReactMarkdown>
               </div>
             </div>
@@ -835,7 +836,7 @@ function TechnicalReportEmbed({ payload }: { payload: any }) {
   }, [payload, dexData]);
 
   const reportText = useMemo(
-    () => stripBnbOnlyReportSectionsFromMarkdown(reportTextRaw, isBNBToken),
+    () => cleanReportMarkdown(stripBnbOnlyReportSectionsFromMarkdown(reportTextRaw, isBNBToken)),
     [reportTextRaw, isBNBToken],
   );
 
@@ -928,7 +929,7 @@ function TechnicalReportEmbed({ payload }: { payload: any }) {
   }, [parsedReportSections, goldenPublic]);
   const reportMenuItems = useMemo(
     () =>
-      reportSections.map((s) => ({
+      reportSections.filter((s) => !s.isReportTitle).map((s) => ({
         title: displayReportSectionTitle(s.title),
         id: s.id,
       })),

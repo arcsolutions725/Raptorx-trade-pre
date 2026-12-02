@@ -455,19 +455,6 @@
   color: var(--rx-text-2);
 }
 
-/* Desktop / tablet: room after the end of the list (the pager, or the last report card) so scrolled to
-   the bottom it sits above the floating Ask Claw pill, not under it. The list ends on the 47px footer;
-   the pill's top (plus its 3px ring) is --rx-claw-fab-bottom + --rx-claw-fab-h above the window's
-   bottom; 16px between them. Phones have no pill. */
-.rx-screener .rx-list-fab-room {
-  display: none;
-}
-@media (min-width: 768px) {
-  .rx-screener .rx-list-fab-room {
-    display: block;
-    height: calc(var(--rx-claw-fab-bottom, 114px) + var(--rx-claw-fab-h, 52px) + 3px + 16px - 47px);
-  }
-}
 @media (max-width: 767px) {
   .rx-screener .rx-rp-head {
     padding: 14px 14px 16px;

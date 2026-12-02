@@ -86,6 +86,31 @@ export function applyMove(
 }
 
 /**
+ * The same for cards in `cols` columns: a riser changes places with the card above it, a faller with the one
+ * below (two rows for a big change), by the same rules.
+ */
+export function applyGridMove(
+  order: string[],
+  move: Move,
+  dirs: Map<string, MoveDir>,
+  cols: number,
+  pinned?: Set<string>,
+): string[] {
+  let i = order.indexOf(move.key);
+  if (i < 0 || pinned?.has(move.key)) return order;
+  let next = order;
+  for (let n = 0; n < (move.places >= MAX_PLACES ? 2 : 1); n++) {
+    const j = i - move.dir * cols;
+    const other = order[j];
+    if (j < 0 || other === undefined || dirs.get(other) === move.dir || pinned?.has(other)) break;
+    if (next === order) next = [...order];
+    [next[i], next[j]] = [next[j], next[i]];
+    i = j;
+  }
+  return next;
+}
+
+/**
  * Plays the first move of `queue` that has somewhere to go and takes it out; the ones that don't (yet) stay,
  * a move before them may make room. null: none left that can be played.
  */
@@ -94,9 +119,10 @@ export function playNext(
   order: string[],
   dirs: Map<string, MoveDir>,
   pinned?: Set<string>,
+  apply: typeof applyMove = applyMove,
 ): { order: string[]; move: Move } | null {
   for (let q = 0; q < queue.length; q++) {
-    const next = applyMove(order, queue[q], dirs, pinned);
+    const next = apply(order, queue[q], dirs, pinned);
     if (next === order) continue;
     const [move] = queue.splice(q, 1);
     return { order: next, move };

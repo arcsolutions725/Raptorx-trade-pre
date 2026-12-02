@@ -524,8 +524,12 @@ export default function RexHeader({
                   router.push(REX_SCREENER_ALL_HREF);
                 }
               }}
-              // a token's Full Report page (/report/<chain>/<token>) belongs to RexScreener too
-              aria-current={isRexScreenerPage || pathname.startsWith("/report/") ? "page" : undefined}
+              // a token's Full Report and What's New pages (/report/…, /whats-new/…) belong to RexScreener too
+              aria-current={
+                isRexScreenerPage || pathname.startsWith("/report/") || pathname.startsWith("/whats-new/")
+                  ? "page"
+                  : undefined
+              }
               className="rx-nav-link"
             >
               RexScreener

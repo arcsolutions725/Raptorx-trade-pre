@@ -13,7 +13,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
-import { normalizeSwapChain, type SwapChain } from "@/lib/swapChain";
+import { TOKEN_CHAIN_META, normalizeTokenChain, reportTokenChain, type TokenChain } from "@/lib/tokenChain";
 import { hrefForTokenReport } from "@/lib/appRoutes";
 import { REX_SCREENER_ALL_HREF } from "@/lib/rexscreenerRoutes";
 import "@/styles/pages/reports.css";
@@ -45,15 +45,6 @@ export type ReportHistoryItem = {
   /** Where the report lives as a page: the token's Full Report (/report/<chain>/<address>) or the
    *  prediction market's page (/rexmarkets/<venue>/<ticker>). The Report history page opens it. */
   href: string;
-};
-
-const CHAINS: Record<SwapChain, ChainMeta> = {
-  solana: { label: "Solana", src: "/images/solana.png" },
-  ethereum: { label: "Ethereum", src: "/images/ETH_light_logo.webp" },
-  base: { label: "Base", src: "/images/brands/base.webp" },
-  bsc: { label: "BNB Chain", src: "/images/bnbchain.png" },
-  monad: { label: "Monad", src: "/images/monad.png" },
-  robinhood: { label: "Robinhood", src: "/images/robinhood.png" },
 };
 
 const VENUES: Record<ReportVenue, { label: string; logo: string }> = {
@@ -116,15 +107,13 @@ function marketCategory(marketData: unknown): string | null {
  * over an 0x address), then BSC when Bitquery holder/security data was saved (only stored for
  * BSC), then Solana for a base58 mint. Unknown for any other 0x address.
  */
-function tokenChain(address: string, report: AnyRecord, cached: AnyRecord | null): SwapChain | undefined {
+function tokenChain(address: string, report: AnyRecord, cached: AnyRecord | null): TokenChain | undefined {
   const dex = isRecord(report.dexData) ? report.dexData : isRecord(cached?.dexData) ? (cached!.dexData as AnyRecord) : null;
-  const fromDex = normalizeSwapChain(str(dex?.chainId));
+  const fromDex = normalizeTokenChain(str(dex?.chainId));
   if (fromDex) return fromDex;
-  const stored = normalizeSwapChain(str(report.chain) || str(cached?.chain));
-  if (stored && !(stored === "solana" && isEvmAddress(address))) return stored;
-  if (report.holdersData || report.securityData) return "bsc";
-  if (address && !isEvmAddress(address)) return "solana";
-  return undefined;
+  const stored = reportTokenChain({ contractAddress: address, chain: str(report.chain) || str(cached?.chain) });
+  if (stored) return stored;
+  return report.holdersData || report.securityData ? "bsc" : undefined;
 }
 
 /**
@@ -165,7 +154,7 @@ export function buildReportHistoryItem(report: AnyRecord, cached: AnyRecord | nu
   const srcs = [str(info?.imageUrl), dexScreenerTokenImageUrl(chain, address) || ""].filter(
     (s, i, all) => !!s && all.indexOf(s) === i,
   );
-  const meta = chain ? CHAINS[chain] : null;
+  const meta = chain ? TOKEN_CHAIN_META[chain] : null;
   const shortAddr = address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
   const source = meta ? `RexScreener · ${meta.label}` : "RexScreener";
   return {

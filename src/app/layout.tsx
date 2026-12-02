@@ -57,24 +57,14 @@ export const metadata: Metadata = {
     "crypto trading platform",
     "AI-powered trading",
 
-    // Solana Keywords
-    "Solana trading",
-    "Solana token analysis",
-    "Solana DeFi",
-    "Solana crypto trading",
-    "Solana token screener",
-    "Solana market analytics",
-    "Solana trading platform",
-    "best Solana trading tool",
-    "Solana AI trading",
-
-    // BSC/BNB Keywords
-    "BSC trading",
-    "Binance Smart Chain trading",
-    "BNB trading",
-    "BSC token analysis",
-    "BSC DeFi trading",
-    "Binance trading platform",
+    // Base Keywords
+    "Base trading",
+    "Base token analysis",
+    "Base DeFi",
+    "Base token screener",
+    "Base market analytics",
+    "Base chain trading platform",
+    "Base AI trading",
 
     // Trading Features
     "crypto token screener",
@@ -93,7 +83,6 @@ export const metadata: Metadata = {
     "crypto swap",
     "token swap",
     "DEX aggregator",
-    "cross-chain swap",
     "DeFi token analysis",
 
     // Technical Terms
@@ -155,7 +144,7 @@ export const metadata: Metadata = {
         url: `${SITE_BASE_URL}/images/x_banner.png`,
         width: 1200,
         height: 630,
-        alt: "RaptorXchange - AI Crypto Trading Platform for Solana and BSC",
+        alt: "RaptorXchange - AI Crypto Trading Platform on Base",
         type: "image/png",
       },
     ],
@@ -232,7 +221,7 @@ export default function RootLayout({
                 
                 const metaAppDesc = document.createElement('meta');
                 metaAppDesc.name = 'phantom-app-description';
-                metaAppDesc.content = 'AI-powered Bloomberg Terminal for cryptocurrency trading. Real-time token analysis, AI trading reports, and technical indicators for Solana and Binance Smart Chain.';
+                metaAppDesc.content = 'AI-powered Bloomberg Terminal for cryptocurrency trading. Real-time token analysis, AI trading reports, and technical indicators for Base.';
                 document.head.appendChild(metaAppDesc);
               }
             `,
@@ -255,7 +244,7 @@ export default function RootLayout({
                   "https://raptorx.trade"
                 : window.location.origin) + "/",
             description:
-              "AI-powered Bloomberg Terminal for cryptocurrency trading. Real-time token analysis, AI trading reports, and technical indicators for Solana and Binance Smart Chain.",
+              "AI-powered Bloomberg Terminal for cryptocurrency trading. Real-time token analysis, AI trading reports, and technical indicators for Base.",
             inLanguage: "en-US",
             potentialAction: {
               "@type": "SearchAction",
@@ -285,7 +274,7 @@ export default function RootLayout({
                 : window.location.origin) + "/",
             logo: "/images/logo.png",
             description:
-              "RaptorX provides AI-powered cryptocurrency trading intelligence and analytics for Solana and Binance Smart Chain.",
+              "RaptorX provides AI-powered cryptocurrency trading intelligence and analytics for Base.",
             sameAs: [
               "https://x.com/huntonraptor",
               "https://twitter.com/huntonraptor",
@@ -319,15 +308,15 @@ export default function RootLayout({
               ratingCount: "100",
             },
             description:
-              "AI-powered cryptocurrency trading intelligence platform with real-time token analysis, AI trading reports, technical indicators, and market insights for Solana and Binance Smart Chain.",
+              "AI-powered cryptocurrency trading intelligence platform with real-time token analysis, AI trading reports, technical indicators, and market insights for Base.",
             featureList: [
               "AI-powered token analysis",
               "Real-time market data",
               "Technical indicators",
               "Trading reports generation",
-              "Solana token screening",
-              "BSC token analysis",
-              "Cross-chain swaps",
+              "Base token screening",
+              "Base token analysis",
+              "Base swaps",
               "Market intelligence",
             ],
             screenshot: `${SITE_BASE_URL}/images/x_banner.png`,
@@ -349,7 +338,7 @@ export default function RootLayout({
             "@type": "FinancialProduct",
             name: "RaptorXchange Trading Platform",
             description:
-              "AI-powered cryptocurrency trading intelligence and analytics platform for Solana and Binance Smart Chain tokens.",
+              "AI-powered cryptocurrency trading intelligence and analytics platform for Base tokens.",
             provider: {
               "@type": "Organization",
               name: "RaptorX",

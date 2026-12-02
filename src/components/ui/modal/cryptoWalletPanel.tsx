@@ -4,18 +4,17 @@
  * Crypto wallet tab of the Deposit and withdraw popup (design/js/shell.js `deposit:` view, tab "crypto"):
  * Deposit · Withdraw · Import · Export for the user's RaptorX Base wallet, plus the account links row.
  *
- * Wallet actions go through Privy (the wallet provider):
- * - Withdraw: `useSendTransaction` (embedded wallets, chain 8453) — Privy shows its own confirmation too.
- *   External wallets: `useWallets()` → `switchChain(8453)` + `getEthereumProvider()`.
- * - Import: `useImportWallet().importWallet({ privateKey })`. A recovery phrase is turned into the private key
- *   of its first account here in the browser; the secret is never stored, logged or sent to RaptorX.
- * - Export: `usePrivy().exportWallet({ address })` — the key is shown in Privy's own window; this code never sees it.
+ * Wallet actions go through the trading hooks (src/hooks/trading):
+ * - Withdraw: useWithdraw — the server prepares the exact transaction (fee, checks, warnings), the browser checks
+ *   it, Privy signs it in its own window, and it is recorded once it is on Base. From the trading wallet only.
+ * - Import: useWalletSecurity — what is typed goes straight to Privy, never to RaptorX (rules: lib/trading/seedPhrase).
+ * - Export: useWalletSecurity — the key is shown in Privy's own window; this code never sees it.
  *
  * Styles: styles/pages/wallet.css (scoped under .rx-dw inside the .rx-acct popup root).
  */
 
 import "@/styles/pages/wallet.css";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
@@ -26,43 +25,34 @@ import {
   Check,
   CircleAlert,
   Clock,
+  Eye,
   List,
   Wallet as WalletIcon,
 } from "lucide-react";
+import { getAddress, isAddress, parseUnits, zeroAddress } from "viem";
+import { ACCOUNT_HUB, WITHDRAWALS_HREF } from "@/lib/appRoutes";
+import { StatusBadge, statusTone } from "@/components/ui/modal/ordersUi";
+import { TokenMark, shortAmount, tokenLogo, whenText } from "@/components/trading/tradeUi";
+import { NATIVE_ETH_ADDRESS, explorerTxUrl } from "@/lib/contracts/trading";
+import type { WithdrawQuote, WithdrawRequest } from "@/lib/contracts/withdraw";
+import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
+import { isUserRejection } from "@/hooks/trading/useSwap";
+import { useWalletSecurity } from "@/hooks/trading/useWalletSecurity";
+import { useWithdraw, useWithdrawOptions, useWithdrawals } from "@/hooks/trading/useWithdraw";
 import {
-  useImportWallet,
-  usePrivy,
-  useSendTransaction,
-  useWallets,
-} from "@privy-io/react-auth";
+  SECRET_INPUT_CLASS,
+  SECRET_INPUT_PROPS,
+  SECRET_MASK_STYLE,
+  clearSecretInput,
+} from "@/lib/trading/seedPhrase";
 import {
-  bytesToHex,
-  createWalletClient,
-  custom,
-  encodeFunctionData,
-  erc20Abi,
-  getAddress,
-  isAddress,
-  parseUnits,
-  sha256,
-  zeroAddress,
-} from "viem";
-import { english, mnemonicToAccount, privateKeyToAddress } from "viem/accounts";
-import { base } from "viem/chains";
-import { ACCOUNT_HUB } from "@/lib/appRoutes";
-import {
-  BASE_CHAIN_ID,
   CW_ASSETS,
-  GAS_TOKEN_TRANSFER,
   ZERO,
-  baseClient,
-  ethGasReserve,
   fmtToken,
   fmtUsd,
   shortAddr,
   toInputAmount,
   useBaseWalletBalances,
-  type CwAssetKey,
   type CwBalances,
   type CwWallet,
 } from "./cryptoWalletData";
@@ -89,6 +79,11 @@ type PanelProps = {
   initialMode?: CwMode;
   /** True while a withdrawal, import or export is in progress (the popup then ignores outside clicks / Esc) */
   onBusyChange?: (busy: boolean) => void;
+  /** Why the server couldn't set up the wallet, if it couldn't */
+  walletError?: string | null;
+  /** Make a wallet the one that trades and withdraws */
+  onSetActive?: (address: string) => Promise<unknown>;
+  settingActive?: boolean;
 };
 
 /**
@@ -103,12 +98,28 @@ export function CryptoWalletPanel({
   onClose,
   initialMode = "deposit",
   onBusyChange,
+  walletError = null,
+  onSetActive,
+  settingActive = false,
 }: PanelProps) {
   const [mode, setMode] = useState<CwMode>(initialMode);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const wallet =
-    wallets.find((w) => w.address.toLowerCase() === picked?.toLowerCase()) ?? wallets[0] ?? null;
+    wallets.find((w) => w.address.toLowerCase() === picked?.toLowerCase()) ??
+    wallets.find((w) => w.isActive) ??
+    wallets[0] ??
+    null;
+  const [activeError, setActiveError] = useState<string | null>(null);
+  const makeActive = async (address: string) => {
+    if (!onSetActive || settingActive) return;
+    setActiveError(null);
+    try {
+      await onSetActive(address);
+    } catch (e) {
+      setActiveError(errorText(e) || "That didn't work. Please try again.");
+    }
+  };
   const balances = useBaseWalletBalances(wallet?.address);
 
   useEffect(() => {
@@ -135,7 +146,7 @@ export function CryptoWalletPanel({
         ) : (
           <CwNote>
             {privyAuth
-              ? "Your RaptorX wallet is still being set up. If you just logged in, give it a few seconds."
+              ? walletError || "Your RaptorX wallet is still being set up. If you just logged in, give it a few seconds."
               : "Log in to see your RaptorX wallet."}
           </CwNote>
         )}
@@ -160,9 +171,6 @@ export function CryptoWalletPanel({
         {...frame}
         wallet={wallet}
         privyAuth={privyAuth}
-        balances={balances.data}
-        failed={balances.isError}
-        onRetry={() => void balances.refetch()}
         onSent={() => void balances.refetch()}
         onBusy={setBusy}
         onClose={onClose}
@@ -230,6 +238,23 @@ export function CryptoWalletPanel({
               );
             })}
           </div>
+          {wallet && wallet.kind !== "external" ? (
+            wallet.isActive ? (
+              <span className="rx-help">Trades and withdrawals use this wallet.</span>
+            ) : wallet.isActive === false ? (
+              <span className="rx-help">
+                Another wallet trades now.{" "}
+                <button type="button" className="cw-retry" onClick={() => void makeActive(wallet.address)} disabled={busy || settingActive}>
+                  {settingActive ? "Switching…" : "Trade with this one"}
+                </button>
+              </span>
+            ) : null
+          ) : null}
+          {activeError ? (
+            <span className="rx-help rx-help--error" role="alert">
+              {activeError}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {view}
@@ -281,15 +306,6 @@ function errorText(e: unknown): string {
   const err = e as { shortMessage?: string; message?: string } | null;
   const msg = (err?.shortMessage || err?.message || "").split("\n")[0].trim();
   return msg.length > 180 ? `${msg.slice(0, 177)}…` : msg;
-}
-
-/** The user closed or declined the wallet prompt (Privy / EIP-1193 code 4001 messages). */
-function isUserRejection(e: unknown): boolean {
-  const err = e as { code?: unknown; message?: string; shortMessage?: string } | null;
-  if (err?.code === 4001) return true;
-  return /user rejected|rejected the request|rejected by the user|request rejected|user exited|user denied|user cancel/i.test(
-    `${err?.message ?? ""} ${err?.shortMessage ?? ""}`,
-  );
 }
 
 /* ---------------- Deposit ---------------- */
@@ -408,13 +424,13 @@ function CwDeposit({
 
 type AmountCheck = { value: bigint | null; error: string | null };
 
-function checkAmount(input: string, decimals: number, asset: CwAssetKey): AmountCheck {
+function checkAmount(input: string, decimals: number, symbol: string): AmountCheck {
   const s = input.trim();
   if (!s) return { value: null, error: null };
   if (!/^\d*\.?\d*$/.test(s) || s === ".") return { value: null, error: "Enter a number, like 0.05." };
   const frac = s.split(".")[1] ?? "";
   if (frac.length > decimals)
-    return { value: null, error: `${asset} has at most ${decimals} decimals.` };
+    return { value: null, error: `${symbol} has at most ${decimals} decimals.` };
   let value: bigint;
   try {
     value = parseUnits(s, decimals);
@@ -425,6 +441,7 @@ function checkAmount(input: string, decimals: number, asset: CwAssetKey): Amount
   return { value, error: null };
 }
 
+/** Quick checks while typing; the server checks the address again (and looks it up on Base). */
 function checkRecipient(input: string, self: string): string | null {
   const s = input.trim();
   if (!s) return null;
@@ -447,170 +464,158 @@ function floorTo(raw: bigint, decimals: number, frac: number): bigint {
   return (raw / unit) * unit;
 }
 
-type Receipt = "pending" | "success" | "reverted" | "unknown";
+/** An asset that can be sent: ETH, USDC and WETH first, then tokens bought here. */
+type SendAsset = { address: string; symbol: string; icon: string | null };
+
+const CORE_ASSETS: readonly SendAsset[] = CW_ASSETS.map((a) => ({
+  address: a.token ?? NATIVE_ETH_ADDRESS,
+  symbol: a.key,
+  icon: a.icon,
+}));
+/** Tokens offered besides ETH, USDC and WETH. */
+const MAX_OTHER_ASSETS = 6;
+
+function AssetIcon({ asset }: { asset: SendAsset }) {
+  const [failed, setFailed] = useState(false);
+  return asset.icon && !failed ? (
+    <Image className="cw-tok" src={asset.icon} alt="" width={16} height={16} onError={() => setFailed(true)} />
+  ) : (
+    <span className="cw-tok cw-tok--mono" aria-hidden="true">
+      {asset.symbol.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
 
 function CwWithdraw({
   slot,
   wallet,
   privyAuth,
-  balances,
-  failed,
-  onRetry,
   onSent,
   onBusy,
   onClose,
 }: FrameProps & {
   wallet: CwWallet;
   privyAuth: boolean;
-  balances: CwBalances | undefined;
-  failed: boolean;
-  onRetry: () => void;
   onSent: () => void;
   onBusy: (busy: boolean) => void;
   onClose: () => void;
 }) {
-  const [assetKey, setAssetKey] = useState<CwAssetKey>("ETH");
+  const [assetAddr, setAssetAddr] = useState<string>(NATIVE_ETH_ADDRESS);
   const [amount, setAmount] = useState("");
+  /** "Max" was pressed: the server works out the exact most (ETH less the fee). */
+  const [maxed, setMaxed] = useState(false);
   const [to, setTo] = useState("");
-  const [step, setStep] = useState<"form" | "confirm" | "sending" | "sent">("form");
-  const [error, setError] = useState<string | null>(null);
-  const [hash, setHash] = useState<`0x${string}` | null>(null);
-  const [receipt, setReceipt] = useState<Receipt>("pending");
-  const sendingRef = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const [view, setView] = useState<"form" | "confirm" | "sent">("form");
+  const [prepared, setPrepared] = useState<{ request: WithdrawRequest; quote: WithdrawQuote; at: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const { sendTransaction } = useSendTransaction();
-  const { wallets: connected } = useWallets();
+  const w = useWithdraw();
+  const { balances } = useTradingWallet();
+  const sendable = privyAuth && wallet.kind !== "external" && wallet.isActive === true;
+  const assets = useMemo<SendAsset[]>(() => {
+    const core = new Set(CORE_ASSETS.map((a) => a.address.toLowerCase()));
+    const others = (balances?.tokens ?? [])
+      .filter((t) => t.amount.raw !== "0" && !core.has(t.token.address.toLowerCase()))
+      .slice(0, MAX_OTHER_ASSETS)
+      .map((t) => ({ address: t.token.address, symbol: t.token.symbol, icon: t.token.logoUrl }));
+    return [...CORE_ASSETS, ...others];
+  }, [balances]);
+  const asset = assets.find((a) => a.address === assetAddr) ?? assets[0];
+  const isEth = asset.address === NATIVE_ETH_ADDRESS;
 
-  const asset = CW_ASSETS.find((a) => a.key === assetKey)!;
-  const balance = balances ? balances[assetKey] : null;
-  const reserve = ethGasReserve(balances?.maxFeePerGas ?? null);
-  const amt = checkAmount(amount, asset.decimals, assetKey);
+  const options = useWithdrawOptions(asset.address, { wallet: wallet.address, enabled: sendable && view === "form" });
+  const opt = options.data ?? null;
+  const decimals = opt?.token.decimals ?? (isEth ? 18 : 6);
+  const available = opt ? BigInt(opt.available.raw) : null;
+  const max = opt ? BigInt(opt.max.raw) : null;
+
+  const amt = checkAmount(amount, decimals, asset.symbol);
   let amountError = amt.error;
-  if (!amountError && amt.value != null && balance != null) {
-    if (amt.value > balance)
-      amountError = `That's more than your available ${fmtToken(balance, asset.decimals)} ${assetKey}.`;
-    else if (assetKey === "ETH" && amt.value + reserve > balance)
-      amountError = `Leave about ${fmtToken(reserve, 18)} ETH in the wallet for the network fee.`;
+  if (!amountError && amt.value != null && available != null && max != null) {
+    if (amt.value > available)
+      amountError = `That's more than your available ${fmtToken(available, decimals)} ${asset.symbol}.`;
+    else if (amt.value > max)
+      amountError = `The most you can send is ${fmtToken(max, decimals)} ${asset.symbol}; the rest pays the network fee.`;
   }
-  let gasError: string | null = null;
-  if (balances && assetKey !== "ETH" && amt.value != null && !amountError) {
-    const need = balances.maxFeePerGas ? GAS_TOKEN_TRANSFER * balances.maxFeePerGas : ZERO;
-    if (balances.ETH === ZERO || balances.ETH < need)
-      gasError = `You need a little ETH on Base to pay the network fee for sending ${assetKey}.`;
-  }
-  const toError = checkRecipient(to, wallet.address);
-
-  const external = wallet.kind === "external";
-  const connectedWallet = connected.find(
-    (w) => w.address.toLowerCase() === wallet.address.toLowerCase(),
-  );
-  const cantSend = !privyAuth
-    ? `Withdraw from the ${wallet.label} app; RaptorX can only send from wallets connected through Privy.`
-    : external && !connectedWallet
-      ? `Connect ${wallet.label} again to withdraw from it.`
+  const gasError =
+    opt && !opt.canPayNetworkFee && amt.value != null && !amountError
+      ? `You need a little ETH on Base to pay the network fee for sending ${asset.symbol}.`
       : null;
+  const toError = checkRecipient(to, wallet.address);
+  const serverErr = w.error;
+  const amountMsg = amountError ?? gasError ?? serverErr?.fields?.amount ?? serverErr?.fields?.token ?? null;
+  const toMsg = toError ?? serverErr?.fields?.to ?? null;
 
-  const ready =
-    !cantSend &&
-    !!balances &&
-    amt.value != null &&
-    !amountError &&
-    !gasError &&
-    !!to.trim() &&
-    !toError;
+  const cantSend = !privyAuth
+    ? `Withdraw from the ${wallet.label} app; RaptorX can only send from your RaptorX wallet.`
+    : wallet.kind === "external"
+      ? `Withdraw from the ${wallet.label} app.`
+      : wallet.isActive === false
+        ? "Withdrawals are sent from the wallet that trades. Choose “Trade with this one” first."
+        : wallet.isActive === undefined
+          ? "Your wallet is still being set up. Try again in a moment."
+          : null;
+
+  const preparing = w.step === "preparing";
+  const sending = w.step === "signing";
+  const ready = !cantSend && !!opt && amt.value != null && !amountError && !gasError && !!to.trim() && !toError;
+
+  useEffect(() => {
+    onBusy(sending);
+    return () => onBusy(false);
+  }, [sending, onBusy]);
+
+  const clearErrors = () => {
+    setNotice(null);
+    if (w.error) w.reset();
+  };
 
   const setShare = (pct: number) => {
-    if (balance == null) return;
-    let raw = (balance * BigInt(pct)) / BigInt(100);
-    if (assetKey === "ETH") {
-      const max = balance > reserve ? balance - reserve : ZERO;
-      if (raw > max) raw = max;
-    }
-    // 25% / 50% and ETH Max are rounded down to 6 decimals; token Max sends the exact balance
-    if (pct < 100 || assetKey === "ETH") raw = floorTo(raw, asset.decimals, 6);
-    setAmount(raw > ZERO ? toInputAmount(raw, asset.decimals) : "0");
+    if (available == null || max == null) return;
+    clearErrors();
+    let raw = (available * BigInt(pct)) / BigInt(100);
+    if (raw > max) raw = max;
+    if (pct < 100) raw = floorTo(raw, decimals, 6);
+    setMaxed(pct === 100);
+    setAmount(raw > ZERO ? toInputAmount(raw, decimals) : "0");
+  };
+
+  const request = (): WithdrawRequest | null =>
+    amt.value == null ? null : { token: asset.address, amount: maxed ? "max" : amt.value.toString(), to: to.trim() };
+
+  const review = async () => {
+    const req = request();
+    if (!ready || !req) return;
+    setNotice(null);
+    const quote = await w.prepare(req);
+    if (!quote) return;
+    setPrepared({ request: req, quote, at: Date.now() });
+    setView("confirm");
   };
 
   const send = async () => {
-    if (sendingRef.current || !ready || amt.value == null) return;
-    sendingRef.current = true;
-    setError(null);
-    setStep("sending");
-    onBusy(true);
-    try {
-      const recipient = getAddress(to.trim());
-      const tx = asset.token
-        ? {
-            to: asset.token,
-            data: encodeFunctionData({
-              abi: erc20Abi,
-              functionName: "transfer",
-              args: [recipient, amt.value],
-            }),
-          }
-        : { to: recipient, value: amt.value };
-      let txHash: `0x${string}`;
-      if (!external) {
-        const res = await sendTransaction(
-          { ...tx, chainId: BASE_CHAIN_ID },
-          {
-            address: wallet.address,
-            uiOptions: {
-              description: `Withdraw ${amount.trim()} ${assetKey} to ${shortAddr(recipient)} on Base`,
-              buttonText: "Send",
-            },
-          },
-        );
-        txHash = res.hash;
-      } else {
-        if (!connectedWallet) throw new Error(`Connect ${wallet.label} again to withdraw from it.`);
-        await connectedWallet.switchChain(BASE_CHAIN_ID);
-        const provider = await connectedWallet.getEthereumProvider();
-        const client = createWalletClient({
-          account: wallet.address,
-          chain: base,
-          transport: custom(provider),
-        });
-        txHash = await client.sendTransaction(tx);
-      }
-      if (!alive.current) return;
-      setHash(txHash);
-      setReceipt("pending");
-      setStep("sent");
+    if (!prepared || sending || preparing) return;
+    setNotice(null);
+    // an old quote has old fees: get a new one and show it before anything is signed
+    if (Date.now() - prepared.at > (prepared.quote.expiresInSeconds - 10) * 1000) {
+      const quote = await w.prepare(prepared.request);
+      if (!quote) return;
+      setPrepared({ request: prepared.request, quote, at: Date.now() });
+      setNotice("The network fee was updated. Check the details and confirm again.");
+      return;
+    }
+    const out = await w.send(prepared.request, prepared.quote);
+    if (out === "cancelled") setNotice("You cancelled the withdrawal. Nothing was sent.");
+    if (out === "sent") {
+      setView("sent");
       onSent();
-      baseClient
-        .waitForTransactionReceipt({ hash: txHash, timeout: 180_000 })
-        .then((r) => alive.current && setReceipt(r.status === "success" ? "success" : "reverted"))
-        .catch(() => alive.current && setReceipt("unknown"))
-        .finally(onSent);
-    } catch (e) {
-      if (!alive.current) return;
-      setError(
-        isUserRejection(e)
-          ? "You cancelled the withdrawal. Nothing was sent."
-          : `The withdrawal didn't go through${errorText(e) ? `: ${errorText(e)}` : "."} Check your balance before trying again.`,
-      );
-      setStep("confirm");
-    } finally {
-      sendingRef.current = false;
-      onBusy(false);
     }
   };
 
-  const assetIcon = (
-    <Image className="cw-tok" src={asset.icon} alt="" width={16} height={16} />
-  );
-
   /* sent: tx link + confirmation status */
-  if (step === "sent" && hash) {
-    const failedOnChain = receipt === "reverted";
+  if (view === "sent" && prepared && w.txHash) {
+    const q = prepared.quote;
+    const status = w.result?.status ?? (w.step === "done" ? "unknown" : "pending");
     return (
       <CwFrame
         slot={slot}
@@ -620,20 +625,20 @@ function CwWithdraw({
           </button>
         }
       >
-        {failedOnChain ? (
+        {status === "failed" ? (
           <CwError>
-            <b>The withdrawal failed on Base.</b> The {assetKey} stayed in your wallet; only the
+            <b>The withdrawal failed on Base.</b> The {q.token.symbol} stayed in your wallet; only the
             network fee was used.
           </CwError>
         ) : (
           <div className="acct-alert acct-alert--up" role="status">
-            {receipt === "pending" ? <Spin /> : <Check className="size-4" aria-hidden="true" />}
+            {status === "pending" ? <Spin /> : <Check className="size-4" aria-hidden="true" />}
             <p>
-              <b>Withdrawal sent.</b> {amount.trim()} {assetKey} to{" "}
-              <span className="rx-num">{shortAddr(getAddress(to.trim()))}</span>.{" "}
-              {receipt === "pending"
+              <b>Withdrawal sent.</b> {q.amount.amount} {q.token.symbol} to{" "}
+              <span className="rx-num">{shortAddr(q.to)}</span>.{" "}
+              {status === "pending"
                 ? "Waiting for Base to confirm it…"
-                : receipt === "success"
+                : status === "confirmed"
                   ? "Confirmed on Base."
                   : "Check BaseScan for its status."}
             </p>
@@ -641,7 +646,7 @@ function CwWithdraw({
         )}
         <a
           className="rx-btn rx-btn--secondary rx-btn--block"
-          href={`https://basescan.org/tx/${hash}`}
+          href={explorerTxUrl(w.txHash)}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -649,15 +654,16 @@ function CwWithdraw({
           <ArrowUpRight className="size-3.5" aria-hidden="true" />
         </a>
         <p className="rx-help cw-hash">
-          Transaction <span className="rx-num">{shortAddr(hash)}</span>
+          Transaction <span className="rx-num">{shortAddr(w.txHash)}</span>
         </p>
       </CwFrame>
     );
   }
 
   /* confirm: restate everything before anything is sent */
-  if (step === "confirm" || step === "sending") {
-    const sending = step === "sending";
+  if (view === "confirm" && prepared) {
+    const q = prepared.quote;
+    const error = w.step === "error" ? (w.error?.message ?? null) : null;
     return (
       <CwFrame
         slot={slot}
@@ -667,13 +673,18 @@ function CwWithdraw({
               type="button"
               className="rx-btn rx-btn--primary rx-btn--block"
               onClick={() => void send()}
-              disabled={sending || !ready}
-              aria-busy={sending || undefined}
+              disabled={sending || preparing}
+              aria-busy={sending || preparing || undefined}
             >
               {sending ? (
                 <>
                   <Spin />
-                  {external ? `Confirm in ${wallet.label}…` : "Confirm in the Privy window…"}
+                  Confirm in the Privy window…
+                </>
+              ) : preparing ? (
+                <>
+                  <Spin />
+                  Updating the fee…
                 </>
               ) : error ? (
                 "Try again"
@@ -685,10 +696,10 @@ function CwWithdraw({
               type="button"
               className="rx-btn rx-btn--secondary rx-btn--block"
               onClick={() => {
-                setError(null);
-                setStep("form");
+                clearErrors();
+                setView("form");
               }}
-              disabled={sending}
+              disabled={sending || preparing}
             >
               Back
             </button>
@@ -700,28 +711,36 @@ function CwWithdraw({
           <p>Check every detail before you send.</p>
         </div>
         {error ? <CwError>{error}</CwError> : null}
-        {!sending && !ready ? (
-          <CwError>
-            {amountError || gasError || toError || "Your balance changed since you reviewed this."} Go
-            back and check the withdrawal.
-          </CwError>
+        {notice ? <CwNote>{notice}</CwNote> : null}
+        {q.warnings.map((warning) =>
+          warning.level === "danger" ? (
+            <CwError key={warning.code}>
+              <b>{warning.message}</b>
+            </CwError>
+          ) : (
+            <CwNote key={warning.code}>{warning.message}</CwNote>
+          ),
+        )}
+        {q.firstTime && q.warnings.length === 0 ? (
+          <CwNote>You haven&apos;t sent to this address from RaptorX before.</CwNote>
         ) : null}
         <dl className="rx-flat acct-kv cw-sum">
           <div className="acct-kv__row">
             <dt>Amount</dt>
             <dd className="rx-num">
-              {assetIcon}
-              {amount.trim()} {assetKey}
+              <AssetIcon asset={asset} />
+              {q.amount.amount} {q.token.symbol}
+              {q.valueUsd != null ? <small> ({fmtUsd(q.valueUsd)})</small> : null}
             </dd>
           </div>
           <div className="acct-kv__row cw-sum__to">
             <dt>Send to</dt>
-            <dd className="rx-num">{getAddress(to.trim())}</dd>
+            <dd className="rx-num">{getAddress(q.to)}</dd>
           </div>
           <div className="acct-kv__row">
             <dt>From</dt>
             <dd>
-              {wallet.label} · <span className="rx-num">{shortAddr(wallet.address)}</span>
+              {wallet.label} · <span className="rx-num">{shortAddr(q.from)}</span>
             </dd>
           </div>
           <div className="acct-kv__row">
@@ -729,6 +748,16 @@ function CwWithdraw({
             <dd>
               <Image className="cw-tok" src="/images/brands/base.webp" alt="" width={16} height={16} />
               Base
+            </dd>
+          </div>
+          <div className="acct-kv__row">
+            <dt>Network fee</dt>
+            <dd className="rx-num">
+              {q.networkFee.usd != null
+                ? q.networkFee.usd < 0.01
+                  ? "<$0.01"
+                  : fmtUsd(q.networkFee.usd)
+                : `${fmtToken(BigInt(q.networkFee.wei), 18)} ETH`}
             </dd>
           </div>
         </dl>
@@ -751,41 +780,54 @@ function CwWithdraw({
           <button
             type="button"
             className="rx-btn rx-btn--primary rx-btn--block"
-            onClick={() => ready && setStep("confirm")}
-            disabled={!ready}
+            onClick={() => void review()}
+            disabled={!ready || preparing}
+            aria-busy={preparing || undefined}
           >
-            Withdraw
+            {preparing ? (
+              <>
+                <Spin />
+                Checking…
+              </>
+            ) : (
+              "Withdraw"
+            )}
           </button>
           {cantSend ? <p className="rx-help m-0">{cantSend}</p> : null}
         </>
       }
     >
-      {failed ? (
+      {options.isError && !opt ? (
         <CwError>
-          Couldn&apos;t read your balance on Base.{" "}
-          <button type="button" className="cw-retry" onClick={onRetry}>
+          {options.error?.message || "Couldn't read your balance on Base."}{" "}
+          <button type="button" className="cw-retry" onClick={() => void options.refetch()}>
             Retry
           </button>
         </CwError>
+      ) : null}
+      {serverErr && !serverErr.fields?.amount && !serverErr.fields?.to && !serverErr.fields?.token ? (
+        <CwError>{serverErr.message}</CwError>
       ) : null}
       <div className="rx-field">
         <span className="rx-label" id="cw-asset-label">
           Asset
         </span>
         <div className="rx-seg dw-assets" role="group" aria-labelledby="cw-asset-label">
-          {CW_ASSETS.map((a) => (
+          {assets.map((a) => (
             <button
-              key={a.key}
+              key={a.address}
               type="button"
-              aria-pressed={assetKey === a.key}
-              className={clsx("rx-seg__item", assetKey === a.key && "is-active")}
+              aria-pressed={asset.address === a.address}
+              className={clsx("rx-seg__item", asset.address === a.address && "is-active")}
               onClick={() => {
-                setAssetKey(a.key);
+                clearErrors();
+                setAssetAddr(a.address);
                 setAmount("");
+                setMaxed(false);
               }}
             >
-              <Image className="cw-tok" src={a.icon} alt="" width={16} height={16} />
-              {a.key}
+              <AssetIcon asset={a} />
+              {a.symbol}
             </button>
           ))}
         </div>
@@ -798,11 +840,11 @@ function CwWithdraw({
           <span className="rx-help">
             Available{" "}
             <span className="rx-num">
-              {balance != null ? `${fmtToken(balance, asset.decimals)} ${assetKey}` : "…"}
+              {available != null ? `${fmtToken(available, decimals)} ${asset.symbol}` : "…"}
             </span>
           </span>
         </div>
-        <div className={clsx("rx-input", amountError && "is-error")}>
+        <div className={clsx("rx-input", amountMsg && "is-error")}>
           <input
             id="cw-amount"
             className="rx-num"
@@ -811,30 +853,37 @@ function CwWithdraw({
             autoComplete="off"
             placeholder="0.00"
             value={amount}
-            onChange={(e) => setAmount(e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, ""))}
-            aria-invalid={!!amountError || undefined}
-            aria-describedby={amountError || gasError ? "cw-amount-err" : undefined}
+            onChange={(e) => {
+              clearErrors();
+              setMaxed(false);
+              setAmount(e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, ""));
+            }}
+            aria-invalid={!!amountMsg || undefined}
+            aria-describedby={amountMsg ? "cw-amount-err" : undefined}
           />
           <div className="rx-pct">
-            <button type="button" onClick={() => setShare(25)} disabled={balance == null}>
+            <button type="button" onClick={() => setShare(25)} disabled={available == null}>
               25%
             </button>
-            <button type="button" onClick={() => setShare(50)} disabled={balance == null}>
+            <button type="button" onClick={() => setShare(50)} disabled={available == null}>
               50%
             </button>
-            <button type="button" onClick={() => setShare(100)} disabled={balance == null}>
+            <button type="button" onClick={() => setShare(100)} disabled={available == null}>
               Max
             </button>
           </div>
         </div>
-        {amountError || gasError ? (
+        {amountMsg ? (
           <span className="rx-help rx-help--error" id="cw-amount-err" role="alert">
-            {amountError || gasError}
+            {amountMsg}
           </span>
-        ) : assetKey === "ETH" ? (
+        ) : isEth && opt ? (
           <span className="rx-help">
-            Max keeps about <span className="rx-num">{fmtToken(reserve, 18)} ETH</span> for the
-            network fee.
+            Max keeps about{" "}
+            <span className="rx-num">
+              {fmtToken(available != null && max != null ? available - max : BigInt(opt.networkFee.wei), 18)} ETH
+            </span>{" "}
+            for the network fee.
           </span>
         ) : null}
       </div>
@@ -842,7 +891,7 @@ function CwWithdraw({
         <label className="rx-label" htmlFor="cw-to">
           Send to (Base address)
         </label>
-        <div className={clsx("rx-input", toError && "is-error")}>
+        <div className={clsx("rx-input", toMsg && "is-error")}>
           <input
             id="cw-to"
             className="rx-num cw-to"
@@ -853,46 +902,69 @@ function CwWithdraw({
             spellCheck={false}
             placeholder="0x…"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
-            aria-invalid={!!toError || undefined}
+            onChange={(e) => {
+              clearErrors();
+              setTo(e.target.value);
+            }}
+            aria-invalid={!!toMsg || undefined}
             aria-describedby="cw-to-help"
           />
         </div>
         <span
-          className={clsx("rx-help", toError && "rx-help--error")}
+          className={clsx("rx-help", toMsg && "rx-help--error")}
           id="cw-to-help"
-          role={toError ? "alert" : undefined}
+          role={toMsg ? "alert" : undefined}
         >
-          {toError ?? "Double-check the address. Withdrawals can't be reversed."}
+          {toMsg ?? "Double-check the address. Withdrawals can't be reversed."}
         </span>
       </div>
+      {privyAuth ? <RecentWithdrawals onNavigate={onClose} /> : null}
     </CwFrame>
   );
 }
 
-/* ---------------- Import ---------------- */
+/** The last few withdrawals, under the form; nothing until there is one. */
+const RECENT = 3;
 
-const PHRASE_LENGTHS = [12, 15, 18, 21, 24];
-
-/** BIP-39 check of an English recovery phrase: every word in the list and the checksum right. */
-function phraseProblem(words: string[]): string | null {
-  if (!PHRASE_LENGTHS.includes(words.length))
-    return `A recovery phrase has 12 or 24 words; this has ${words.length}.`;
-  const idx = words.map((w) => english.indexOf(w));
-  const unknown = idx.findIndex((i) => i < 0);
-  if (unknown >= 0) return `Word ${unknown + 1} isn't a recovery phrase word. Check its spelling.`;
-  const bits = idx.map((i) => i.toString(2).padStart(11, "0")).join("");
-  const cs = words.length / 3;
-  const entropy = new Uint8Array(
-    (bits.slice(0, bits.length - cs).match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)),
+function RecentWithdrawals({ onNavigate }: { onNavigate: () => void }) {
+  const q = useWithdrawals();
+  const first = q.data?.pages[0];
+  const list = first?.withdrawals.slice(0, RECENT) ?? [];
+  if (!list.length) return null;
+  return (
+    <section className="cw-recent" aria-label="Recent withdrawals">
+      <div className="dw-field-head">
+        <span className="rx-label">Recent withdrawals</span>
+        <Link className="cw-recent__all" href={WITHDRAWALS_HREF} onClick={onNavigate}>
+          See all
+        </Link>
+      </div>
+      <ul>
+        {list.map((w) => (
+          <li key={w.id}>
+            <a href={w.explorerUrl} target="_blank" rel="noopener noreferrer" title="View on BaseScan">
+              <TokenMark symbol={w.token.symbol} logo={tokenLogo(w.token)} />
+              <span className="cw-recent__t">
+                <b className="rx-num">
+                  {shortAmount(w.amount.amount)} {w.token.symbol}
+                </b>
+                <small>
+                  to <span className="rx-num">{shortAddr(w.to)}</span> · {whenText(w.createdAt)}
+                </small>
+              </span>
+              <StatusBadge tone={statusTone(w.status)}>
+                {w.status === "confirmed" ? "Confirmed" : w.status === "failed" ? "Failed" : "Pending"}
+              </StatusBadge>
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
-  const hashBits = Array.from(sha256(entropy, "bytes"))
-    .map((b) => b.toString(2).padStart(8, "0"))
-    .join("");
-  return hashBits.slice(0, cs) === bits.slice(-cs)
-    ? null
-    : "That recovery phrase isn't valid. Check each word and their order.";
 }
+
+/* ---------------- Import ---------------- */
 
 function CwImport({
   slot,
@@ -909,13 +981,29 @@ function CwImport({
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<"phrase" | "key">("phrase");
-  // the secret only lives in this box's state; it is cleared on hand-off to Privy, on switching
-  // between phrase / key and when this view unmounts (other mode, other tab, popup closed)
-  const [secret, setSecret] = useState("");
+  // Rules of lib/trading/seedPhrase: the box is uncontrolled (the secret is never in React state),
+  // read once on submit, handed to Privy and cleared; also on switching and when this view closes.
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const [filled, setFilled] = useState(false);
+  const [shown, setShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<`0x${string}` | null>(null);
-  const { importWallet } = useImportWallet();
+  const { importSeedPhrase, importPrivateKey, importing } = useWalletSecurity();
+
+  useEffect(() => {
+    const box = boxRef.current;
+    return () => clearSecretInput(box);
+  }, []);
+  useEffect(() => {
+    onBusy(importing);
+    return () => onBusy(false);
+  }, [importing, onBusy]);
+
+  const clear = () => {
+    clearSecretInput(boxRef.current);
+    setFilled(false);
+    setShown(false);
+  };
 
   const already = wallets.find((w) => w.kind === "imported");
   const blocked = !privyAuth
@@ -925,63 +1013,17 @@ function CwImport({
       : null;
 
   const submit = async () => {
-    if (importing || blocked || !secret.trim()) return;
+    if (importing || blocked || !boxRef.current) return;
     setError(null);
-    let privateKey: `0x${string}`;
-    let address: `0x${string}`;
-    try {
-      if (kind === "phrase") {
-        const words = secret.trim().toLowerCase().split(/\s+/);
-        const problem = phraseProblem(words);
-        if (problem) {
-          setError(problem);
-          return;
-        }
-        const account = mnemonicToAccount(words.join(" "));
-        const pk = account.getHdKey().privateKey;
-        if (!pk) throw new Error("no key");
-        privateKey = bytesToHex(pk);
-        address = account.address;
-      } else {
-        const hex = secret.trim().replace(/^0x/i, "");
-        if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
-          setError("A private key is 64 characters, 0–9 and a–f, with or without 0x in front.");
-          return;
-        }
-        privateKey = `0x${hex.toLowerCase()}`;
-        address = privateKeyToAddress(privateKey);
-      }
-    } catch {
-      setError(
-        kind === "phrase"
-          ? "That recovery phrase isn't valid. Check each word and their order."
-          : "That private key isn't valid.",
-      );
-      return;
-    }
-    if (wallets.some((w) => w.address.toLowerCase() === address.toLowerCase())) {
-      setSecret("");
-      setError(`${shortAddr(address)} is already in your RaptorX account.`);
-      return;
-    }
-    // hand-off: clear the box now; the key only exists in this call
-    setSecret("");
-    setImporting(true);
-    onBusy(true);
-    try {
-      const w = await importWallet({ privateKey });
-      setImported(w.address as `0x${string}`);
-      onImported(w.address as `0x${string}`);
-    } catch (e) {
-      const text = errorText(e);
-      setError(
-        `Privy couldn't import the wallet${
-          text && !text.toLowerCase().includes(privateKey.slice(2).toLowerCase()) ? `: ${text}` : "."
-        } Enter it again to retry.`,
-      );
-    } finally {
-      setImporting(false);
-      onBusy(false);
+    const run = kind === "phrase" ? importSeedPhrase : importPrivateKey;
+    const pending = run(boxRef.current.value);
+    clear();
+    const res = await pending;
+    if (res.ok) {
+      setImported(res.address);
+      onImported(res.address);
+    } else {
+      setError(res.message);
     }
   };
 
@@ -1000,7 +1042,7 @@ function CwImport({
             type="button"
             className="rx-btn rx-btn--primary rx-btn--block"
             onClick={() => void submit()}
-            disabled={importing || !!blocked || !secret.trim()}
+            disabled={importing || !!blocked || !filled}
             aria-busy={importing || undefined}
           >
             {importing ? (
@@ -1027,7 +1069,7 @@ function CwImport({
           <Check className="size-4" aria-hidden="true" />
           <p>
             <b>Wallet imported.</b> <span className="rx-num">{shortAddr(imported)}</span> is now in
-            your account. Pick it under Wallet in Deposit, Withdraw or Export.
+            your account. Pick it under Wallet to deposit to it or trade with it.
           </p>
         </div>
       ) : blocked ? (
@@ -1049,7 +1091,7 @@ function CwImport({
                 className={clsx("rx-seg__item", kind === k && "is-active")}
                 onClick={() => {
                   setKind(k);
-                  setSecret("");
+                  clear();
                   setError(null);
                 }}
                 disabled={importing}
@@ -1058,32 +1100,48 @@ function CwImport({
               </button>
             ))}
           </div>
-          <div className="rx-field">
+          <div className={`rx-field ${SECRET_INPUT_CLASS}`}>
             <label className="rx-label" htmlFor="cw-secret">
               {label}
             </label>
-            <textarea
-              id="cw-secret"
-              className="cw-textarea"
-              rows={3}
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder={
-                kind === "phrase"
-                  ? "Enter your 12 or 24 words, separated by spaces"
-                  : "Paste the private key (64 characters, with or without 0x)"
-              }
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              disabled={importing}
-              data-1p-ignore
-              data-lpignore="true"
-            />
+            <div className="cw-secret">
+              <textarea
+                {...SECRET_INPUT_PROPS}
+                id="cw-secret"
+                ref={boxRef}
+                className={`cw-textarea ${SECRET_INPUT_CLASS}`}
+                rows={3}
+                style={shown ? undefined : SECRET_MASK_STYLE}
+                // only whether something is there: the text itself stays in the box
+                onInput={(e) => setFilled(e.currentTarget.value.trim().length > 0)}
+                placeholder={
+                  kind === "phrase"
+                    ? "Enter your 12 or 24 words, separated by spaces"
+                    : "Paste the private key (64 characters, with or without 0x)"
+                }
+                disabled={importing}
+              />
+              <button
+                type="button"
+                className="cw-eye"
+                aria-label={`Hold to show the ${label.toLowerCase()}`}
+                title="Hold to show"
+                onPointerDown={() => setShown(true)}
+                onPointerUp={() => setShown(false)}
+                onPointerLeave={() => setShown(false)}
+                onPointerCancel={() => setShown(false)}
+                onKeyDown={(e) => {
+                  if (e.key === " " || e.key === "Enter") setShown(true);
+                }}
+                onKeyUp={() => setShown(false)}
+                onBlur={() => setShown(false)}
+              >
+                <Eye className="size-4" aria-hidden="true" />
+              </button>
+            </div>
             <span className="rx-help">
               RaptorX never stores your {kind === "phrase" ? "phrase" : "key"} or sends it to its
-              servers. Never share it with anyone.
+              servers, and will never ask for it anywhere else. Never share it with anyone.
             </span>
           </div>
           <p className="rx-help cw-limits">
@@ -1111,7 +1169,7 @@ function CwExport({
   const [ack, setAck] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { exportWallet } = usePrivy();
+  const { exportWallet } = useWalletSecurity();
 
   const unavailable =
     wallet.kind === "external"
@@ -1127,7 +1185,7 @@ function CwExport({
     onBusy(true);
     try {
       // Privy shows the key in its own secure window and resolves when the user closes it
-      await exportWallet({ address: wallet.address });
+      await exportWallet(wallet.address);
     } catch (e) {
       if (!isUserRejection(e))
         setError(`Privy couldn't open the export window${errorText(e) ? `: ${errorText(e)}` : "."}`);

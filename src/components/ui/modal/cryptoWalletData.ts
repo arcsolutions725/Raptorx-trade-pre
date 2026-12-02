@@ -4,9 +4,9 @@
  * Data for the Crypto wallet tab of the Deposit and withdraw popup (design/js/shell.js `deposit:` view,
  * tab "crypto"): which wallet is the user's RaptorX Base wallet, and its balances read on chain.
  *
- * The RaptorX Base wallet is the Privy embedded EVM wallet (walletClientType "privy"), the same wallet
- * Profile → Base wallet and the Portfolio show. A wallet imported through Privy is an extra embedded
- * wallet. Users who signed in with an external wallet and have no embedded one fall back to that wallet.
+ * The RaptorX Base wallet is the Privy embedded EVM wallet, kept in step by the server (useTradingWallet):
+ * it makes one for every account and knows which wallet trades. A wallet imported through Privy is an
+ * extra one. Until the server has answered, Privy's own list in the browser is shown.
  */
 
 import { useMemo } from "react";
@@ -17,6 +17,7 @@ import { base } from "viem/chains";
 import { BASE_RPC_URL } from "@/constants/api";
 import { USDC_BASE_ADDRESS } from "@/constants/tokens";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
+import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 
 /** Browser client for Base mainnet (same RPC the Limitless balance and the portfolio API use). */
 export const baseClient = createPublicClient({
@@ -77,6 +78,8 @@ export type CwWallet = {
   kind: "raptorx" | "imported" | "external";
   /** Short name for the wallet picker and the deposit label */
   label: string;
+  /** The wallet that trades and withdraws (known once the server has answered) */
+  isActive?: boolean;
 };
 
 type LinkedWallet = {
@@ -88,31 +91,36 @@ type LinkedWallet = {
   walletIndex?: number | null;
 };
 
-const EXTERNAL_NAMES: Record<string, string> = {
-  metamask: "MetaMask",
-  rabby_wallet: "Rabby",
-  coinbase_wallet: "Coinbase Wallet",
-  coinbase_smart_wallet: "Coinbase Wallet",
-  phantom: "Phantom",
-  wallet_connect: "WalletConnect",
-  wallet_connect_v2: "WalletConnect",
-  okx_wallet: "OKX Wallet",
-  rainbow: "Rainbow",
-};
-
 const isEvmAddress = (a: string | null | undefined): a is `0x${string}` =>
   !!a && /^0x[0-9a-fA-F]{40}$/.test(a);
 
 /**
- * The user's EVM wallets for the Crypto wallet tab: the RaptorX (Privy embedded) wallet first, then a
- * wallet imported through Privy, then other embedded HD wallets. Without an embedded wallet: the
- * external wallet the user signed in with (the one saved as Profile → Base wallet).
+ * The user's Base wallets for the Crypto wallet tab: the RaptorX (Privy embedded) wallet first, then a
+ * wallet imported through Privy, then other embedded HD wallets. Signed in with Phantom only: that wallet.
  */
-export function useCryptoWallets() {
+export function useCryptoWallets(opts: { enabled?: boolean } = {}) {
+  const trading = useTradingWallet({ enabled: opts.enabled });
+  const overview = trading.overview;
   const { ready, authenticated: privyAuth, user } = usePrivy();
   const { isAuthenticated: phantomAuth, user: phantomUser } = usePhantomConnect();
 
   const wallets = useMemo<CwWallet[]>(() => {
+    if (privyAuth && overview?.wallets.length) {
+      let extra = 0;
+      return [...overview.wallets]
+        .sort((a, b) => Number(a.kind === "imported") - Number(b.kind === "imported"))
+        .map((w, i): CwWallet => {
+          if (w.kind === "imported")
+            return { address: w.address, kind: "imported", label: "Imported wallet", isActive: w.isActive };
+          if (i > 0) extra += 1;
+          return {
+            address: w.address,
+            kind: "raptorx",
+            label: extra ? `RaptorX wallet ${extra + 1}` : "RaptorX wallet",
+            isActive: w.isActive,
+          };
+        });
+    }
     const linked = privyAuth
       ? (((user as { linkedAccounts?: LinkedWallet[] } | null)?.linkedAccounts ?? []).filter(
           (w) => w.type === "wallet" && w.chainType === "ethereum" && isEvmAddress(w.address),
@@ -134,21 +142,11 @@ export function useCryptoWallets() {
         return { address: w.address, kind: "raptorx", label: `RaptorX wallet ${extra + 1}` };
       });
     }
-    const external = linked[0];
-    if (external) {
-      return [
-        {
-          address: external.address,
-          kind: "external",
-          label: EXTERNAL_NAMES[external.walletClientType ?? ""] ?? "Connected wallet",
-        },
-      ];
-    }
     if (phantomAuth && isEvmAddress(phantomUser?.ethereumWallet)) {
       return [{ address: phantomUser.ethereumWallet, kind: "external", label: "Phantom" }];
     }
     return [];
-  }, [privyAuth, user, phantomAuth, phantomUser]);
+  }, [privyAuth, user, phantomAuth, phantomUser, overview]);
 
   return {
     /** Privy finished loading (or the user is signed in with Phantom) */
@@ -156,6 +154,11 @@ export function useCryptoWallets() {
     /** Signed in through Privy: needed to send from, import into or export an embedded wallet */
     privyAuth,
     wallets,
+    /** Why the server couldn't set up the wallet, if it couldn't */
+    error: trading.error?.message ?? null,
+    /** Make another of the user's wallets the one that trades and withdraws */
+    setActive: trading.setActive,
+    settingActive: trading.settingActive,
   };
 }
 
@@ -164,11 +167,9 @@ export function useCryptoWallets() {
 export type CwBalances = Record<CwAssetKey, bigint> & {
   /** ETH price in USD from the Chainlink feed; null when unavailable or stale */
   ethUsd: number | null;
-  /** current max fee per gas on Base (wei); null when the estimate failed */
-  maxFeePerGas: bigint | null;
 };
 
-/** ETH, USDC and WETH balances of a Base address, the ETH / USD price and the gas price, read on chain. */
+/** ETH, USDC and WETH balances of a Base address and the ETH / USD price, read on chain. */
 export function useBaseWalletBalances(address: `0x${string}` | undefined) {
   return useQuery({
     queryKey: ["cw-base-balances", address?.toLowerCase()],
@@ -185,14 +186,13 @@ export function useBaseWalletBalances(address: `0x${string}` | undefined) {
           functionName: "balanceOf",
           args: [owner],
         });
-      const [eth, usdc, weth, price, fees] = await Promise.all([
+      const [eth, usdc, weth, price] = await Promise.all([
         baseClient.getBalance({ address: owner }),
         tokenBalance(CW_ASSETS[1].token!),
         tokenBalance(CW_ASSETS[2].token!),
         baseClient
           .readContract({ address: ETH_USD_FEED, abi: FEED_ABI, functionName: "latestRoundData" })
           .catch(() => null),
-        baseClient.estimateFeesPerGas().catch(() => null),
       ]);
       let ethUsd: number | null = null;
       if (price) {
@@ -200,24 +200,12 @@ export function useBaseWalletBalances(address: `0x${string}` | undefined) {
         const age = Date.now() / 1000 - Number(updatedAt);
         if (answer > ZERO && age < PRICE_MAX_AGE_S) ethUsd = Number(answer) / 1e8;
       }
-      return { ETH: eth, USDC: usdc, WETH: weth, ethUsd, maxFeePerGas: fees?.maxFeePerGas ?? null };
+      return { ETH: eth, USDC: usdc, WETH: weth, ethUsd };
     },
   });
 }
 
 /* ---------------- amounts ---------------- */
-
-/** Gas a plain ETH transfer and an ERC-20 transfer use (with headroom). */
-export const GAS_ETH_TRANSFER = BigInt(21_000);
-export const GAS_TOKEN_TRANSFER = BigInt(65_000);
-/** Least ETH that Max leaves for the network fee (Base L2 + L1 data fee), 0.00002 ETH. */
-const MIN_ETH_RESERVE = BigInt("20000000000000");
-
-/** ETH that "Max" leaves in the wallet for the withdrawal's own network fee. */
-export function ethGasReserve(maxFeePerGas: bigint | null): bigint {
-  const est = maxFeePerGas ? GAS_ETH_TRANSFER * maxFeePerGas * BigInt(3) : ZERO;
-  return est > MIN_ETH_RESERVE ? est : MIN_ETH_RESERVE;
-}
 
 /** "1,234.5678", "0.00", "<0.000001" — trims trailing zeros, keeps at least two decimals. */
 export function fmtToken(raw: bigint, decimals: number, maxFrac = 6): string {

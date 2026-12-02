@@ -1,206 +1,148 @@
-/* Swap card — the Li.Fi widget dressed as the prototype's swap card (design/js/swap.js,
-   components.css "swap widget"). Rendered by src/components/swap/SwapWidget.tsx; the
-   palette / radii / font / primary button live in its RX_SWAP_THEME, this file covers
-   what the widget's theme API can't reach.
-   Plain unlayered CSS, every rule under .rx-swap. Widget internals have no stable class
-   names beyond MUI's `Mui*` classes and the `widget-*` element ids, so selectors lean on
-   those. The widget's own dark-mode rules are `.dark .css-hash` (two classes), hence the
-   `.rx-swap .rx-swap__scroll [id^=…]` prefix (three) to win without !important. */
+/* Swap card (design/js/swap.js, components.css "swap widget", pages.css "Exchange v2" and
+   ".rail-trade .swap"). Rendered by src/components/trading/BuySellPanel.tsx. Plain unlayered CSS,
+   every rule under .rx-swap. The card sits on the host panel's surface (no box of its own). */
 
-.rx-swap { width: 100%; height: 100%; background: transparent; }
-.rx-swap__scroll { height: 100%; overflow-x: hidden; overflow-y: auto; }
-.rx-swap__fallback { display: flex; align-items: center; justify-content: center; height: 100%; }
+.rx-swap { width: 100%; height: 100%; overflow-x: hidden; overflow-y: auto; background: transparent; color: var(--rx-text); font-family: var(--rx-ui); container-type: inline-size; }
+.rx-swap .swap { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
 
-/* ---------- ground: sit on the host panel, no black box ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-relative-container"],
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"],
-.rx-swap .rx-swap__scroll [id^="widget-header"] { background: transparent; }
-/* Token / chain pickers scroll inside the widget under a sticky header + search,
-   so those pages keep a solid ground. */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"]:has(.full-page-container),
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"]:has(.full-page-container) [id^="widget-header"] {
-  background-color: var(--lifi-palette-background-default, #121211);
-}
+/* ---------- head: "SWAP" eyebrow, wallet, settings ---------- */
+.rx-swap .swap__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.rx-swap .swap__tools { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.rx-swap .swap__wallet { height: 28px; padding: 0 10px; border-radius: 8px; color: var(--rx-text-2); }
+.rx-swap .swap__wallet:hover { color: var(--rx-text); }
 
-/* ---------- header: one row — "SWAP" eyebrow, controls, wallet ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-header"] {
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: 8px;
-  padding: 16px 24px 12px;
-}
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root { width: auto; min-height: 0; padding: 0; gap: 6px; }
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:last-child { flex: 1 1 0; min-width: 0; }
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) { flex: 0 0 auto; }
+/* ---------- settings ---------- */
+.rx-swap .swap__settings { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--rx-line); border-radius: var(--rx-r-m); background: rgba(0, 0, 0, .2); }
+.rx-swap .swap__settings[hidden] { display: none; }
+.rx-swap .swap__settings-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rx-swap .swap__slip { display: flex; flex-wrap: wrap; gap: 6px; }
+.rx-swap .swap__slip .rx-chip { height: 32px; padding: 0 12px; font-family: var(--rx-mono); font-size: 12px; }
+.rx-swap .swap__slip-custom { height: 32px; padding: 0 12px; gap: 4px; border-radius: 999px; font-size: 12px; color: var(--rx-text-3); }
+.rx-swap .swap__slip-custom input { width: 56px; flex: 0 0 auto; font-size: 12px; }
+.rx-swap .swap__warn { color: #FFB020; }
 
-/* home title → .rx-eyebrow */
-.rx-swap .rx-swap__scroll [id^="widget-header"] .MuiTypography-alignLeft {
-  font-family: var(--rx-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--rx-text-3);
-}
-/* sub-page titles (Exchange from, Settings …) → panel title */
-.rx-swap .rx-swap__scroll [id^="widget-header"] .MuiTypography-alignCenter {
-  font-family: var(--rx-ui);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--rx-text);
-}
+/* ---------- from / to ---------- */
+.rx-swap .swap__pair { display: grid; grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr); gap: 6px; align-items: center; }
+.rx-swap .swap__side { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-width: 0; }
+.rx-swap .swap__pick { min-width: 0; }
+.rx-swap .swap__tok { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--rx-text); font: inherit; text-align: left; border-radius: 8px; }
+.rx-swap button.swap__tok { cursor: pointer; }
+.rx-swap button.swap__tok:disabled { cursor: default; }
+.rx-swap button.swap__tok:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 4px; }
+.rx-swap .swap__tok-id { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.rx-swap .swap__tok-id b { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.rx-swap .swap__tok-id b svg { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-swap .swap__sym { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-swap .swap__tok-id > span { font-size: 11px; line-height: 1.35; color: var(--rx-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-swap .swap__logo { width: 32px; height: 32px; }
+.rx-swap .swap__flip { width: 32px; height: 32px; padding: 0; border-radius: 10px; border: 1px solid var(--rx-line-strong); background: var(--rx-surface-2); color: var(--rx-text-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color .12s var(--rx-ease), color .12s var(--rx-ease); }
+.rx-swap .swap__flip:hover { background: var(--rx-surface-3); color: var(--rx-text); }
+.rx-swap .swap__flip:disabled { opacity: .5; cursor: default; }
+.rx-swap .swap__flip:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
 
-/* header icon buttons (settings, history, back) → .rx-icon-btn--s */
-.rx-swap .rx-swap__scroll [id^="widget-header"] .MuiIconButton-root {
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  padding: 0;
-  border-radius: 8px;
-  border: 1px solid var(--rx-line);
-  background: var(--rx-surface-2);
-  color: var(--rx-text-2);
-  transition: background .12s var(--rx-ease), color .12s var(--rx-ease);
-}
-.rx-swap .rx-swap__scroll [id^="widget-header"] .MuiIconButton-root:hover { background: var(--rx-surface-3); color: var(--rx-text); }
-.rx-swap .rx-swap__scroll [id^="widget-header"] .MuiIconButton-root .MuiSvgIcon-root { font-size: 16px; }
+/* ETH / USDC menu */
+.rx-swap .swap__menu { position: absolute; z-index: 20; left: -1px; right: -1px; top: calc(100% + 6px); min-width: 220px; margin: 0; padding: 6px; list-style: none; border-radius: 12px; }
+.rx-swap .swap__menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--rx-text); font: inherit; text-align: left; cursor: pointer; }
+.rx-swap .swap__menu-item:hover { background: var(--rx-surface-2); }
+.rx-swap .swap__menu-item.is-active { background: var(--rx-gold-tint); border-color: var(--rx-gold-line); }
+.rx-swap .swap__menu-item:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: -2px; }
+.rx-swap .swap__menu .swap__tok-id { flex: 1 0 auto; }
+.rx-swap .swap__menu-bal { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--rx-text-2); }
+.rx-swap .swap__side:last-child .swap__menu { left: auto; }
 
-/* wallet menu button (Connect wallet / connected address) → .rx-btn--secondary.rx-btn--s */
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root {
-  height: 32px;
-  max-height: none;
-  margin: 0;
-  padding: 0 10px;
-  border-radius: 9px;
-  border: 1px solid var(--rx-line);
-  background: var(--rx-surface-2);
-  color: var(--rx-text-2);
-  font-family: var(--rx-ui);
-  font-size: 13px;
-  font-weight: 600;
-  transition: background .12s var(--rx-ease), color .12s var(--rx-ease);
-}
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root:hover { background: var(--rx-surface-3); color: var(--rx-text); }
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root .MuiButton-endIcon,
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root .MuiButton-startIcon { margin-top: 0; margin-bottom: 0; }
-.rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root .MuiButton-endIcon > :first-child { font-size: 16px; }
+/* ---------- you send ---------- */
+.rx-swap .swap__send { padding: 10px 12px; display: flex; flex-direction: column; }
+.rx-swap .swap__send-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.rx-swap .rx-pct button:disabled { opacity: .4; cursor: default; }
+.rx-swap .swap__amount { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.rx-swap .swap__amount input { flex: 1 1 auto; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; color: var(--rx-text); font-size: 24px; font-weight: 600; line-height: 1.3; }
+.rx-swap .swap__amount input::placeholder { color: var(--rx-text-3); opacity: 1; }
+.rx-swap .swap__send:focus-within { border-color: var(--rx-gold); box-shadow: 0 0 0 3px rgba(255, 184, 0, .14); }
+.rx-swap .swap__sub { display: flex; justify-content: space-between; gap: 12px; }
+.rx-swap .swap__sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- wells: card titles as eyebrows, token labels ---------- */
-/* "From" / "To" (token pickers), "You send" (amount), "Receive" (route) */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root > .MuiCardContent-root > p.MuiTypography-root:first-child,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root > p.MuiTypography-root:first-child,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(.MuiInputBase-input) > .MuiBox-root:first-child > p.MuiTypography-root {
-  font-family: var(--rx-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--rx-text-3);
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCardHeader-title { font-size: 16px; font-weight: 700; color: var(--rx-text); }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCardHeader-subheader { font-size: 11px; font-weight: 500; color: var(--rx-text-3); }
+/* ---------- you receive ---------- */
+.rx-swap .swap__recv { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
+.rx-swap .swap__recv-amt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.rx-swap .swap__recv-amt b { min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.rx-swap .swap__recv-skel { height: 24px; width: 60%; }
+.rx-swap .swap__facts { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--rx-line); display: flex; flex-direction: column; gap: 6px; }
+.rx-swap .swap__facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 13px; line-height: 1.4; }
+.rx-swap .swap__facts dt { flex-shrink: 0; color: var(--rx-text-3); }
+.rx-swap .swap__facts dd { margin: 0; min-width: 0; color: var(--rx-text-2); text-align: right; overflow-wrap: anywhere; }
+.rx-swap .swap__facts .is-warn dd { color: #FFB020; }
 
-/* clickable wells: a touch of lift on hover, gold edge on keyboard focus */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] button.MuiCard-root { transition: border-color .12s var(--rx-ease), background-color .12s var(--rx-ease); }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] button.MuiCard-root:hover { border-color: var(--rx-line-strong); }
+/* ---------- notices ---------- */
+.rx-swap .swap__alert { padding: 11px 13px; border-radius: 12px; border: 1px solid var(--rx-line); background: var(--rx-surface-2); color: var(--rx-text-2); font-size: 13px; line-height: 1.45; }
+.rx-swap .swap__alert b { color: var(--rx-text); }
+.rx-swap .swap__alert ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.rx-swap .swap__alert--warn { border-color: var(--rx-gold-line); background: var(--rx-gold-tint); color: #FFE2A0; }
+.rx-swap .swap__alert--down { border-color: var(--rx-down-line); background: var(--rx-down-tint); color: #FFB4B4; }
+.rx-swap .swap__accept { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; color: var(--rx-text); cursor: pointer; }
+.rx-swap .swap__accept input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--rx-gold); flex-shrink: 0; }
 
-/* amount: mono numerals like .swap__amount input */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(.MuiFormHelperText-root) .MuiInputBase-root,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(.MuiFormHelperText-root) .MuiInputBase-input {
-  font-family: var(--rx-mono);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.01em;
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiInputBase-input::placeholder { color: var(--rx-text-3); opacity: 1; }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiFormHelperText-root,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiFormHelperText-root p {
-  font-family: var(--rx-mono);
-  font-variant-numeric: tabular-nums;
+/* ---------- action row ---------- */
+.rx-swap .swap__cta { display: flex; gap: 8px; }
+.rx-swap .swap__cta .rx-btn--primary { flex: 1 1 auto; min-width: 0; }
+.rx-swap .swap__cta .rx-btn--primary:disabled { opacity: 1; background: var(--rx-surface-3); color: var(--rx-text-3); box-shadow: none; }
+.rx-swap .swap__wallet-btn { width: 48px; height: 48px; border-radius: 13px; flex-shrink: 0; }
+.rx-swap .swap__msg { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.rx-swap .swap__msg:empty { display: none; }
+.rx-swap .swap__msg p { margin: 0; }
+.rx-swap .swap__link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--rx-gold-hi); text-decoration: none; }
+.rx-swap .swap__link:hover { text-decoration: underline; }
+.rx-swap .swap__links { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+
+/* ---------- done ---------- */
+.rx-swap .swap__done { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; text-align: center; }
+.rx-swap .swap__done p { margin: 0; overflow-wrap: anywhere; }
+.rx-swap .swap__done-mark { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--rx-up-tint); color: var(--rx-up); }
+.rx-swap .swap__done-mark.is-pending { background: var(--rx-gold-tint); color: var(--rx-gold-hi); }
+.rx-swap .swap__done-title { font-family: var(--rx-display); font-stretch: 112%; font-size: 18px; font-weight: 700; }
+
+/* narrow column beside the token chart: From above To, so the symbols stay readable */
+@container (max-width: 290px) {
+  .rx-swap:not(.rx-swap--large):not(.rx-swap--card) .swap__pair { grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; }
+  .rx-swap:not(.rx-swap--large):not(.rx-swap--card) .swap__side { width: 100%; }
+  .rx-swap:not(.rx-swap--large):not(.rx-swap--card) .swap__flip { transform: rotate(90deg); }
 }
 
-/* ---------- flip button → .swap__flip ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowForwardIcon"]),
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowDownwardIcon"]) {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  border: 1px solid var(--rx-line-strong);
-  background: var(--rx-surface-2);
-  color: var(--rx-text-2);
-  transition: background-color .12s var(--rx-ease), color .12s var(--rx-ease);
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowForwardIcon"]):hover,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowDownwardIcon"]):hover { background: var(--rx-surface-3); color: var(--rx-text); }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root > svg[data-testid="ArrowForwardIcon"],
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root > svg[data-testid="ArrowDownwardIcon"] { display: none; }
-/* the design's ⇄ glyph (design #i-swap) */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowForwardIcon"])::before,
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowDownwardIcon"])::before {
-  content: "";
-  width: 14px;
-  height: 14px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7h12l-3-3M17 17H5l3 3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7h12l-3-3M17 17H5l3 3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowDownwardIcon"])::before { transform: rotate(90deg); }
-
-/* ---------- action row: primary (theme) + wallet icon button → .rx-icon-btn 48px ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiButton-contained + .MuiButton-text {
-  flex: 0 0 auto;
-  width: 48px;
-  min-width: 48px;
-  min-height: 48px;
-  padding: 0;
-  border-radius: 13px;
-  border: 1px solid var(--rx-line);
-  background: var(--rx-surface-2);
-  color: var(--rx-text-2);
-  transition: background-color .12s var(--rx-ease), color .12s var(--rx-ease);
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiButton-contained + .MuiButton-text:hover { background: var(--rx-surface-3); color: var(--rx-text); }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiButton-contained + .MuiButton-text > svg[data-testid="WalletIcon"] { display: none; }
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiButton-contained + .MuiButton-text:has(> svg[data-testid="WalletIcon"])::before {
-  content: "";
-  width: 18px;
-  height: 18px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7h16a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 7l12-4v4M16 13.5h2' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7h16a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 7l12-4v4M16 13.5h2' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+/* ---------- Exchange page: wide and tall (design pages.css "Exchange v2") ---------- */
+.rx-swap--large { height: auto; overflow: visible; }
+.rx-swap--large .swap { gap: 14px; padding: 18px 22px 22px; }
+@container (min-width: 480px) {
+  .rx-swap--large .swap__pair { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); gap: 10px; }
+  .rx-swap--large .swap__side { padding: 18px; gap: 12px; }
+  .rx-swap--large .swap__side .swap__tok .swap__logo { width: 42px; height: 42px; }
+  .rx-swap--large .swap__side .swap__tok .swap__tok-id b { font-size: 18px; }
+  .rx-swap--large .swap__side .swap__tok .swap__tok-id > span { font-size: 12px; }
+  .rx-swap--large .swap__flip { width: 40px; height: 40px; border-radius: 12px; }
+  .rx-swap--large .swap__send { padding: 14px 18px; }
+  .rx-swap--large .swap__amount { padding: 12px 0; }
+  .rx-swap--large .swap__amount input { font-size: 36px; }
+  .rx-swap--large .swap__recv { padding: 16px 18px; }
+  .rx-swap--large .swap__recv-amt b { font-size: 24px; }
+  .rx-swap--large .swap__cta .rx-btn { height: 56px; font-size: 16px; }
+  .rx-swap--large .swap__wallet-btn { width: 56px; height: 56px; }
 }
 
-/* ---------- segmented tabs (settings) → .rx-seg ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiTabs-root {
-  background: rgba(0, 0, 0, .4);
-  border: 1px solid var(--rx-line);
-  border-radius: 12px;
-}
-.rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiTabs-root .MuiTabs-indicator {
-  background: var(--rx-surface-3);
-  border-radius: 9px;
-  box-shadow: inset 0 1px 0 rgba(var(--rx-hair), .08), 0 2px 6px rgba(0, 0, 0, .4);
-}
-
-/* ---------- focus: the design's gold ring ---------- */
-.rx-swap .rx-swap__scroll [id^="widget-relative-container"] .MuiButtonBase-root.Mui-focusVisible,
-.rx-swap .rx-swap__scroll [id^="widget-relative-container"] .MuiButtonBase-root:focus-visible,
-.rx-swap .rx-swap__scroll [id^="widget-relative-container"] button.MuiCard-root:focus-visible,
-.rx-swap .rx-swap__scroll [id^="widget-relative-container"] .MuiCard-root[tabindex]:focus-visible {
-  outline: 2px solid var(--rx-gold-hi);
-  outline-offset: 2px;
-}
+/* ---------- inside another card (design .rail-trade .swap: no padding, no own title) ---------- */
+.rx-swap--card { height: auto; overflow: visible; }
+.rx-swap--card .swap { padding: 0; }
+.rx-swap--card .swap__title { visibility: hidden; }
 
 /* ---------- phones: 40px tap targets ---------- */
 @media (max-width: 767px) {
-  .rx-swap .rx-swap__scroll [id^="widget-header"] .MuiIconButton-root { width: 40px; height: 40px; border-radius: 10px; }
-  .rx-swap .rx-swap__scroll [id^="widget-header"] > .MuiAppBar-root:first-child:not(:last-child) .MuiButton-root { height: 40px; border-radius: 10px; }
-  .rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowForwardIcon"]),
-  .rx-swap .rx-swap__scroll [id^="widget-scrollable-container"] .MuiCard-root:has(> svg[data-testid="ArrowDownwardIcon"]) { width: 40px; height: 40px; border-radius: 12px; }
+  .rx-swap .swap__head .rx-icon-btn--s { width: 40px; height: 40px; border-radius: 10px; }
+  .rx-swap .swap__wallet { height: 40px; border-radius: 10px; }
+  .rx-swap .swap__pair { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); }
+  .rx-swap .swap__flip { width: 40px; height: 40px; border-radius: 12px; }
+  .rx-swap .rx-pct button { height: 34px; padding: 0 11px; }
+  .rx-swap .swap__slip .rx-chip, .rx-swap .swap__slip-custom { height: 40px; }
+  /* 16px: iOS zooms into smaller inputs */
+  .rx-swap .swap__slip-custom input { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rx-swap .rx-swap__scroll [id^="widget-relative-container"] * { transition: none !important; }
+  .rx-swap .swap__flip { transition: none; }
 }

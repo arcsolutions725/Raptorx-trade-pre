@@ -182,14 +182,6 @@ export default function TokenTradesPanel({ network, pool, token, symbol }: Props
             </button>
           ))}
         </div>
-        <a
-          className="rx-eyebrow"
-          href={gtPoolUrl(network, pool)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Data by GeckoTerminal
-        </a>
       </div>
       <div className="rx-tk__tbody">{body}</div>
     </section>
