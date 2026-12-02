@@ -2691,6 +2691,8 @@ export function TrendingTableContent({
                 onSearch={handleSearch}
                 onClear={reportsMode ? () => setReportsFilter("") : handleClearSearch}
                 onValueChange={reportsMode ? setReportsFilter : undefined}
+                // the token preview under the box opens a token like a click on its row
+                onPreviewPick={reportsMode ? undefined : handleOpenChart}
                 defaultValue={reportsMode ? reportsFilter : ""}
                 placeholder={
                   reportsMode

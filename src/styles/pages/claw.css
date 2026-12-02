@@ -274,6 +274,9 @@
 .rx-claw .composer__src .menu__ico--pad img { object-fit: contain; }
 .rx-claw .composer__src .menu__ico.menu__ico--btn { width: 20px; height: 20px; border-radius: 6px; }
 .rx-claw .composer__src .menu__ico--btn svg { width: 13px; height: 13px; }
+/* a wide logo (All prediction markets' arrows) on the button: the menu's rounded tile, the whole image fitted */
+.rx-claw .composer__src .menu__ico.menu__ico--wide { width: 20px; height: 20px; border-radius: 6px; }
+.rx-claw .composer__src .menu__ico--wide img { object-fit: contain; }
 .rx-claw .composer__src .lucide-chevron-down { color: var(--rx-text-3); transition: transform .15s; }
 .rx-claw .composer__src[aria-expanded="true"] .lucide-chevron-down { transform: rotate(180deg); }
 .rx-claw .composer__send { flex-shrink: 0; }

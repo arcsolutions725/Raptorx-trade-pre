@@ -1,7 +1,7 @@
 "use client";
 /**
  * 1-click buy (owner, 2026-12-02: "make this a 1-click buy feature within What's New so traders can buy the coin
- * quickly"): $10 · $25 · $50 · $100 of the token, paid with ETH or USDC from the RaptorX wallet. One click gets
+ * quickly"): $10 · $25 · $50 · $100 of the token, paid with ETH, USDC or WETH from the RaptorX wallet. One click gets
  * the quote and opens the wallet's own confirmation window (Privy); the trade is then confirmed on Base and shows
  * up in the trade history like any other. Same checks as the swap card (useSwap): only a small sample price is
  * asked for first, to show what each amount buys and to stop the one click on a token the router marks as high
@@ -16,7 +16,7 @@ import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { useSwap, type SwapStep } from "@/hooks/trading/useSwap";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { hrefForOrders } from "@/lib/appRoutes";
-import { PAY_TOKENS, WETH_BASE_ADDRESS, explorerTxUrl, findPayToken, type PayTokenSymbol } from "@/lib/contracts/trading";
+import { PAY_TOKENS, explorerTxUrl, findPayToken, type PayTokenSymbol } from "@/lib/contracts/trading";
 import { shortAmount } from "./tradeUi";
 import "@/styles/pages/quick-buy.css";
 
@@ -28,14 +28,17 @@ const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 /** The sample the estimates are read from. */
 const SAMPLE_USD = 25;
 
-const STEP_TEXT: Partial<Record<SwapStep, string>> = {
-  quoting: "Getting your quote…",
-  approving: "Approve USDC in the wallet window…",
-  signing: "Confirm in the wallet window…",
-  confirming: "Confirming on Base…",
-};
+const PAY_ORDER = Object.keys(PAY_TOKENS) as PayTokenSymbol[];
 
-/** `usd` dollars of the pay token in its base units (null: no ETH price yet). */
+const stepText = (step: SwapStep, pay: PayTokenSymbol): string | undefined =>
+  ({
+    quoting: "Getting your quote…",
+    approving: `Approve ${pay} in the wallet window…`,
+    signing: "Confirm in the wallet window…",
+    confirming: "Confirming on Base…",
+  })[step as "quoting" | "approving" | "signing" | "confirming"];
+
+/** `usd` dollars of the pay token in its base units (null: no ETH price yet). WETH is priced as ETH. */
 function rawFor(usd: number, pay: PayTokenSymbol, ethUsd: number | null): string | null {
   if (pay === "USDC") return parseUnits(usd.toFixed(2), 6).toString();
   if (!ethUsd || !(ethUsd > 0)) return null;
@@ -56,8 +59,7 @@ export function QuickBuy({
 }) {
   const sym = symbol.replace(/^\$/, "").toUpperCase();
   const address = tokenAddress && ADDRESS_RE.test(tokenAddress) ? tokenAddress : null;
-  const isPayment =
-    !!address && (!!findPayToken(address) || address.toLowerCase() === WETH_BASE_ADDRESS.toLowerCase());
+  const isPayment = !!address && !!findPayToken(address);
   const { ready, authenticated, login } = usePrivy();
   const { isAuthenticated: phantomAuth } = usePhantomConnect();
   const signedIn = ready && authenticated;
@@ -72,13 +74,15 @@ export function QuickBuy({
     : pay === "ETH"
       ? balances.native.amount
       : (balances.tokens.find((t) => t.token.address.toLowerCase() === payToken.address.toLowerCase())?.amount ?? null);
-  // pay with USDC when there is no ETH to speak of but enough USDC
+  // pay with USDC, then WETH, when there is no ETH to speak of but enough of that
   const choseRef = useRef(false);
   useEffect(() => {
     if (choseRef.current || !balances) return;
-    const usdc = balances.tokens.find((t) => t.token.address.toLowerCase() === PAY_TOKENS.USDC.address.toLowerCase());
-    const ethValue = balances.native.valueUsd ?? 0;
-    if (ethValue < QUICK_BUY_USD[0] && (usdc?.valueUsd ?? 0) >= QUICK_BUY_USD[0]) setPay("USDC");
+    if ((balances.native.valueUsd ?? 0) >= QUICK_BUY_USD[0]) return;
+    const valueOf = (p: PayTokenSymbol) =>
+      balances.tokens.find((t) => t.token.address.toLowerCase() === PAY_TOKENS[p].address.toLowerCase())?.valueUsd ?? 0;
+    const enough = PAY_ORDER.find((p) => p !== "ETH" && valueOf(p) >= QUICK_BUY_USD[0]);
+    if (enough) setPay(enough);
   }, [balances]);
 
   const canTrade = signedIn && !!address && !isPayment && !!wallet.activeAddress;
@@ -137,7 +141,7 @@ export function QuickBuy({
   else if (!authenticated) note = null;
   else if (!address) note = "This token can't be bought here.";
   else if (!wallet.activeAddress) note = wallet.error ? "Your wallet is unavailable right now." : "Setting up your wallet…";
-  else if (busy) note = STEP_TEXT[buy.step] ?? "Working…";
+  else if (busy) note = stepText(buy.step, pay) ?? "Working…";
   else if (doneTrade || buy.step === "done")
     note = (
       <>
@@ -165,7 +169,7 @@ export function QuickBuy({
         <span className="rx-eyebrow">1-click buy</span>
         {signedIn && address ? (
           <div className="rx-seg rx-seg--mono rx-qb__pay" role="group" aria-label="Pay with">
-            {(["ETH", "USDC"] as const).map((k) => (
+            {PAY_ORDER.map((k) => (
               <button
                 key={k}
                 type="button"

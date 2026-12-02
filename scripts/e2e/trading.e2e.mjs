@@ -69,6 +69,7 @@ async function t(name, fn) {
 const ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const VVV = "0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf";
+const WETH = "0x4200000000000000000000000000000000000006";
 const HOLDER = "0x0000000000001ff3684f28c67538d4d072c22734";
 const SEED = "abandon ability able about above absent absorb abstract absurd abuse access accident";
 
@@ -238,13 +239,15 @@ try {
     assert.equal((await api("POST", "/api/wallet/events", { token: tA, body: [] })).status, 400);
     assert.equal((await api("POST", "/api/wallet/events", { token: tA, body: { type: "export_opened", address: 5 } })).status, 400);
   });
-  await t("balances of a new wallet: 0 ETH, 0 USDC", async () => {
+  await t("balances of a new wallet: 0 ETH, 0 USDC, 0 WETH", async () => {
     const r = await api("GET", "/api/wallet/balances", { token: tA });
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.address.toLowerCase(), walletA.toLowerCase());
     assert.equal(r.json.native.amount.raw, "0");
     assert.equal(r.json.tokens[0].token.symbol, "USDC");
     assert.equal(r.json.tokens[0].amount.raw, "0");
+    assert.equal(r.json.tokens[1].token.symbol, "WETH");
+    assert.equal(r.json.tokens[1].amount.raw, "0");
   });
   await t("a user with no wallet gets 409 NO_ACTIVE_WALLET", async () => {
     const r = await api("GET", somePrice, { token: tB });
@@ -282,6 +285,20 @@ try {
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(r.json.approval, { required: true, spender: "0x0000000000001fF3684f28c67538d4D072C22734", token: "0xacfE6019Ed1A7Dc6f7B508C02d1b04ec88cC21bf", amount: "1000000000000000000" });
     assert.equal(r.json.fees.platform.token.symbol, "USDC");
+  });
+  await t("price: WETH pays for a buy (exact WETH approval, fee in WETH) and is received from a sell", async () => {
+    const buy = await api("GET", `/api/swap/price?side=buy&token=${VVV}&payToken=${WETH}&amount=1000000000000000`, { token: tA });
+    assert.equal(buy.status, 200, buy.text);
+    assert.equal(buy.json.sellToken.symbol, "WETH");
+    assert.equal(buy.json.buyToken.address.toLowerCase(), VVV);
+    assert.ok(Number(buy.json.buyAmount.amount) > 0);
+    assert.deepEqual(buy.json.approval, { required: true, spender: "0x0000000000001fF3684f28c67538d4D072C22734", token: "0x4200000000000000000000000000000000000006", amount: "1000000000000000" });
+    assert.equal(buy.json.fees.platform.token.symbol, "WETH");
+    assert.equal(buy.json.balance.sufficient, false); // a new wallet holds no WETH
+    const sell = await api("GET", `/api/swap/price?side=sell&token=${VVV}&payToken=${WETH}&amount=1000000000000000000`, { token: tA });
+    assert.equal(sell.status, 200, sell.text);
+    assert.equal(sell.json.buyToken.symbol, "WETH");
+    assert.ok(Number(sell.json.buyAmount.amount) > 0);
   });
   let quoteBuy;
   await t("quote: buy returns a tx to AllowanceHolder and stores a matching quote", async () => {

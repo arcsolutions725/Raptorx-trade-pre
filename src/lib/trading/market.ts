@@ -154,13 +154,15 @@ export async function getMarkets(addresses: readonly string[]): Promise<Map<stri
 
 /**
  * USD price of a pay token. USDC counts as exactly $1 so that USDC trades
- * keep exact USD values; ETH uses the WETH market price.
+ * keep exact USD values; ETH and WETH use the WETH market price, or 0x's ETH
+ * price when the market data is down.
  */
 export async function payTokenPriceUsd(address: string): Promise<number | null> {
   if (address.toLowerCase() === USDC_BASE_ADDRESS.toLowerCase()) return 1;
   const m = await getMarkets([address]);
   const price = m.get(address.toLowerCase())?.priceUsd ?? null;
-  if (price != null || findPayToken(address)?.symbol !== "ETH") return price;
+  const symbol = findPayToken(address)?.symbol;
+  if (price != null || (symbol !== "ETH" && symbol !== "WETH")) return price;
   return zeroExEthPriceUsd();
 }
 

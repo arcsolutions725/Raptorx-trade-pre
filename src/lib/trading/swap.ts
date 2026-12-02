@@ -17,6 +17,7 @@ import {
   BASE_CHAIN_ID,
   NATIVE_ETH_ADDRESS,
   PAY_TOKENS,
+  PAY_TOKEN_MESSAGE,
   explorerTxUrl,
   findPayToken,
   type Address,
@@ -96,7 +97,7 @@ export async function prepareSwap(input: SwapInput, taker: Address, defaultSlipp
     throw new ApiError(403, "TOKEN_BLOCKED", "Trading this token is blocked on RaptorX.");
   }
   const payToken = findPayToken(input.payToken);
-  if (!payToken) throw new ApiError(400, "VALIDATION_FAILED", "Some fields are invalid.", { payToken: "Pay with ETH or USDC" });
+  if (!payToken) throw new ApiError(400, "VALIDATION_FAILED", "Some fields are invalid.", { payToken: PAY_TOKEN_MESSAGE });
   let token: TokenInfo | null;
   try {
     token = await getTokenInfo(input.token);

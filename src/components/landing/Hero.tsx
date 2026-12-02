@@ -16,8 +16,8 @@ export default function Hero() {
             RaptorX is the AI<span>for Internet Markets.</span>
           </h1>
           <p className="hx__sub reveal" style={cssVars({ "--d": ".2s" })}>
-            From millions of cryptocurrencies to prediction markets, RaptorX’s proprietary engine Claw AI 5.0 brings you
-            real-time research you can deploy capital intelligently through research-to-trade workflows.
+            RaptorX’s proprietary engine, Claw AI 5.0, brings you real-time intelligence across millions of
+            cryptocurrencies and prediction markets, so you can research and deploy capital intelligently.
           </p>
           <div className="hx__cta reveal" style={cssVars({ "--d": ".3s" })}>
             <Link className="rx-btn rx-btn--primary js-ring rx-btn--l hx__enter" href="/base">

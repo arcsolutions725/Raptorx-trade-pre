@@ -1,4 +1,4 @@
-/** Balances of the user's active wallet: ETH, USDC, and tokens traded on RaptorX. */
+/** Balances of the user's active wallet: ETH, USDC, WETH, and tokens traded on RaptorX. */
 import { getAddress } from "viem";
 import {
   BASE_CHAIN_ID,
@@ -46,7 +46,8 @@ export async function walletBalances(userId: string, wallet: Address, extraToken
   }
 
   const usdc = PAY_TOKENS.USDC;
-  const addresses = [usdc.address, ...traded.map((t) => t.tokenAddress as Address)];
+  const weth = PAY_TOKENS.WETH;
+  const addresses = [usdc.address, weth.address, ...traded.map((t) => t.tokenAddress as Address)];
   let bal;
   try {
     bal = await readBalances(wallet, addresses);
@@ -55,9 +56,10 @@ export async function walletBalances(userId: string, wallet: Address, extraToken
     throw new ApiError(503, "UPSTREAM_UNAVAILABLE", "Base network is temporarily unavailable. Please try again.");
   }
 
-  const [markets, ethPrice] = await Promise.all([
+  const [markets, ethPrice, wethPrice] = await Promise.all([
     getMarkets(traded.map((t) => t.tokenAddress)),
     payTokenPriceUsd(PAY_TOKENS.ETH.address),
+    payTokenPriceUsd(weth.address),
   ]);
 
   const entry = (token: TokenInfo, raw: bigint, price: number | null): TokenBalance => {
@@ -72,6 +74,7 @@ export async function walletBalances(userId: string, wallet: Address, extraToken
 
   const native = entry(PAY_TOKENS.ETH, bal.native, ethPrice);
   const usdcBal = entry(usdc, bal.tokens.get(usdc.address.toLowerCase()) ?? BigInt(0), 1);
+  const wethBal = entry(weth, bal.tokens.get(weth.address.toLowerCase()) ?? BigInt(0), wethPrice ?? ethPrice);
   const others = traded
     .map((t) => {
       const raw = bal.tokens.get(t.tokenAddress) ?? BigInt(0);
@@ -89,7 +92,7 @@ export async function walletBalances(userId: string, wallet: Address, extraToken
     .sort((a, b) => Number(b.asked) - Number(a.asked) || (b.b.valueUsd ?? -1) - (a.b.valueUsd ?? -1))
     .map((x) => x.b);
 
-  const all = [native, usdcBal, ...others];
+  const all = [native, usdcBal, wethBal, ...others];
   const total = all.reduce<number | null>(
     (sum, b) => (b.valueUsd == null || b.amount.raw === "0" ? sum : (sum ?? 0) + b.valueUsd),
     0,
@@ -99,7 +102,7 @@ export async function walletBalances(userId: string, wallet: Address, extraToken
     chainId: BASE_CHAIN_ID,
     address: getAddress(wallet),
     native,
-    tokens: [usdcBal, ...others],
+    tokens: [usdcBal, wethBal, ...others],
     totalValueUsd: total == null ? null : roundUsd(total),
     updatedAt: new Date().toISOString(),
   };

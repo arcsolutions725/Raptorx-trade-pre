@@ -19,9 +19,10 @@ export type SourceLogoKind =
   | "predictfun";
 
 /** Real venue / chain logos (hosted prototype: "real venue / chain logos in menus"). */
-const LOGOS: Record<Exclude<SourceLogoKind, "internet">, { src: string; bg?: string; pad?: boolean }> = {
+/** `wide`: not a square logo (the up/down arrows), so it is fitted whole, never cropped to a circle. */
+const LOGOS: Record<Exclude<SourceLogoKind, "internet">, { src: string; bg?: string; pad?: boolean; wide?: boolean }> = {
   crypto: { src: "/images/crypto.webp" },
-  prediction: { src: "/images/predection-markets.png" },
+  prediction: { src: "/images/predection-markets.png", wide: true },
   solana: { src: "/images/solana.png" },
   ethereum: { src: "/images/ETH_light_logo.webp" },
   base: { src: "/images/brands/base.webp" },
@@ -61,7 +62,7 @@ export default function SourceLogo({
   const it = LOGOS[kind];
   return (
     <span
-      className={clsx("menu__ico menu__ico--logo", it.pad && "menu__ico--pad")}
+      className={clsx("menu__ico menu__ico--logo", it.pad && "menu__ico--pad", it.wide && "menu__ico--wide")}
       style={it.bg ? { background: it.bg } : undefined}
       aria-hidden="true"
     >

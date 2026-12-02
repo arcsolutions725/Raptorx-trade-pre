@@ -38,7 +38,7 @@ export type Hex = `0x${string}`;
 /** How 0x and this API name native ETH (it has no contract address). */
 export const NATIVE_ETH_ADDRESS: Address = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 export const USDC_BASE_ADDRESS: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-/** Wrapped ETH on Base. Not tradable as `token` (it is ETH). */
+/** Wrapped ETH on Base: a pay token like ETH and USDC, never the traded `token` (it is ETH). */
 export const WETH_BASE_ADDRESS: Address = "0x4200000000000000000000000000000000000006";
 /**
  * 0x AllowanceHolder on Base: the only contract a swap transaction may call
@@ -56,7 +56,10 @@ export interface TokenInfo {
   logoUrl: string | null;
 }
 
-/** Tokens a user can pay with (Buy) or receive (Sell). */
+/**
+ * Tokens a user can pay with (Buy) or receive (Sell), in menu order. WETH was added on 2026-12-02 (client:
+ * deposits are ETH, WETH and USDC, so all three can be traded with).
+ */
 export const PAY_TOKENS = {
   ETH: {
     address: NATIVE_ETH_ADDRESS,
@@ -71,6 +74,13 @@ export const PAY_TOKENS = {
     name: "USD Coin",
     decimals: 6,
     logoUrl: "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png",
+  },
+  WETH: {
+    address: WETH_BASE_ADDRESS,
+    symbol: "WETH",
+    name: "Wrapped Ether",
+    decimals: 18,
+    logoUrl: "https://coin-images.coingecko.com/coins/images/2518/large/weth.png",
   },
 } as const satisfies Record<string, TokenInfo>;
 
@@ -220,7 +230,10 @@ export interface WalletBalances {
   address: Address;
   /** ETH, used for gas and for buying. */
   native: TokenBalance;
-  /** USDC first, then the requested `token` (zero balance included), then tokens the user holds from RaptorX trades, by value. */
+  /**
+   * USDC first, then WETH (both always present, zero included), then the requested `token` (zero balance included),
+   * then tokens the user holds from RaptorX trades, by value. Find a token by address, not by position.
+   */
   tokens: TokenBalance[];
   totalValueUsd: number | null;
   updatedAt: string;
@@ -263,7 +276,7 @@ const swapFields = z.strictObject({
   side: z.enum(["buy", "sell"]),
   /** The token being bought or sold. */
   token: addressSchema,
-  /** ETH or USDC (see PAY_TOKENS). */
+  /** ETH, USDC or WETH (see PAY_TOKENS). */
   payToken: addressSchema,
   amount: rawAmountSchema,
   /** Leave out for the default (SLIPPAGE.defaultBps). */
@@ -272,12 +285,12 @@ const swapFields = z.strictObject({
 
 const isPayToken = (r: { payToken: string }) => findPayToken(r.payToken) !== undefined;
 /** `token` is what is bought or sold: never ETH, WETH or USDC themselves. */
-const isTradableToken = (r: { token: string }) =>
-  findPayToken(r.token) === undefined && r.token.toLowerCase() !== WETH_BASE_ADDRESS.toLowerCase();
+const isTradableToken = (r: { token: string }) => findPayToken(r.token) === undefined;
 const TOKEN_MESSAGE = "Choose a token other than ETH, WETH or USDC";
+export const PAY_TOKEN_MESSAGE = "Pay with ETH, USDC or WETH";
 
 export const swapRequestSchema = swapFields
-  .refine(isPayToken, { message: "Pay with ETH or USDC", path: ["payToken"] })
+  .refine(isPayToken, { message: PAY_TOKEN_MESSAGE, path: ["payToken"] })
   .refine(isTradableToken, { message: TOKEN_MESSAGE, path: ["token"] });
 export type SwapRequest = z.input<typeof swapRequestSchema>;
 
@@ -288,7 +301,7 @@ export type SwapRequest = z.input<typeof swapRequestSchema>;
  */
 export const swapQuoteRequestSchema = swapFields
   .extend({ approvalTxHash: txHashSchema.optional() })
-  .refine(isPayToken, { message: "Pay with ETH or USDC", path: ["payToken"] })
+  .refine(isPayToken, { message: PAY_TOKEN_MESSAGE, path: ["payToken"] })
   .refine(isTradableToken, { message: TOKEN_MESSAGE, path: ["token"] });
 export type SwapQuoteRequest = z.input<typeof swapQuoteRequestSchema>;
 
@@ -347,7 +360,7 @@ export interface SwapPrice {
   /** null when the router doesn't say. Display only. */
   route: SwapRoute | null;
   /**
-   * Fees are always in ETH or USDC, never in the traded token, and are already
+   * Fees are always in the pay token (ETH, USDC or WETH), never in the traded token, and are already
    * included in the amounts above. Show one "Fee" line with platform + router.
    */
   fees: {

@@ -397,6 +397,10 @@ Buy/Sell, withdrawals, PnL, PnL cards and the portfolio: contracts in `src/lib/c
 `src/lib/trading/`, hooks in `src/hooks/trading/`. The server never holds keys: it prepares transactions, the user's
 Privy wallet signs them, and they are recorded only once they are on Base.
 
+Users pay with ETH, USDC or WETH (Buy) and receive one of them (Sell); network fees are always paid in ETH. None of the
+three can be the traded token, so there is no direct ETH ↔ USDC swap or wrapping. Paying with USDC or WETH (and
+selling any token) first approves exactly that trade's amount, never an unlimited amount, so the wallet asks twice.
+
 Environment variables (server only unless they start with `NEXT_PUBLIC_`):
 
 | Variable | Needed | What it is |

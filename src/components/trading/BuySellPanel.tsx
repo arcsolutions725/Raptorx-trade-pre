@@ -21,7 +21,6 @@ import { hrefForOrders } from "@/lib/appRoutes";
 import {
   PAY_TOKENS,
   SLIPPAGE,
-  WETH_BASE_ADDRESS,
   explorerTxUrl,
   findPayToken,
   type PayTokenSymbol,
@@ -47,7 +46,11 @@ interface BuySellPanelProps {
 /** ETH kept back by "Max" so the wallet can still pay for gas. */
 const GAS_RESERVE_WEI = parseUnits("0.0002", 18);
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
-const PAY_LOGO: Record<PayTokenSymbol, string> = { ETH: "/images/tokens/eth.webp", USDC: "/images/tokens/usdc.webp" };
+const PAY_LOGO: Record<PayTokenSymbol, string> = {
+  ETH: "/images/tokens/eth.webp",
+  USDC: "/images/tokens/usdc.webp",
+  WETH: "/images/tokens/weth.webp",
+};
 
 const STEP_LABEL: Partial<Record<SwapStep, string>> = {
   quoting: "Getting your quote…",
@@ -97,7 +100,7 @@ export function BuySellPanel({
 }: BuySellPanelProps) {
   const address = tokenAddress && ADDRESS_RE.test(tokenAddress) ? tokenAddress : null;
   const isPayment =
-    !!address && (findPayToken(address) !== undefined || address.toLowerCase() === WETH_BASE_ADDRESS.toLowerCase());
+    !!address && findPayToken(address) !== undefined;
   const blocked =
     tokenAddress && (!address || !onBase)
       ? "RaptorX trades Base tokens only. This token isn't on Base."

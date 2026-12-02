@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { ExternalLink, X } from "lucide-react";
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
-import type { Position, Trade, TradeStatus } from "@/lib/contracts/trading";
+import { findPayToken, type Position, type Trade, type TradeStatus } from "@/lib/contracts/trading";
 import type { Withdrawal } from "@/lib/contracts/withdraw";
 import { usePnl } from "@/hooks/trading/usePnl";
 import { useTradeHistory } from "@/hooks/trading/useSwap";
@@ -44,8 +44,10 @@ export function useCryptoOrders(enabled: boolean): { summary: SummaryItem[]; ope
   if (!on) return { summary: [], openPositions: null };
   const t = pnl.data?.totals;
   const b = wallet.balances;
-  const usdc = b?.tokens[0];
-  const cash = b ? (b.native.valueUsd ?? 0) + (usdc?.valueUsd ?? 0) : undefined;
+  // ETH plus the other pay tokens (USDC, WETH), found by address
+  const cash = b
+    ? (b.native.valueUsd ?? 0) + b.tokens.reduce((sum, t) => sum + (findPayToken(t.token.address) ? (t.valueUsd ?? 0) : 0), 0)
+    : undefined;
   const summary: SummaryItem[] = [];
   if (!pnl.isError) {
     summary.push(
@@ -55,7 +57,7 @@ export function useCryptoOrders(enabled: boolean): { summary: SummaryItem[]; ope
     );
   }
   if (!wallet.error) {
-    summary.push({ key: "cash", label: "Cash available", value: cash, loading: !b, hint: "ETH and USDC in your RaptorX wallet on Base" });
+    summary.push({ key: "cash", label: "Cash available", value: cash, loading: !b, hint: "ETH, USDC and WETH in your RaptorX wallet on Base" });
   }
   return { summary, openPositions: t ? t.openPositions : null };
 }

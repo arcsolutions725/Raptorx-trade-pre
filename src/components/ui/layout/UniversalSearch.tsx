@@ -28,7 +28,6 @@ import {
 import {
   hrefForScreenerChain,
   hrefForScreenerToken,
-  isBaseToken,
   isEvmContractAddress,
   isRexScreenerPathname,
   parseRexScreenerPath,
@@ -45,13 +44,16 @@ import {
   markClawV5Prefill,
   markClawV5ScrollToInput,
 } from "@/lib/clawV5/scrollIntent";
+import { pickVolume24h } from "@/app/(rexscreener)/_components/trendingtable/tablecontent/tokenMeta";
 import {
-  chainBadgeFor,
-  monogramBackground,
-  monogramOf,
-  pct24h,
-  pickVolume24h,
-} from "@/app/(rexscreener)/_components/trendingtable/tablecontent/tokenMeta";
+  Highlight,
+  TOKEN_TICKER_RE,
+  TokenRowBody,
+  searchTokens,
+  tokenKey,
+  tokenSearchKey,
+  tokenUsable,
+} from "./tokenSearch";
 import { formatUsd } from "@/utils/format";
 import "@/styles/pages/universal-search.css";
 
@@ -191,8 +193,6 @@ function buildPages(screenerHref: string): PageDef[] {
 
 /* ---------------- query planning ---------------- */
 
-const TICKER_RE = /^[A-Za-z0-9][A-Za-z0-9\s\-_.]{0,78}$/;
-
 function planSearch(raw: string): SearchPlan {
   const q = raw.trim();
   const none: SearchPlan = {
@@ -211,7 +211,7 @@ function planSearch(raw: string): SearchPlan {
   if (/^0x[0-9a-f]{6,}$/i.test(q)) return { ...none, looksAddress: true };
   if (q.length < 2) return none;
   const ticker = q.replace(/^\$/, "").trim();
-  const tickerOk = ticker.length >= 2 && TICKER_RE.test(ticker);
+  const tickerOk = ticker.length >= 2 && TOKEN_TICKER_RE.test(ticker);
   return {
     ...none,
     tokenType: tickerOk ? "ticker" : null,
@@ -221,77 +221,6 @@ function planSearch(raw: string): SearchPlan {
 }
 
 /* ---------------- data ---------------- */
-
-function extractTokens(payload: unknown): TrendingToken[] {
-  const p = payload as { items?: unknown; result?: unknown } | null;
-  const rows = Array.isArray(p?.items)
-    ? p.items
-    : Array.isArray(p?.result)
-      ? p.result
-      : Array.isArray(payload)
-        ? payload
-        : [];
-  return (rows as unknown[]).filter(
-    (x): x is TrendingToken => !!x && typeof x === "object",
-  );
-}
-
-/** A row we can link to: a token on Base. */
-const tokenUsable = (t: TrendingToken): boolean => isBaseToken(t);
-
-const tokenKey = (t: TrendingToken): string => `tok:base:${(t.tokenAddress ?? "").trim().toLowerCase()}`;
-
-async function postTokenSearch(
-  chain: Chain,
-  query: string,
-  type: "ticker" | "address",
-  signal?: AbortSignal,
-): Promise<TrendingToken[]> {
-  const res = await fetch("/api/trending", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    cache: "no-store",
-    signal,
-    body: JSON.stringify({
-      limit: 10,
-      offset: 0,
-      chain,
-      sort_by: "v24hUSD",
-      sort_type: "desc",
-      min_liquidity: 100,
-      ui_amount_mode: "scaled",
-      verified_only: false,
-      search_query: query,
-      search_type: type,
-    }),
-  });
-  if (!res.ok) throw new Error(`Token search failed (${res.status})`);
-  return extractTokens(await res.json());
-}
-
-/** Tokens on Base (the only chain RaptorX lists). */
-async function searchTokens(
-  type: "ticker" | "address",
-  query: string,
-  signal?: AbortSignal,
-): Promise<TrendingToken[]> {
-  const seen = new Set<string>();
-  const rows: TrendingToken[] = [];
-  for (const t of await postTokenSearch("base", query, type, signal)) {
-    if (!tokenUsable(t)) continue;
-    const k = tokenKey(t);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    rows.push(t);
-  }
-  const q = query.toLowerCase();
-  const exact = (t: TrendingToken) => ((t.symbol ?? "").toLowerCase() === q ? 0 : 1);
-  return rows.sort(
-    (a, b) =>
-      exact(a) - exact(b) ||
-      (pickVolume24h(b.totalVolume) ?? 0) - (pickVolume24h(a.totalVolume) ?? 0),
-  );
-}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function num(v: unknown): number | null {
@@ -389,38 +318,6 @@ async function fetchMarkets(query: string | null, signal?: AbortSignal): Promise
 
 /* ---------------- formatting ---------------- */
 
-const SUBSCRIPT = "₀₁₂₃₄₅₆₇₈₉";
-
-/** $1,830 · $0.4415 · $0.0₆1234 (tiny prices keep 4 significant digits without an exponent). */
-function formatTokenPrice(v?: number): string | null {
-  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
-  if (v >= 1) return `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-  if (v >= 0.0001) {
-    return `$${v.toLocaleString("en-US", { minimumSignificantDigits: 4, maximumSignificantDigits: 4 })}`;
-  }
-  const zeros = Math.ceil(-Math.log10(v)) - 1;
-  const digits = String(Math.round(v * 10 ** (zeros + 4)))
-    .slice(0, 4)
-    .replace(/0+$/, "") || "0";
-  const sub = String(zeros)
-    .split("")
-    .map((d) => SUBSCRIPT[Number(d)])
-    .join("");
-  return `$0.0${sub}${digits}`;
-}
-
-function Highlight({ text, q }: { text: string; q: string }) {
-  const i = q ? text.toLowerCase().indexOf(q) : -1;
-  if (i < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, i)}
-      <mark>{text.slice(i, i + q.length)}</mark>
-      {text.slice(i + q.length)}
-    </>
-  );
-}
-
 /* ---------------- icons (design sprite strokes) ---------------- */
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
@@ -477,38 +374,6 @@ function ClawLogo({ size }: { size: number }) {
   return <img className="claw-ico" src="/images/claw-logo-96.webp" width={size} height={size} alt="" />;
 }
 
-/** Token logo when the API has one, otherwise initials on a stable muted colour (same rule as the screener). */
-function TokenAvatar({ token }: { token: TrendingToken }) {
-  const logo = typeof token.logo === "string" ? token.logo.trim() : "";
-  const [failed, setFailed] = useState(false);
-  const showLogo = !!logo && !failed;
-  const label = token.symbol || token.name || "?";
-  return (
-    <span
-      className="rx-avatar rx-avatar--token rx-us-ava"
-      style={{
-        background: showLogo
-          ? "var(--rx-surface-3)"
-          : monogramBackground(token.tokenAddress || label),
-      }}
-      aria-hidden="true"
-    >
-      {showLogo ? (
-        <img
-          className="rx-avatar__img"
-          src={logo}
-          alt=""
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        monogramOf(label)
-      )}
-    </span>
-  );
-}
-
 /* ---------------- result rows ---------------- */
 
 function OptionRow({
@@ -545,41 +410,9 @@ function OptionRow({
   };
 
   if (option.kind === "token") {
-    const t = option.token;
-    const symbol = (t.symbol || t.name || "Token").trim();
-    const name = (t.name || "").trim();
-    const chain = chainBadgeFor(t.chainId).label;
-    const price = formatTokenPrice(t.usdPrice);
-    const chg = pct24h(t.pricePercentChange);
-    const hq = q.replace(/^\$/, "");
     return (
       <a {...common} className={clsx("rx-us-row", active && "is-active")}>
-        <TokenAvatar token={t} />
-        <span className="rx-us-main">
-          <b>
-            <Highlight text={symbol} q={hq} />
-          </b>
-          <span>
-            {name ? (
-              <>
-                <Highlight text={name} q={hq} /> · {chain}
-              </>
-            ) : (
-              chain
-            )}
-          </span>
-        </span>
-        {price || chg != null ? (
-          <span className="rx-us-meta rx-num">
-            {price ? <span>{price}</span> : null}
-            {chg != null ? (
-              <small className={chg >= 0 ? "up" : "down"}>
-                <span aria-hidden="true">{chg >= 0 ? "▲" : "▼"}</span>
-                <span className="sr-only">{chg >= 0 ? "up" : "down"}</span> {Math.abs(chg).toFixed(2)}%
-              </small>
-            ) : null}
-          </span>
-        ) : null}
+        <TokenRowBody token={option.token} q={q} />
       </a>
     );
   }
@@ -735,7 +568,7 @@ export default function UniversalSearch({
     retry: false,
   });
   const tokenSearch = useQuery({
-    queryKey: ["universal-search", "tokens", planDeb.tokenType, planDeb.tokenQuery],
+    queryKey: tokenSearchKey(planDeb.tokenType, planDeb.tokenQuery),
     queryFn: ({ signal }) => searchTokens(planDeb.tokenType ?? "ticker", planDeb.tokenQuery, signal),
     enabled: open && planDeb.tokenType !== null,
     staleTime: 60_000,
