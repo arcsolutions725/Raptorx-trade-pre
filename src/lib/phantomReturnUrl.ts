@@ -44,3 +44,13 @@ export function consumePhantomReturnUrl(fallback = "/"): string {
   if (raw.startsWith("/auth/callback")) return fallback;
   return raw;
 }
+
+/** Remember Phantom as the wallet to reconnect after a deeplink return. */
+export function preferLifiPhantomWallet(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem("walletName", JSON.stringify("Phantom"));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}

@@ -9,7 +9,7 @@
  * No `Buffer` here on purpose — this runs in the browser and Next/webpack does
  * not polyfill it.
  */
-import nacl from "tweetnacl";
+import nacl from "./nacl-fast.js";
 import bs58 from "bs58";
 
 const NONCE_BYTES = 24;

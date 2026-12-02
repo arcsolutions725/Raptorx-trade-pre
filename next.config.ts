@@ -1,5 +1,16 @@
+const path = require("path");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Phantom deeplink crypto imports tweetnacl. pnpm does not always expose that
+  // package to webpack on Vercel, so resolve it to the vendored build.
+  webpack: (config: { resolve: { alias?: Record<string, string> } }) => {
+    config.resolve.alias = {
+      ...(config.resolve.alias ?? {}),
+      tweetnacl: path.join(__dirname, "src/lib/phantom-deeplink/nacl-fast.js"),
+    };
+    return config;
+  },
   // Files the PnL card image reads at runtime; ship them with the function.
   outputFileTracingIncludes: {
     "/api/og/pnl/**": [

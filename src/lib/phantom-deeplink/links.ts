@@ -13,7 +13,7 @@
  *      back rather than having Phantom broadcast behind our back — that keeps a
  *      single, known broadcaster and makes "did it land?" decidable.
  */
-import nacl from "tweetnacl";
+import nacl from "./nacl-fast.js";
 import bs58 from "bs58";
 import { isChromiumAndroid, isIos, isMobileLikeDevice } from "./device";
 import { encryptPayload } from "./crypto";
