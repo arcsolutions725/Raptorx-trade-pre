@@ -108,7 +108,7 @@
 }
 /* phones: smaller title, stats in a clean 3-column grid, report button on a full row, share + Claw below */
 @container mkhead (max-width:600px){
-  .rx-mk-top .mk-crumbs{padding:12px 14px 0}
+  .rx-mk-top .mk-crumbs{padding:10px 14px 0;line-height:normal}
   .rx-mk-top .mk-head{padding:10px 14px 14px}
   .rx-mk-top .mk-head__main{flex-basis:100%}
   .rx-mk-top .mk-head__title{font-size:19px}
@@ -117,10 +117,11 @@
   .rx-mk-top .mk-stats > div:nth-child(3n+1){padding-left:0;border-left:0}
   .rx-mk-top .mk-stats dd,.rx-mk-top .mk-stats dt{overflow:hidden;text-overflow:ellipsis}
   .rx-mk-top .mk-stats dd{font-size:13px}
+  .rx-mk-top .mk-stats dt,.rx-mk-top .mk-stats dd{line-height:normal}
   .rx-mk-top .mk-head__tools{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;width:100%}
-  .rx-mk-top .mk-head__tools > .mk-gen{grid-column:1 / -1;justify-content:center;width:100%;height:40px}
-  .rx-mk-top .mk-head__tools .rx-btn--claw{justify-content:center;height:40px}
-  .rx-mk-top .mk-share{width:40px;height:40px;border-radius:11px}
+  /* design (market.html on a phone): 32px buttons, the report one on its own row */
+  .rx-mk-top .mk-head__tools > .mk-gen{grid-column:1 / -1;justify-content:center;width:100%;height:32px}
+  .rx-mk-top .mk-head__tools .rx-btn--claw{justify-content:center;height:32px}
 }
 @container mkhead (max-width:360px){
   .rx-mk-top .mk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}

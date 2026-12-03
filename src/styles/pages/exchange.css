@@ -143,12 +143,12 @@
 
 /* ---------- stacked layout: the list must not hold the finger at its ends ---------- */
 @media (max-width: 1024px) {
-  .rx-ex .ex-mk__list { max-height: 420px; overscroll-behavior: auto; }
+  .rx-ex .ex-mk__list { max-height: 560px; overscroll-behavior: auto; }
 }
 
 /* ---------- phones ---------- */
 @media (max-width: 767px) {
-  .rx-ex { padding: 18px 14px 32px; gap: 16px; }
+  .rx-ex { padding: 14px 14px 32px; gap: 16px; }
   .rx-ex .ex-h1 { font-size: 28px; }
   .rx-ex .ex-mk__search { height: 44px; }
   .rx-ex .ex-act__expand { width: 40px; height: 40px; border-radius: 10px; }

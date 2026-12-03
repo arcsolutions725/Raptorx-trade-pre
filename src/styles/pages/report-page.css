@@ -13,7 +13,7 @@
   padding:32px var(--rp-gutter) 48px;display:flex;flex-direction:column;gap:22px}
 
 /* ---------- breadcrumbs ---------- */
-.rx-rp .crumbs{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;color:var(--rx-text-3);flex-wrap:nowrap}
+.rx-rp .crumbs{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;line-height:normal;color:var(--rx-text-3);flex-wrap:nowrap}
 .rx-rp .crumbs > *{flex:none}
 .rx-rp .crumbs a{color:var(--rx-text-2);text-decoration:none;padding:7px 4px;margin:-7px -4px}
 .rx-rp .crumbs a:hover{color:var(--rx-gold-hi)}
@@ -113,7 +113,7 @@
 
 /* ---------- phones ---------- */
 @media (max-width:767px){
-  .rx-rp.rp-page{--rp-gutter:14px;padding:18px 14px 120px;gap:16px}
+  .rx-rp.rp-page{--rp-gutter:14px;padding:14px 14px 32px;gap:16px}
   .rx-rp .rp-article{padding:20px 16px 28px}
   .rx-rp .rp-toc a{display:inline-flex;align-items:center;min-height:36px}
   .rx-rp .rep-head__tools .panel-ctl{width:40px;height:40px;border-radius:10px}

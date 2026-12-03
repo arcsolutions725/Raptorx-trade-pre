@@ -48,10 +48,11 @@ export default function NotFound() {
             </Link>
           </div>
           <nav className="err__links" aria-label="Popular pages">
-            <Link href="/">Home</Link>
+            {/* design (404.html): the four places a lost visitor most likely wanted */}
             <Link href="/base">RexScreener</Link>
             <Link href="/rexmarkets">Rex Predictions</Link>
             <Link href="/claw-v5">Claw AI 5.0</Link>
+            <Link href="/base?reports=golden">Golden Reports</Link>
           </nav>
         </section>
       </main>

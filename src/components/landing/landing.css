@@ -328,6 +328,8 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 @keyframes lp-hx-facts{from{opacity:0;translate:0 16px}to{opacity:1;translate:0 0}}
 @media (max-width:820px){:where(.lp) .hx__facts{transform:none}}
 @media (max-width:600px){:where(.lp) .gc--odds{display:none}:where(.lp) .hx{min-height:max(100svh,720px)}}
+/* phones: the facts box spans the hero's width as in the design (its third label was longer and filled it) */
+@media (max-width:600px){:where(.lp) .hx .hx__facts{align-self:stretch}}
 @media (prefers-reduced-motion:reduce){:where(.lp) .hx__facts{animation:none}}
 
 /* =====================================================================
@@ -1156,10 +1158,8 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 :where(.lp) .rewards .sec-head h2{font-size:clamp(34px,4.6vw,64px)}
 :where(.lp) .feats .sec-head h2 .lp-gold{white-space:nowrap}
 :where(.lp) .compare .sec-head > p:not(.eyebrow){max-width:900px;text-wrap:balance}
-@media (max-width:820px){
-  :where(.lp) .flow .sec-head h2,:where(.lp) .rewards .sec-head h2,:where(.lp) .mobile .sec-head h2{font-size:clamp(19px,6.3vw,44px)}
-  :where(.lp) .feats .sec-head h2{font-size:clamp(28px,5.2vw,40px)}
-}
+/* phones and tablets keep the design's sizes (34px and up, landing.css .flow .sec-head h2): the one-line rule
+   above is for desktop, where these fit; on a phone they wrap as in the design */
 /* final CTA: the gold sentence is the big one */
 :where(.lp) .final h2{font-size:clamp(23px,3.4vw,44px);line-height:1.1;max-width:1200px;text-wrap:balance}
 :where(.lp) #final-title span{margin-top:.22em;font-size:clamp(31px,5vw,64px);line-height:1.08;padding-bottom:.06em}

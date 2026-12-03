@@ -13,7 +13,7 @@ export type PredictionMarketMode =
   | "Polymarket";
 
 const DEFAULT_PLACEHOLDER =
-  "Search Prediction Events, Arbitrage, Wallets, Cryptocurrencies and more!";
+  "Ask about prediction markets, tokens, wallets or arbitrage";
 
 // Mode → default placeholder (selection-specific placeholders below win).
 const PLACEHOLDER_BY_MODE: Record<PredictionMarketMode, string> = {
@@ -61,8 +61,9 @@ function isMarketsModeProvider(
 }
 
 /** Placeholder text per selection. */
+// design (claw.html): the composer's text
 const PLACEHOLDER_INTERNET_MARKETS =
-  "Search prediction events, arbitrage, wallets, cryptocurrencies and more!";
+  "Ask about prediction markets, tokens, wallets or arbitrage";
 const PLACEHOLDER_CRYPTO =
   "Ask Claw about crypto, indicators, technical analysis and more!";
 const PLACEHOLDER_BASE =

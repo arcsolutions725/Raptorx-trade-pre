@@ -131,14 +131,8 @@
 .rx-swap--card .swap { padding: 0; }
 .rx-swap--card .swap__title { visibility: hidden; }
 
-/* ---------- phones: 40px tap targets ---------- */
+/* ---------- phones: the design's sizes (components.css .swap), only the slippage box's text grows ---------- */
 @media (max-width: 767px) {
-  .rx-swap .swap__head .rx-icon-btn--s { width: 40px; height: 40px; border-radius: 10px; }
-  .rx-swap .swap__wallet { height: 40px; border-radius: 10px; }
-  .rx-swap .swap__pair { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); }
-  .rx-swap .swap__flip { width: 40px; height: 40px; border-radius: 12px; }
-  .rx-swap .rx-pct button { height: 34px; padding: 0 11px; }
-  .rx-swap .swap__slip .rx-chip, .rx-swap .swap__slip-custom { height: 40px; }
   /* 16px: iOS zooms into smaller inputs */
   .rx-swap .swap__slip-custom input { font-size: 16px; }
 }

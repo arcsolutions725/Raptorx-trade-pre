@@ -76,3 +76,12 @@
   .rx-wnp .wnp-feed__card{grid-column:2}
   .rx-wnp .wnp-chips{margin-left:0}
 }
+/* phones: the design's token bar (whats-new.html .tk-bar): 18px name, no link row, the two actions share the row */
+@media (max-width:767px){
+  .rx-wnp .wnp-bar h1{font-size:18px}
+  .rx-wnp .wnp-bar .rep-head__links{display:none}
+  .rx-wnp .wnp-bar__tools{width:100%}
+  .rx-wnp .wnp-bar__tools .rx-btn{flex:1 1 0;min-width:0;height:32px;justify-content:center}
+  .rx-wnp .wnp-bar{padding-bottom:0;border-bottom:0}
+  .rx-wnp .wnp-tools h2{font-family:var(--rx-ui);font-stretch:normal;font-weight:600;font-size:17px}
+}

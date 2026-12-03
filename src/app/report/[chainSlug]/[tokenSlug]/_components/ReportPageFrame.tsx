@@ -200,6 +200,10 @@ export function ReportPageFrame({
             </aside>
           </div>
         </main>
+      </div>
+
+      {/* design: the footer bar (desktop) and the tab bar (phones) stay at the bottom of the screen */}
+      <div className="shrink-0">
         <Footer />
       </div>
 

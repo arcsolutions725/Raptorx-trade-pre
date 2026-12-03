@@ -17,6 +17,8 @@ const POPUP_POLL_MS = 400;
  * scrolled back to. It flows again this long after the last scroll, once the mouse / finger is off the list.
  */
 const MANUAL_MS = 4000;
+/** With a finger (phones have no mouse to hold the list): shorter, a long hold reads as "stuck" (client, 2026-11-30). */
+const MANUAL_TOUCH_MS = 2000;
 /** A scroll this soon after a wheel / touch / press / key is the trader's (not the page resizing). */
 const INPUT_MS = 1000;
 
@@ -76,6 +78,7 @@ export function useLiveHold({
     let until = 0;
     let manualUntil = 0;
     let lastInput = -Infinity;
+    let touchInput = false;
     let timer = 0;
     const judge = () => {
       const now = performance.now();
@@ -100,11 +103,20 @@ export function useLiveHold({
     };
     /** The trader scrolls the list up or down by hand. */
     const byHand = () => {
-      manualUntil = performance.now() + MANUAL_MS;
+      manualUntil = performance.now() + (touchInput ? MANUAL_TOUCH_MS : MANUAL_MS);
       judge();
     };
     const onInput = () => {
       lastInput = performance.now();
+      touchInput = false;
+    };
+    const onTouchInput = () => {
+      lastInput = performance.now();
+      touchInput = true;
+    };
+    const onPointerInput = (e: PointerEvent) => {
+      if (e.pointerType === "touch") onTouchInput();
+      else onInput();
     };
     const onWheel = (e: WheelEvent) => {
       onInput();
@@ -113,12 +125,12 @@ export function useLiveHold({
     let touchX = 0;
     let touchY = 0;
     const onTouchStart = (e: TouchEvent) => {
-      onInput();
+      onTouchInput();
       touchX = e.touches[0]?.clientX ?? 0;
       touchY = e.touches[0]?.clientY ?? 0;
     };
     const onTouchMove = (e: TouchEvent) => {
-      onInput();
+      onTouchInput();
       const t = e.touches[0];
       if (!t) return;
       const dx = Math.abs(t.clientX - touchX);
@@ -189,7 +201,7 @@ export function useLiveHold({
     // the wheel anywhere in the list's scroll area; a press on the scrollbar, or keys, before it moves
     const inputRoot: EventTarget = scroller ?? window;
     inputRoot.addEventListener("wheel", onWheel as EventListener, { passive: true });
-    inputRoot.addEventListener("pointerdown", onInput, { passive: true });
+    inputRoot.addEventListener("pointerdown", onPointerInput as EventListener, { passive: true });
     inputRoot.addEventListener("keydown", onInput);
     for (const t of ups) window.addEventListener(t, onUp, { passive: true });
     const vScroller: EventTarget = scroller ?? window;
@@ -219,7 +231,7 @@ export function useLiveHold({
       touchRoot.removeEventListener("touchstart", onTouchStart, { capture: true });
       touchRoot.removeEventListener("touchmove", onTouchMove, { capture: true });
       inputRoot.removeEventListener("wheel", onWheel as EventListener);
-      inputRoot.removeEventListener("pointerdown", onInput);
+      inputRoot.removeEventListener("pointerdown", onPointerInput as EventListener);
       inputRoot.removeEventListener("keydown", onInput);
       for (const t of ups) window.removeEventListener(t, onUp);
       vScroller.removeEventListener("scroll", onVScroll);

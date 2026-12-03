@@ -539,7 +539,7 @@ function ReportShortcut({
         aria-label={`${label} filter`}
         aria-describedby={describedBy}
         className={clsx(
-          "group/sc relative isolate flex h-11 w-full min-w-0 items-center gap-1.5 rounded-xl border pl-1 pr-1 md:gap-2 md:pr-1.5 text-left transition-[filter,box-shadow,border-color] duration-150 hover:brightness-[1.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi md:w-auto",
+          "group/sc relative isolate flex h-14 w-full min-w-0 items-center gap-1.5 rounded-[14px] border pl-2 pr-2 md:h-11 md:rounded-xl md:pl-1 md:pr-1.5 md:gap-2 text-left transition-[filter,box-shadow,border-color] duration-150 hover:brightness-[1.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi md:w-auto",
           golden
             ? "border-[#8A6614] bg-[linear-gradient(180deg,#3A2A07,#1A1305)] shadow-[inset_0_1px_0_rgba(255,226,150,0.25),0_0_0_1px_rgba(255,184,0,0.08),0_8px_24px_rgba(255,170,0,0.14)]"
             : "border-[#2C8A5C] bg-[linear-gradient(180deg,#0E3322,#08190F)] shadow-[inset_0_1px_0_rgba(160,255,200,0.2),0_0_0_1px_rgba(69,227,163,0.08),0_8px_24px_rgba(69,227,163,0.12)]",
@@ -553,25 +553,25 @@ function ReportShortcut({
           className={clsx("rx-sc-sweep", !golden && "rx-sc-sweep--pump")}
           aria-hidden="true"
         />
-        <span className="-my-2 -ml-1 flex size-10 shrink-0 items-center justify-center md:size-11">
+        <span className="-my-2 -ml-1 flex size-11 shrink-0 items-center justify-center">
           <Image
             src={golden ? "/images/ic-golden.webp" : "/images/ic-pump.webp"}
             alt=""
             width={44}
             height={44}
-            className="size-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)] md:size-11 transition-transform duration-200 group-hover/sc:-translate-y-0.5 group-hover/sc:-rotate-[4deg] group-hover/sc:scale-[1.06]"
+            className="size-11 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)] transition-transform duration-200 group-hover/sc:-translate-y-0.5 group-hover/sc:-rotate-[4deg] group-hover/sc:scale-[1.06]"
           />
         </span>
         <span
           className={clsx(
-            "min-w-0 truncate text-[12.5px] font-semibold md:text-[13.5px]",
+            "min-w-0 truncate text-[13px] font-semibold md:text-[13.5px]",
             golden ? "text-[#FFE29A]" : "text-[#B6F5D8]",
           )}
         >
           {label}
         </span>
         <span
-          className="ml-auto flex size-5 shrink-0 items-center justify-center rounded-lg text-rx-text-3 md:size-6 transition-colors group-hover/sc:text-rx-text-2"
+          className="ml-auto hidden size-6 shrink-0 items-center justify-center rounded-lg text-rx-text-3 transition-colors group-hover/sc:text-rx-text-2 md:flex [@media(hover:none)]:hidden"
           aria-hidden="true"
         >
           <svg width="15" height="15" viewBox="0 0 24 24">
@@ -2680,7 +2680,7 @@ export function TrendingTableContent({
           <div
             ref={toolbarRef}
             data-rx-list-toolbar
-            className="mx-[var(--rx-gutter)] flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b border-rx-line-strong pb-3 pt-4 md:mx-0 md:pt-[22px]"
+            className="mx-0 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b border-rx-line-strong pb-3 pt-4 md:pt-[22px]"
           >
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 md:w-auto">
               {/* Golden / Pump Reports: the same box filters the open list in place instead of
@@ -2808,9 +2808,10 @@ export function TrendingTableContent({
             />
           ) : null}
 
-          {/* Column header: the list only (cards carry their own labels; hidden with no matches) */}
+          {/* Column header: the list only (cards carry their own labels; hidden with no matches). Phones:
+              it scrolls away with the rows, as in the design (screener.html on a phone). */}
           <div
-            className="sticky top-0 z-40 overflow-hidden bg-[rgba(9,9,9,0.86)] backdrop-blur-md"
+            className="sticky top-0 z-40 overflow-hidden bg-[rgba(9,9,9,0.86)] backdrop-blur-md max-md:static max-md:bg-transparent max-md:backdrop-blur-none"
             hidden={showReportCards || reportsNoMatch}
           >
             <div

@@ -17,14 +17,15 @@
 }
 
 /* crumbs + head */
-.rx-pf .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--rx-text-3); flex-wrap: wrap; }
+.rx-pf .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: normal; color: var(--rx-text-3); flex-wrap: wrap; }
 .rx-pf .crumbs a { color: var(--rx-text-2); text-decoration: none; }
 .rx-pf .crumbs a:hover { color: var(--rx-gold-hi); }
 .rx-pf .crumbs [aria-current] { color: var(--rx-text); }
 .rx-pf .crumbs svg { opacity: .5; }
 .rx-pf .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px; }
 .rx-pf .page-head__title { display: flex; flex-direction: column; gap: 8px; }
-.rx-pf .pf-h1 { margin: 0; font-family: var(--rx-display); font-stretch: 110%; font-weight: 800; font-size: 40px; line-height: 1.05; letter-spacing: -.02em; color: var(--rx-text); }
+/* the design's page title (raptorx-ds.css .rx-h1, as on portfolio / orders / history.html) */
+.rx-pf .pf-h1 { margin: 0; font-family: var(--rx-display); font-stretch: 118%; font-weight: 750; font-size: 36px; line-height: 1.08; letter-spacing: -.01em; color: var(--rx-text); }
 .rx-pf .pf-lede { margin: 0; font-size: 16px; line-height: 1.5; color: var(--rx-text-2); }
 .rx-pf .pf-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rx-pf .pf-wallet { position: relative; }
@@ -198,7 +199,7 @@
 }
 @media (max-width: 1023px) {
   .rx-pf .h-table { display: none; }
-  .rx-pf .h-list.rc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 0; }
+  .rx-pf .h-list.rc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
   .rx-pf .board__scroll { overflow: visible; }
 }
 @media (min-width: 600px) and (max-width: 1023px) {
@@ -208,7 +209,7 @@
   .rx-pf .pf-share__body { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .rx-pf.pf-page { padding: 18px 14px 120px; gap: 16px; }
+  .rx-pf.pf-page { padding: 14px 14px 32px; gap: 16px; }
   .rx-pf .pf-h1 { font-size: 28px; }
   .rx-pf .pf-side { grid-template-columns: minmax(0, 1fr); }
   .rx-pf .pf-chart { height: 220px; }
@@ -218,11 +219,10 @@
   .rx-pf .pf-hero__ctl .rx-seg__item { justify-content: center; }
   .rx-pf .pf-tools { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .rx-pf .pf-tools .pf-wallet { grid-column: 1 / -1; }
-  .rx-pf .pf-tools .rx-btn { width: 100%; justify-content: center; height: 44px; }
+  .rx-pf .pf-tools .rx-btn { width: 100%; justify-content: center; }
   .rx-pf .pf-tools .pf-wallet .rx-btn { justify-content: space-between; }
   .rx-pf .pf-wallet .pf-menu { left: 0; right: 0; min-width: 0; }
   .rx-pf .pf-stats dd { font-size: 18px; }
-  .rx-pf .dt-bar { padding: 14px 4px 12px; }
   .rx-pf .pf-pm { flex-wrap: wrap; }
   .rx-pf .pf-pm__go { margin-left: 0; width: 100%; }
   .rx-pf.pf-share { padding: 0; align-items: flex-end; }

@@ -211,12 +211,14 @@
 .rx-tk__stats dt {
   font-family: var(--rx-mono);
   font-size: 11px;
+  line-height: normal;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--rx-text-3);
 }
 .rx-tk__stats dd {
   margin: 0;
+  line-height: normal;
   font-family: var(--rx-mono);
   font-variant-numeric: tabular-nums;
   font-size: 15px;
@@ -700,21 +702,15 @@
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
   }
+  /* design (token.html on a phone): the crumbs 10px under the header, 16px tall */
   .rx-tk__crumbs {
-    padding: 14px 14px 0;
+    padding: 10px 14px 0;
+    line-height: normal;
   }
   .rx-tk__bar {
     padding: 10px 14px 14px;
   }
-  .rx-tk__tools .rx-btn {
-    height: 40px;
-    font-size: 13px;
-  }
-  .rx-tk .rx-tk__ctl {
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
-  }
+  /* design (token.html on a phone): the head's buttons stay 32px with 12px labels, like the chart's */
   /* the report / trade bar above the tab bar opens Rex Pilot on phones (design/token.html .tk-mbar) */
   .rx-tk__tools .rx-tk__claw {
     display: none;
