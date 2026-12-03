@@ -211,6 +211,7 @@
 @media (max-width: 767px) {
   .rx-pf.pf-page { padding: 14px 14px 32px; gap: 16px; }
   .rx-pf .pf-h1 { font-size: 28px; }
+  .rx-pf .pf-select { font-size: 16px; } /* 16px: iOS does not zoom the page on focus */
   .rx-pf .pf-side { grid-template-columns: minmax(0, 1fr); }
   .rx-pf .pf-chart { height: 220px; }
   .rx-pf .pf-hero { padding: 16px 14px 10px; }

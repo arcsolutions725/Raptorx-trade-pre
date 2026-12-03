@@ -306,6 +306,7 @@
 @media (max-width: 767px) {
   .rx-claw .claw-composer { padding-bottom: 10px; }
   .rx-claw .composer textarea { font-size: 16px; } /* 16px keeps iOS from zooming on focus */
+  .rx-claw .claw-side__search input { font-size: 16px; }
   .rx-claw .composer__hint { display: none; }
 }
 

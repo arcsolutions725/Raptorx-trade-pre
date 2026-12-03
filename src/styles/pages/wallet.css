@@ -101,6 +101,8 @@
   .rx-acct .rx-dw .dw-modes .rx-seg__item { padding: 0 4px; }
   .rx-acct .rx-dw .dw-hub__a { min-height: 44px; }
   .rx-acct .rx-dw .cw-bal { font-size: 14px; }
+  /* 16px: iOS does not zoom the page when a field is tapped */
+  .rx-acct .rx-dw .rx-input input, .rx-acct .rx-dw .cw-textarea { font-size: 16px; }
 }
 @media (max-width: 480px) {
   .rx-acct .rx-dw .cw-wallets { display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; }

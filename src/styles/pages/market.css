@@ -248,6 +248,7 @@
 .rx-mk .mk-amount .rx-input{gap:8px;padding:0 6px 0 14px}
 .rx-mk .mk-amount__pre{flex:none;color:var(--rx-text-3)}
 .rx-mk .mk-amount input{font-family:var(--rx-mono);font-size:14px}
+@media (max-width:767px){.rx-mk .mk-amount input{font-size:16px}} /* 16px: iOS does not zoom the page on focus */
 .rx-mk .mk-amount input:disabled{opacity:.6}
 .rx-mk .mk-amount .rx-pct{flex:none}
 .rx-mk .mk-amount .rx-pct button{height:28px;padding:0 7px}
@@ -378,7 +379,7 @@
 /* ---------- phone Buy / Sell sheet + KYC dialog ---------- */
 .rx-mk .mk-modal{position:fixed;inset:0;z-index:100;display:flex;align-items:flex-end;justify-content:center}
 .rx-mk .mk-modal__scrim{position:absolute;inset:0;background:rgba(3,3,3,.66);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.rx-mk .mk-modal__panel{position:relative;width:100%;max-height:88vh;overflow-y:auto;border-radius:24px 24px 0 0;
+.rx-mk .mk-modal__panel{position:relative;width:100%;max-height:88vh;max-height:88dvh;overflow-y:auto;border-radius:24px 24px 0 0;
   background:linear-gradient(180deg,#1F1E1D,#130F0C);border:1px solid var(--rx-line-strong);border-bottom:0;box-shadow:var(--rx-depth-3);
   padding-top:14px;padding-bottom:env(safe-area-inset-bottom);animation:mk-sheet .24s var(--rx-ease)}
 .rx-mk .mk-modal__panel::before{content:"";position:absolute;top:8px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--rx-line-strong)}

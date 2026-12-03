@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 /** 404 for unmatched URLs and notFound() (design/404.html): the app header and footer around a centred card. */
 export default function NotFound() {
   return (
-    <div className="rx-404 relative flex h-screen w-full flex-col overflow-hidden">
+    <div className="rx-404 relative flex h-dvh w-full flex-col overflow-hidden">
       {/* The app header and footer. Unknown one-segment URLs (/foo) match the screener chain route;
           RexScreenerShell then renders only this page, so these are never doubled. */}
       <div className="rx-404__chrome">

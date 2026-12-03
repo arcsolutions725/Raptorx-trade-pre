@@ -156,7 +156,7 @@ function PredictFunEventPageContent() {
 
   if (isLoadingDetails) {
     return (
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <div className="flex-1 flex overflow-hidden">
           <div className="h-full flex flex-col w-full">
             <RexHeader
@@ -176,7 +176,7 @@ function PredictFunEventPageContent() {
 
   if (!marketId) {
     return (
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <div className="flex-1 flex overflow-hidden">
           <div className="h-full flex flex-col w-full">
             <RexHeader
@@ -196,7 +196,7 @@ function PredictFunEventPageContent() {
 
   if (isError || (!isLoadingDetails && !marketDetails)) {
     return (
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <div className="flex-1 flex overflow-hidden">
           <div className="h-full flex flex-col w-full">
             <RexHeader
@@ -263,7 +263,7 @@ export default function PredictFunEventPage() {
   return (
     <Suspense
       fallback={
-        <div className="relative w-full h-screen flex flex-col overflow-hidden">
+        <div className="relative w-full h-dvh flex flex-col overflow-hidden">
           <div className="flex-1 flex items-center justify-center">
             <MarketPageLoading label="Loading..." />
           </div>

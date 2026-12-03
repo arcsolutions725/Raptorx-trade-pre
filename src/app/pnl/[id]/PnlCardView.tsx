@@ -23,7 +23,7 @@ export default function PnlCardView({ id }: { id: string }) {
   const home = card?.referralCode ? `/?referralcode=${encodeURIComponent(card.referralCode)}` : "/";
 
   return (
-    <div className="rx-pf-shell relative flex h-screen w-full flex-col overflow-hidden">
+    <div className="rx-pf-shell relative flex h-dvh w-full flex-col overflow-hidden">
       <div className="shrink-0">
         <RexHeader />
       </div>

@@ -97,7 +97,7 @@ export default function RexPager({
               value={size}
               onChange={(e) => onSize(Number(e.target.value))}
               aria-label="Rows per page"
-              className="rx-num h-9 cursor-pointer appearance-none rounded-[10px] border border-rx-line-strong bg-rx-surface-2 pl-3 pr-8 text-[14px] font-semibold text-rx-text outline-none transition-colors hover:border-[#4a4948] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi"
+              className="rx-num h-9 cursor-pointer appearance-none rounded-[10px] border border-rx-line-strong bg-rx-surface-2 pl-3 pr-8 text-[14px] max-md:text-[16px] font-semibold text-rx-text outline-none transition-colors hover:border-[#4a4948] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi"
             >
               {sizes.map((s) => (
                 <option key={s} value={s}>

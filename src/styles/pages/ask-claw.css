@@ -89,7 +89,7 @@
   flex-direction: column;
   width: min(380px, calc(100vw - 32px));
   /* below the header: the pill's room plus ~120px of header */
-  height: min(520px, calc(100vh - var(--rx-claw-fab-bottom) - var(--rx-claw-fab-h) - 132px));
+  height: min(520px, calc(100dvh - var(--rx-claw-fab-bottom) - var(--rx-claw-fab-h) - 132px));
   min-height: 300px;
   border-radius: 22px;
   overflow: hidden;

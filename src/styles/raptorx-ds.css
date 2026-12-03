@@ -406,6 +406,9 @@ html{overflow-x:clip}
   .rx-footer .rx-ticker{gap:8px}
   .rx-footer .rx-ticker .rx-badge{font-size:11px}
   .rx-tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;padding:6px 6px 10px;background:rgba(10,8,6,.94)}
+  /* iPhones zoom the page into a text box whose text is under 16px when it's tapped, and stay zoomed after the
+     keyboard closes (the tab bar ends up off screen): the design's 14px boxes get 16px text on phones */
+  .rx-input input,.rx-input textarea,.rx-pgr__sel select{font-size:16px}
 }
 @media (prefers-reduced-motion:reduce){
   .rx-ticker__track,.rx-tabbar__claw::before{animation:none}

@@ -137,7 +137,7 @@ function LimitlessEventPageContent() {
 
   if (isLoadingDetails) {
     return (
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <RexHeader showExchangeButton={false} />
         <div className="flex-1 flex items-center justify-center">
           <MarketPageLoading />
@@ -149,7 +149,7 @@ function LimitlessEventPageContent() {
 
   if (isError || !marketDetails) {
     return (
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <RexHeader showExchangeButton={false} />
         <div className="flex-1 flex items-center justify-center">
           <MarketPageMessage title={error?.message || "Failed to load market data"} />
@@ -210,7 +210,7 @@ function LimitlessEventPageContent() {
 export default function LimitlessEventPage() {
   return (
     <Suspense fallback={
-      <div className="relative w-full h-screen flex flex-col overflow-hidden">
+      <div className="relative w-full h-dvh flex flex-col overflow-hidden">
         <RexHeader showExchangeButton={false} />
         <div className="flex-1 flex items-center justify-center">
           <MarketPageLoading label="Loading..." />

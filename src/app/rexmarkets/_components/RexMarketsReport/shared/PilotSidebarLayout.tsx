@@ -153,7 +153,7 @@ export function PilotSidebarLayout({
 
   return (
     <div
-      className="relative w-full h-screen flex flex-col overflow-hidden"
+      className="relative w-full h-dvh flex flex-col overflow-hidden"
       aria-busy={busy}
       data-loading-user={busy || undefined}
     >
@@ -172,7 +172,7 @@ export function PilotSidebarLayout({
 
         <div
           ref={sbRef}
-          className={`fixed top-0 right-0 h-screen lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-black z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out ${
+          className={`fixed top-0 right-0 h-dvh lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-black z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out ${
             open
               ? "translate-x-0 lg:relative lg:flex-shrink-0 pointer-events-auto"
               : "translate-x-full lg:absolute pointer-events-none"

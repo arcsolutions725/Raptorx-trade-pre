@@ -47,7 +47,7 @@
 
 .rx-us-panel {
   position: fixed; z-index: 90; box-sizing: border-box;
-  width: min(460px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 110px));
+  width: min(460px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 110px));
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   padding: 8px; border-radius: 18px;
   background: linear-gradient(180deg, rgba(var(--rx-pop-rgb-a),.97), rgba(var(--rx-pop-rgb-b),.98));

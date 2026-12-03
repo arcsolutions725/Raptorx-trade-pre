@@ -152,7 +152,7 @@ export function ReportMenuDropdown({
         position: "fixed",
         top,
         right: Math.max(margin, right),
-        maxHeight: "min(16rem, calc(100vh - 6rem))",
+        maxHeight: "min(16rem, calc(100dvh - 6rem))",
       });
     };
 

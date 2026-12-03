@@ -132,7 +132,7 @@ export default function RexMarketsPage() {
 
   return (
     <div
-      className="relative w-full h-screen flex flex-col overflow-hidden"
+      className="relative w-full h-dvh flex flex-col overflow-hidden"
       aria-busy={loadingUser}
       data-loading-user={loadingUser || undefined}
     >
@@ -180,7 +180,7 @@ export default function RexMarketsPage() {
         {/* Rex Pilot - Right side on desktop, overlay on mobile */}
         <div
           data-rx-sidebar
-          className={`fixed top-0 right-0 h-screen lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-[#0C0C0C] z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out ${
+          className={`fixed top-0 right-0 h-dvh lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-[#0C0C0C] z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out ${
             showReportSidebar 
               ? "translate-x-0 lg:relative lg:flex-shrink-0" 
               : "translate-x-full lg:absolute"

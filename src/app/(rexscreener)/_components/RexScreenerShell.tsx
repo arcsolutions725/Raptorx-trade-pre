@@ -775,7 +775,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
     <RexScreenerTableContext.Provider value={tableContext}>
       <div
         ref={rootRef}
-        className="rx-screener relative w-full h-screen flex flex-col overflow-hidden"
+        className="rx-screener relative w-full h-dvh flex flex-col overflow-hidden"
         aria-busy={loadingUser}
         data-loading-user={loadingUser || undefined}
         // Token page (design/token.html): on desktop the header and token bar run full width and the
@@ -826,7 +826,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
             data-rx-sidebar
             data-open={showReportSidebar || undefined}
             data-sheet={phoneSheetPane ?? undefined}
-            className={`rx-side fixed top-0 right-0 h-screen max-h-dvh lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-rx-bg z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out motion-reduce:transition-none ${
+            className={`rx-side fixed top-0 right-0 h-dvh lg:h-full w-full sm:w-[500px] lg:w-[700px] bg-rx-bg z-[60] lg:z-auto transform transition-transform duration-500 ease-in-out motion-reduce:transition-none ${
               showReportSidebar
                 ? "translate-x-0 lg:relative lg:flex-shrink-0"
                 : "translate-x-full lg:absolute"

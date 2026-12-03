@@ -125,7 +125,7 @@ html {
 
 body {
   height: 100%;
-  min-height: 100vh;
+  min-height: 100dvh; /* the visible screen: 100vh is taller than it on phones while the browser bar shows, so the page could scroll and hide the tab bar */
   background: var(--rx-bg-image);
   background-color: var(--rx-bg);
   background-attachment: fixed;

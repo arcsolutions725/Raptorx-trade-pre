@@ -243,6 +243,7 @@
   .rx-acct { align-items: flex-end; padding: 0; }
   .rx-acct .acct-modal, .rx-acct .acct-modal--orders { width: 100%; max-height: 88vh; max-height: 88dvh; border-radius: 24px 24px 0 0; animation: acct-sheet .24s var(--rx-ease); }
   .rx-acct .acct-modal--orders { max-height: 92vh; max-height: 92dvh; }
+  .rx-acct .acct-select { font-size: 16px; } /* 16px: iOS does not zoom the page on focus */
   .rx-acct .acct-modal::after { content: ""; position: absolute; top: 8px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--rx-line-strong); z-index: 2; }
   .rx-acct .acct-modal__head { padding-top: 26px; }
   .rx-acct .acct-modal__head > .rx-icon-btn { width: 40px; height: 40px; }
