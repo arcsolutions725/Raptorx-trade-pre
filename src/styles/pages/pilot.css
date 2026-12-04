@@ -90,6 +90,9 @@ body.is-resizing .rx-pilot .sb-pane{transition:none}
 .rx-pilot .disc svg{flex-shrink:0;transition:transform .2s var(--rx-ease)}
 .rx-pilot .disc[aria-expanded="false"] svg{transform:rotate(-90deg)}
 .rx-pilot .disc-body--table{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--rx-line-strong) transparent}
+/* the sideways scrollbar sits above the table (owner, 2026-12-04): the box is flipped upside down, which puts its
+   scrollbar on top, and the table inside is flipped back. The box only scrolls sideways, so nothing else changes. */
+.rx-pilot .disc-body--table,.rx-pilot .disc-body--table > *{transform:scaleY(-1)}
 .rx-pilot .disc-body--chart{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
 
 /* market data table (lb-table + sb-table) */

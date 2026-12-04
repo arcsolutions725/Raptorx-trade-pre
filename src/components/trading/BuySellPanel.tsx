@@ -54,8 +54,8 @@ const PAY_LOGO: Record<PayTokenSymbol, string> = {
 
 const STEP_LABEL: Partial<Record<SwapStep, string>> = {
   quoting: "Getting your quote…",
-  approving: "Approve in the wallet window…",
-  signing: "Confirm in the wallet window…",
+  approving: "Approving…",
+  signing: "Sending…",
   confirming: "Confirming on Base…",
 };
 
@@ -540,8 +540,11 @@ function SwapForm({
         </div>
         <div className="swap__sub rx-small">
           <span className="rx-num">{raw ? (usd(spendUsd) ?? "–") : "$0.00"}</span>
-          <span className="rx-num">
-            Balance {spendBalance ? short(spendBalance.amount) : signedIn && address ? "…" : "0.00"} {spendSymbol}
+          <span className="rx-num swap__bal">
+            Balance{" "}
+            <b>
+              {spendBalance ? short(spendBalance.amount) : signedIn && address ? "…" : "0.00"} {spendSymbol}
+            </b>
           </span>
         </div>
       </div>

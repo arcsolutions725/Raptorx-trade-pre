@@ -60,6 +60,8 @@
 .rx-swap .swap__send:focus-within { border-color: var(--rx-gold); box-shadow: 0 0 0 3px rgba(255, 184, 0, .14); }
 .rx-swap .swap__sub { display: flex; justify-content: space-between; gap: 12px; }
 .rx-swap .swap__sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the balance stands out (owner, 2026-12-04: "show the balance in color so it is easy to read") */
+.rx-swap .swap__bal b { color: var(--rx-gold-hi); font-weight: 600; }
 
 /* ---------- you receive ---------- */
 .rx-swap .swap__recv { display: flex; flex-direction: column; gap: 4px; padding: 12px; }

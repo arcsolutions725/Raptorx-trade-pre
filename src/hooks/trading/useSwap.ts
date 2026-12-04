@@ -13,7 +13,8 @@
  * Before asking the user to sign, the browser re-checks what the server sent:
  * Base chain, the swap goes to the 0x AllowanceHolder with the expected ETH
  * value, and an approval is exactly `approve(AllowanceHolder, amount)` on the
- * token being sold. Privy then shows its own confirmation window.
+ * token being sold. Then it signs and sends straight away, without Privy's "Approve transaction"
+ * window (owner, 2026-12-04): the Buy/Sell button is the confirmation. Withdrawals keep the window.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePrivy, useSendTransaction } from "@privy-io/react-auth";
@@ -56,6 +57,9 @@ function useDebounced<T>(value: T, ms: number): T {
   }, [value, ms]);
   return v;
 }
+
+/** Privy signs without its own confirmation window; assertSwapTx and assertApprovalTx still check every transaction first. */
+const NO_WALLET_WINDOW = { showWalletUIs: false } as const;
 
 /** Throws unless the swap transaction is exactly what a 0x quote should be. */
 function assertSwapTx(q: SwapQuote, tx: EvmTransaction) {
@@ -139,7 +143,7 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
         const a = quote.approvalTransaction;
         const { hash } = await sendTransaction(
           { to: a.to, data: a.data, value: BigInt(a.value), chainId: a.chainId },
-          { address: quote.taker },
+          { address: quote.taker, uiOptions: NO_WALLET_WINDOW },
         );
         setStep("quoting");
         // The server waits for the approval; retry while it's still confirming.
@@ -157,11 +161,11 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
       if (!tx) throw new TradingApiError(409, { error: "The approval hasn't gone through yet. Try again.", code: "UPSTREAM_UNAVAILABLE" });
       assertSwapTx(quote, tx);
 
-      // 2. Sign and send with the active wallet (Privy shows its confirmation).
+      // 2. Sign and send with the active wallet.
       setStep("signing");
       const { hash } = await sendTransaction(
         { to: tx.to, data: tx.data, value: BigInt(tx.value), chainId: tx.chainId, ...(tx.gas ? { gasLimit: BigInt(tx.gas) } : {}) },
-        { address: quote.taker },
+        { address: quote.taker, uiOptions: NO_WALLET_WINDOW },
       );
       setTxHash(hash);
 

@@ -2,7 +2,7 @@
 /**
  * 1-click buy (owner, 2026-12-02: "make this a 1-click buy feature within What's New so traders can buy the coin
  * quickly"): $10 · $25 · $50 · $100 of the token, paid with ETH, USDC or WETH from the RaptorX wallet. One click gets
- * the quote and opens the wallet's own confirmation window (Privy); the trade is then confirmed on Base and shows
+ * the quote and sends the trade (no wallet window since 2026-12-04, see useSwap); it is then confirmed on Base and shows
  * up in the trade history like any other. Same checks as the swap card (useSwap): only a small sample price is
  * asked for first, to show what each amount buys and to stop the one click on a token the router marks as high
  * risk (the full swap shows why). Styles: styles/pages/quick-buy.css.
@@ -33,8 +33,8 @@ const PAY_ORDER = Object.keys(PAY_TOKENS) as PayTokenSymbol[];
 const stepText = (step: SwapStep, pay: PayTokenSymbol): string | undefined =>
   ({
     quoting: "Getting your quote…",
-    approving: `Approve ${pay} in the wallet window…`,
-    signing: "Confirm in the wallet window…",
+    approving: `Approving ${pay}…`,
+    signing: "Sending…",
     confirming: "Confirming on Base…",
   })[step as "quoting" | "approving" | "signing" | "confirming"];
 

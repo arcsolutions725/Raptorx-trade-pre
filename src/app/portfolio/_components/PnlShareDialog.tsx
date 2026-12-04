@@ -80,7 +80,7 @@ export function PnlShareDialog({
   /** Cards made since the dialog opened: they can be deleted here. */
   const [live, setLive] = useState<PnlCard[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const made = useRef<{ key: string; card: Promise<PnlCard> } | null>(null);
+  const made = useRef<{ key: string; card: Promise<PnlCard>; ready: PnlCard | null } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -343,8 +343,7 @@ export function PnlShareDialog({
 
   const ariaCard = card ? `PNL card: ${card.title}, ${pct(card.pc)}${showAmt ? `, ${pnlUsd(card.pnl)}` : ""}, ${period}` : "PNL card";
 
-  /** The shared card for what is chosen now: made once, then reused for download, copy and X. */
-  const ensureCard = (): Promise<PnlCard> => {
+  const cardRequest = () => {
     const request: CreatePnlCardRequest = {
       ...(scope === "ALL" ? { scope: "portfolio" as const } : { scope: "token" as const, token: scope }),
       wallet,
@@ -353,17 +352,29 @@ export function PnlShareDialog({
       hideAmounts: !showAmt,
       includeReferral: showRef,
     };
-    const key = JSON.stringify([request, card?.pc]);
+    return { request, key: JSON.stringify([request, card?.pc]) };
+  };
+  /** The shared card for what is chosen now: made once, then reused for download, copy and X. */
+  const ensureCard = (): Promise<PnlCard> => {
+    const { request, key } = cardRequest();
     if (made.current?.key === key) return made.current.card;
-    const entry = { key, card: create(request) };
+    const entry: { key: string; card: Promise<PnlCard>; ready: PnlCard | null } = { key, card: create(request), ready: null };
     made.current = entry;
     entry.card.then(
-      (c) => setLive((l) => [...l, c]),
+      (c) => {
+        entry.ready = c;
+        setLive((l) => [...l, c]);
+      },
       () => {
         if (made.current === entry) made.current = null;
       },
     );
     return entry.card;
+  };
+  /** The card for what is chosen now if it's already made, so X can open right inside the tap. */
+  const readyCard = (): PnlCard | null => {
+    const m = made.current;
+    return m && m.key === cardRequest().key ? m.ready : null;
   };
   const cardImage = async (): Promise<Blob> => {
     const made = await ensureCard();
@@ -451,21 +462,29 @@ export function PnlShareDialog({
     setWorking(null);
     setToast(kept.length ? "Couldn't delete it. Try again" : live.length > 1 ? "Shared cards deleted" : "Shared card deleted");
   };
+  /**
+   * X opens in a tab of its own ("noopener"). It used to open a blank tab inside the tap and send it
+   * to X once the card existed, but a tab opened that way stays tied to this page: on Android, X's
+   * heavy web page then ran in this page's process and could crash both ("Aw, Snap!" on return).
+   */
+  const openX = (c: PnlCard) => {
+    window.open(xShareUrl(c), "_blank", "noopener,noreferrer");
+  };
   const postOnX = () => {
-    // opened inside the click (popup blockers), filled in once the card exists
-    const tab = window.open("", "_blank");
-    if (!tab) {
-      setToast("Allow pop-ups for this site to post on X");
+    const ready = readyCard();
+    if (ready) {
+      openX(ready);
       return;
     }
-    tab.opener = null;
     void run("x", async () => {
-      try {
-        tab.location.href = xShareUrl(await ensureCard());
-      } catch (err) {
-        tab.close();
-        throw err;
+      const c = await ensureCard();
+      // Browsers only open a new tab shortly after a tap. If that moment has passed while the card
+      // was being made, the card is ready now and the next tap opens X straight away.
+      if ("userActivation" in navigator && !navigator.userActivation.isActive) {
+        setToast("Your card is ready. Tap Post on X again");
+        return;
       }
+      openX(c);
     });
   };
   const blocked = !card || working != null;

@@ -908,12 +908,13 @@ export function RexMarketsEmbed({ payload }: { payload: any }) {
           )}
         </div>
 
-        {/* Market data table — same as desktop: horizontal scroll on narrow viewports */}
+        {/* Market data table — same as desktop: horizontal scroll on narrow viewports. Its scrollbar sits on top
+            (owner, 2026-12-04): the box is flipped upside down and the table flipped back, as in the market page's panel. */}
         <div className="mt-4 text-white/90 text-sm font-semibold">
           Market Data <span className="text-[#ffc000]">Table</span>
         </div>
-        <div className="mt-2 min-w-0 w-full overflow-x-auto rounded-lg border border-white/10">
-          <table className="w-full min-w-[720px] text-sm text-left">
+        <div className="mt-2 min-w-0 w-full overflow-x-auto rounded-lg border border-white/10 [transform:scaleY(-1)]">
+          <table className="w-full min-w-[720px] text-sm text-left [transform:scaleY(-1)]">
             <thead className="border-b border-[#ffc000]">
               <tr>
                 <th className="px-3 py-3 text-left text-[#ffc000] font-semibold whitespace-nowrap">
