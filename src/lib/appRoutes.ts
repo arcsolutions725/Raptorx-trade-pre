@@ -11,17 +11,23 @@ import { normalizeTokenChain, tokenChainSlug } from "@/lib/tokenChain";
  * Full Report page for a token: `/report/<chain>/<address>` (design/report.html).
  * Same chain + address segments as the token page (`/base/0x…`), under `/report`. Reports saved
  * before RaptorX was Base-only keep their page (read only) under their own chain.
+ *
+ * `generate`: for Full Report buttons. The page then makes the report straight away when the token has
+ * none yet (`?generate=1`, ReportPageView); an existing report just opens. Without it the page waits
+ * for a second click on Generate (owner, 2026-12-04).
  */
 export function hrefForTokenReport(
   chain: string | null | undefined,
   address: string | null | undefined,
+  opts: { generate?: boolean } = {},
 ): string {
   const c = normalizeTokenChain(chain);
   const addr = (address ?? "").trim();
-  if (c && c !== "base" && addr) return `/report/${tokenChainSlug(c)}/${encodeURIComponent(addr)}`;
+  const gen = opts.generate ? "?generate=1" : "";
+  if (c && c !== "base" && addr) return `/report/${tokenChainSlug(c)}/${encodeURIComponent(addr)}${gen}`;
   const tokenHref = hrefForScreenerToken(chain, address);
   // hrefForScreenerToken falls back to the list when there is no Base token
-  return tokenHref.split("/").filter(Boolean).length === 2 ? `/report${tokenHref}` : tokenHref;
+  return tokenHref.split("/").filter(Boolean).length === 2 ? `/report${tokenHref}${gen}` : tokenHref;
 }
 
 /**

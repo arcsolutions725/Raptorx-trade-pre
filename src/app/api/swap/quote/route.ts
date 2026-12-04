@@ -12,7 +12,7 @@ import { requireActiveWallet } from "@/lib/trading/wallets";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 30; // may wait up to 20 s for an approval to be mined
+export const maxDuration = 45; // may wait up to 20 s for an approval to be mined, then a few s for 0x to see it
 
 export async function POST(request: Request) {
   return handle(async () => {

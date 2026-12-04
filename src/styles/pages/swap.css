@@ -54,6 +54,8 @@
 .rx-swap .swap__send { padding: 10px 12px; display: flex; flex-direction: column; }
 .rx-swap .swap__send-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
 .rx-swap .rx-pct button:disabled { opacity: .4; cursor: default; }
+/* the 25% / 50% / Max that filled the amount (owner, 2026-12-04), in the app's gold like the pager's current page */
+.rx-swap .rx-pct button[aria-pressed="true"] { background: var(--rx-gold-tint); border-color: var(--rx-gold-line); color: var(--rx-gold-hi); }
 .rx-swap .swap__amount { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .rx-swap .swap__amount input { flex: 1 1 auto; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; color: var(--rx-text); font-size: 24px; font-weight: 600; line-height: 1.3; }
 .rx-swap .swap__amount input::placeholder { color: var(--rx-text-3); opacity: 1; }

@@ -72,13 +72,14 @@ export function usePilotSidebar() {
     if (hadFocus) focusPilotToggle();
   }, []);
 
-  /** Claw AI 5.0 buttons: close, or open with both panes. */
+  /** Claw AI 5.0 buttons: close, or open on Claw: the top pane in full, the news report folded to its bar
+   *  below (owner, 2026-12-04: "should not open both reports together"; also how the sidebar first opens). */
   const toggle = useCallback(() => {
     if (openRef.current) {
       close();
       return;
     }
-    requestPanes("both");
+    requestPanes("news-min");
     setParked(false);
     setOpenState(true);
   }, [close, requestPanes]);

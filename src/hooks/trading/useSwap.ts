@@ -146,15 +146,16 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
           { address: quote.taker, uiOptions: NO_WALLET_WINDOW },
         );
         setStep("quoting");
-        // The server waits for the approval; retry while it's still confirming.
+        // The server waits for the approval; retry while it's still confirming, or while the quote still asks
+        // for the approval (0x hadn't seen it yet): one tap is one trade, never "try again" (owner, 2026-12-04).
         for (let i = 0; ; i++) {
           try {
             quote = await tradingApi.quote({ ...req, approvalTxHash: hash });
-            break;
+            if (quote.transaction || i >= 5) break;
           } catch (err) {
             if (i >= 5 || !(err instanceof TradingApiError) || err.code !== "UPSTREAM_UNAVAILABLE") throw err;
-            await sleep(2_000);
           }
+          await sleep(2_000);
         }
       }
       const tx = quote.transaction;

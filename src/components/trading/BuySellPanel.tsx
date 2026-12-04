@@ -224,6 +224,10 @@ function SwapForm({
     setText("");
   };
 
+  /** The 25% / 50% / Max button that filled the amount: highlighted until the amount changes (owner, 2026-12-04). */
+  const [picked, setPicked] = useState<{ pct: number; text: string } | null>(null);
+  const pickedPct = picked && picked.text === text ? picked.pct : null;
+
   const setFraction = (pct: number) => {
     if (!spendBalance) return;
     let amount = (BigInt(spendBalance.raw) * BigInt(pct)) / BigInt(100);
@@ -231,7 +235,9 @@ function SwapForm({
       const max = BigInt(spendBalance.raw) - GAS_RESERVE_WEI;
       if (amount > max) amount = max > BigInt(0) ? max : BigInt(0);
     }
-    setText(formatUnits(amount, spendBalance.decimals));
+    const next = formatUnits(amount, spendBalance.decimals);
+    setText(next);
+    setPicked({ pct, text: next });
   };
 
   const signedIn = ready && authenticated;
@@ -515,7 +521,13 @@ function SwapForm({
           {signedIn && address ? (
             <span className="rx-pct">
               {[25, 50, 100].map((p) => (
-                <button key={p} type="button" disabled={busy || !spendBalance || spendBalance.raw === "0"} onClick={() => setFraction(p)}>
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={pickedPct === p}
+                  disabled={busy || !spendBalance || spendBalance.raw === "0"}
+                  onClick={() => setFraction(p)}
+                >
                   {p === 100 ? "Max" : `${p}%`}
                 </button>
               ))}
@@ -547,6 +559,63 @@ function SwapForm({
             </b>
           </span>
         </div>
+      </div>
+
+      {/* owner, 2026-12-04: the Buy / Sell button sits right under "You send" (with the warnings it depends on and
+          its messages); what you receive is detailed below it */}
+      {livePrice && livePrice.risk.level !== "none" ? (
+        <Alert tone={danger ? "down" : "warn"}>
+          <b>{danger ? "High risk" : "Check before you trade"}</b>
+          <ul>
+            {livePrice.risk.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          {danger ? (
+            <label className="swap__accept">
+              <input type="checkbox" checked={riskAccepted} onChange={(e) => setRiskAccepted(e.target.checked)} />I understand I could lose
+              everything I trade
+            </label>
+          ) : null}
+        </Alert>
+      ) : null}
+
+      {blocked ? <Alert tone="muted">{blocked}</Alert> : null}
+      {noGas ? <Alert tone="muted">Send ETH on Base to your RaptorX wallet to start trading. It also pays the network fee.</Alert> : null}
+
+      <div className="swap__cta">
+        <button
+          type="button"
+          className="rx-btn rx-btn--primary rx-btn--l"
+          disabled={cta.disabled}
+          aria-busy={busy || undefined}
+          onClick={() => (cta.login ? logIn() : void swap.execute())}
+        >
+          {busy ? <span className="rx-spin" aria-hidden="true" /> : null}
+          {cta.label}
+        </button>
+        <button
+          type="button"
+          className="rx-icon-btn swap__wallet-btn"
+          aria-label="Wallet: deposit or withdraw"
+          title="Deposit or withdraw"
+          onClick={() => requestShellAction("deposit")}
+        >
+          <Wallet className="size-[18px]" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="swap__msg" aria-live="polite">
+        {errorText ? <p className="rx-help rx-help--error">{errorText}</p> : null}
+        {swap.error && swap.txHash ? (
+          <a className="swap__link" href={explorerTxUrl(swap.txHash)} target="_blank" rel="noopener noreferrer">
+            View the transaction
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </a>
+        ) : null}
+        {ready && !authenticated ? (
+          <p className="rx-help">You get a RaptorX wallet on Base automatically when you log in.</p>
+        ) : null}
       </div>
 
       {raw && signedIn && address && (livePrice || swap.priceLoading) && !swap.priceError ? (
@@ -611,61 +680,6 @@ function SwapForm({
           )}
         </div>
       ) : null}
-
-      {livePrice && livePrice.risk.level !== "none" ? (
-        <Alert tone={danger ? "down" : "warn"}>
-          <b>{danger ? "High risk" : "Check before you trade"}</b>
-          <ul>
-            {livePrice.risk.reasons.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-          {danger ? (
-            <label className="swap__accept">
-              <input type="checkbox" checked={riskAccepted} onChange={(e) => setRiskAccepted(e.target.checked)} />I understand I could lose
-              everything I trade
-            </label>
-          ) : null}
-        </Alert>
-      ) : null}
-
-      {blocked ? <Alert tone="muted">{blocked}</Alert> : null}
-      {noGas ? <Alert tone="muted">Send ETH on Base to your RaptorX wallet to start trading. It also pays the network fee.</Alert> : null}
-
-      <div className="swap__cta">
-        <button
-          type="button"
-          className="rx-btn rx-btn--primary rx-btn--l"
-          disabled={cta.disabled}
-          aria-busy={busy || undefined}
-          onClick={() => (cta.login ? logIn() : void swap.execute())}
-        >
-          {busy ? <span className="rx-spin" aria-hidden="true" /> : null}
-          {cta.label}
-        </button>
-        <button
-          type="button"
-          className="rx-icon-btn swap__wallet-btn"
-          aria-label="Wallet: deposit or withdraw"
-          title="Deposit or withdraw"
-          onClick={() => requestShellAction("deposit")}
-        >
-          <Wallet className="size-[18px]" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="swap__msg" aria-live="polite">
-        {errorText ? <p className="rx-help rx-help--error">{errorText}</p> : null}
-        {swap.error && swap.txHash ? (
-          <a className="swap__link" href={explorerTxUrl(swap.txHash)} target="_blank" rel="noopener noreferrer">
-            View the transaction
-            <ExternalLink className="size-3" aria-hidden="true" />
-          </a>
-        ) : null}
-        {ready && !authenticated ? (
-          <p className="rx-help">You get a RaptorX wallet on Base automatically when you log in.</p>
-        ) : null}
-      </div>
     </div>
   );
 }

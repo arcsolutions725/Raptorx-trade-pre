@@ -271,9 +271,46 @@ function feesInPayToken(ctx: SwapContext, zx: ZeroExResult): bigint {
   return sum;
 }
 
+/** True when the wallet's on-chain allowance for AllowanceHolder covers this sale. */
+async function allowanceCovers(ctx: SwapContext): Promise<boolean> {
+  try {
+    const allowance = await baseClient().readContract({
+      address: ctx.sellToken.address,
+      abi: erc20Abi,
+      functionName: "allowance",
+      args: [ctx.taker, ALLOWANCE_HOLDER],
+    });
+    return allowance >= ctx.sellAmount;
+  } catch (err) {
+    console.warn("[swap] allowance read failed:", describeError(err));
+    return false;
+  }
+}
+
+/**
+ * The firm quote right after the approval just mined. 0x reads allowances on its own node, which can be a
+ * block or two behind, so it may still report the allowance as missing: the app then said "The approval
+ * hasn't gone through yet. Try again." and every sale (and buy paid with USDC / WETH) took two taps
+ * (owner, 2026-12-04). When the allowance is there on chain, 0x gets a few seconds to catch up; if it is
+ * still behind, its transaction is used anyway (0x returns it with the allowance warning) and the wallet
+ * estimates the gas itself, since 0x couldn't simulate the swap.
+ */
+async function quoteAfterApproval(ctx: SwapContext): Promise<ZeroExResult> {
+  let zx = await zeroExQuote(zeroExRequest(ctx));
+  if (!zx.allowanceShortfall || !(await allowanceCovers(ctx))) return zx;
+  for (let i = 0; i < 3 && zx.allowanceShortfall; i++) {
+    await new Promise((r) => setTimeout(r, 1_500));
+    zx = await zeroExQuote(zeroExRequest(ctx));
+  }
+  if (zx.allowanceShortfall && zx.transaction) {
+    zx = { ...zx, allowanceShortfall: null, transaction: { ...zx.transaction, gas: null } };
+  }
+  return zx;
+}
+
 export async function createQuote(userId: string, ctx: SwapContext, approvalTxHash?: Hex): Promise<SwapQuote> {
   if (approvalTxHash) await waitForApproval(ctx, approvalTxHash);
-  const zx = await zeroExQuote(zeroExRequest(ctx));
+  const zx = approvalTxHash ? await quoteAfterApproval(ctx) : await zeroExQuote(zeroExRequest(ctx));
   const price = await buildPrice(ctx, zx);
   const quoteId = `qt_${randomUUID()}`;
   const base = { ...price, quoteId, expiresInSeconds: QUOTE_TTL_SECONDS, taker: ctx.taker };

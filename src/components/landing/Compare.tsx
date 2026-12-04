@@ -22,7 +22,8 @@ export default function Compare() {
         <h2 id="cmp-title">
           Stop following.
           <br />
-          Start knowing.
+          {/* owner, 2026-12-04: the second line in gold, the first stays white */}
+          <span className="lp-gold-t">Start knowing.</span>
         </h2>
         <p>
           Social trading cannot live with KOL pumps and dumps. Terminals are too complex and built for specific trader

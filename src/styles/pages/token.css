@@ -442,6 +442,27 @@
   background: var(--rx-gold);
   box-shadow: 0 0 10px rgba(255, 184, 0, 0.45);
 }
+/* the gold grip in the middle says "drag me" (owner, 2026-12-04) */
+.rx-tk__gutter::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  margin: -2px 0 0 -20px;
+  border-radius: 3px;
+  background: var(--rx-grip-x);
+  box-shadow: var(--rx-grip-glow);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: opacity 0.15s, transform 0.2s var(--rx-ease);
+}
+.rx-tk__gutter:is(:hover, :focus-visible, .is-active)::after {
+  opacity: 1;
+  transform: scaleX(1.25);
+}
 .rx-tk__trades {
   flex: 1 1 0;
   min-height: 0;
@@ -778,7 +799,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rx-tk__crumbs button,
-  .rx-tk__copy {
+  .rx-tk__copy,
+  .rx-tk__gutter::after {
     transition: none;
   }
 }

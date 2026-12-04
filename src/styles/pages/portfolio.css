@@ -141,7 +141,8 @@
 .rx-pf .rc__name small { font-size: 12.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-pf .rc__stats { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(var(--rx-hair), .05); }
 .rx-pf .rc__stats > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.rx-pf .rc__stats dt { font-family: var(--rx-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rx-text-3); white-space: nowrap; }
+/* the card labels in the app's gold, like the Predictions label and the swap balance (owner, 2026-12-04: "more readable") */
+.rx-pf .rc__stats dt { font-family: var(--rx-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rx-gold-hi); white-space: nowrap; }
 .rx-pf .rc__stats dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--rx-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-pf .rc__stats dd.pf-pnl { display: flex; flex-direction: column; gap: 2px; }
 .rx-pf .rc__foot { display: flex; align-items: center; gap: 8px; }
@@ -151,6 +152,9 @@
 .rx-pf .pf-rc__v { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .rx-pf .pf-rc__v b { font-size: 16px; color: var(--rx-text); }
 .rx-pf .pf-rc__v small { font-size: 12px; }
+.rx-pf .rc__name small.pf-rc__sub { white-space: normal; }
+.rx-pf .pf-rc__sub > span { white-space: nowrap; }
+.rx-pf .pf-rc__sub .pf-rc__chg { font-size: 11px; }
 
 /* prediction positions link */
 .rx-pf .pf-pm { display: flex; align-items: center; gap: 14px; padding: 16px 20px; width: 100%; text-align: left; text-decoration: none; color: inherit; cursor: pointer; transition: border-color .15s; font: inherit; }
@@ -220,6 +224,8 @@
   .rx-pf .pf-hero__ctl .rx-seg__item { justify-content: center; }
   .rx-pf .pf-tools { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .rx-pf .pf-tools .pf-wallet { grid-column: 1 / -1; }
+  /* Deposit · Withdraw side by side, Share PNL the full row under them */
+  .rx-pf .pf-tools .pf-share-btn { grid-column: 1 / -1; }
   .rx-pf .pf-tools .rx-btn { width: 100%; justify-content: center; }
   .rx-pf .pf-tools .pf-wallet .rx-btn { justify-content: space-between; }
   .rx-pf .pf-wallet .pf-menu { left: 0; right: 0; min-width: 0; }

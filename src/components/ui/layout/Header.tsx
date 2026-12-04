@@ -177,6 +177,8 @@ export default function RexHeader({
   const [accountTab, setAccountTab] = useState<"profile" | "referral">("profile");
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
+  /** The side the Deposit popup opens on ("withdraw" shell action → Withdraw) */
+  const [depositMode, setDepositMode] = useState<"deposit" | "withdraw">("deposit");
   const [showPolymarketModal, setShowPolymarketModal] = useState(false);
   /** Tab My orders opens on (account links). Unset: the dialog's own default. */
   const [ordersTab, setOrdersTab] = useState<OrdersTabKey | undefined>(
@@ -470,7 +472,8 @@ export default function RexHeader({
         setShowLoginModal(true);
         return;
       }
-      if (detail.action === "deposit") {
+      if (detail.action === "deposit" || detail.action === "withdraw") {
+        setDepositMode(detail.action);
         setShowDepositModal(true);
         return;
       }
@@ -635,7 +638,10 @@ export default function RexHeader({
                 {/* Every page (design). Hidden on phones like the design (shell-dock.css). */}
                 <button
                   type="button"
-                  onClick={() => setShowDepositModal(true)}
+                  onClick={() => {
+                    setDepositMode("deposit");
+                    setShowDepositModal(true);
+                  }}
                   className="rx-btn rx-btn--primary rx-hdr-deposit"
                   title="Deposit & Withdraw"
                 >
@@ -697,6 +703,7 @@ export default function RexHeader({
       <DepositWithdrawModal
         isOpen={showDepositModal}
         onClose={() => setShowDepositModal(false)}
+        initialMode={depositMode}
         defaultPlatform={
           pathname.startsWith("/rexmarkets/kalshi")
             ? "kalshi"

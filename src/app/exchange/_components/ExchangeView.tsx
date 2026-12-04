@@ -194,7 +194,7 @@ export default function ExchangeView({
       wnChain && wnAddress
         ? {
             chart: { href: hrefForScreenerToken(wnChain, wnAddress) },
-            onFullReport: () => router.push(hrefForTokenReport(wnChain, wnAddress)),
+            onFullReport: () => router.push(hrefForTokenReport(wnChain, wnAddress, { generate: true })),
           }
         : null,
     [wnChain, wnAddress, router],

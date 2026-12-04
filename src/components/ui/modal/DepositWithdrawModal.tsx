@@ -86,6 +86,8 @@ type DepositWithdrawModalProps = {
   onClose: () => void;
   /** When on rexmarkets, pre-select Kalshi, Polymarket, or Limitless based on current page */
   defaultPlatform?: PlatformTab;
+  /** The side it opens on (the Portfolio page's Withdraw button opens it on Withdraw). */
+  initialMode?: "deposit" | "withdraw";
 };
 
 /** Clicks inside Privy's own windows (transaction confirmation, key export) must not close the popup. */
@@ -100,6 +102,7 @@ export default function DepositWithdrawModal({
   isOpen,
   onClose,
   defaultPlatform = "crypto",
+  initialMode = "deposit",
 }: DepositWithdrawModalProps) {
   // The header passes "polymarket" as its fallback on every page outside the market venues; there the
   // popup opens on the Crypto wallet, as in the design.
@@ -109,7 +112,11 @@ export default function DepositWithdrawModal({
       ? "crypto"
       : defaultPlatform;
   const [platformTab, setPlatformTab] = useState<PlatformTab>(initialPlatform);
-  const [activeTab, setActiveTab] = useState<"deposit" | "withdraw">("deposit");
+  const [activeTab, setActiveTab] = useState<"deposit" | "withdraw">(initialMode);
+  // the popup stays mounted while closed: each opening starts on the side it was asked for
+  useEffect(() => {
+    if (isOpen) setActiveTab(initialMode);
+  }, [isOpen, initialMode]);
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
@@ -1727,6 +1734,7 @@ export default function DepositWithdrawModal({
 
         {platformTab === "crypto" ? (
           <CryptoWalletPanel
+            initialMode={initialMode}
             wallets={cryptoWallets.wallets}
             ready={cryptoWallets.ready}
             privyAuth={cryptoWallets.privyAuth}

@@ -33,6 +33,10 @@ body.is-resizing .rx-pilot .sb-pane{transition:none}
 .rx-pilot .sb-split[role="separator"]{cursor:row-resize;touch-action:none}
 .rx-pilot .sb-split[role="separator"]::before{content:"";position:absolute;left:0;right:0;top:-5px;height:11px}
 .rx-pilot .sb-split[role="separator"]:hover,.rx-pilot .sb-split[role="separator"]:focus-visible,.rx-pilot .sb-split.is-active{background:var(--rx-gold);box-shadow:0 0 10px rgba(255,184,0,.45)}
+/* the gold grip in the middle says "drag me" */
+.rx-pilot .sb-split[role="separator"]::after{content:"";position:absolute;z-index:1;top:50%;left:50%;pointer-events:none;width:40px;height:4px;margin:-2px 0 0 -20px;border-radius:3px;background:var(--rx-grip-x);box-shadow:var(--rx-grip-glow);opacity:.85;transition:opacity .15s,transform .2s var(--rx-ease)}
+.rx-pilot .sb-split[role="separator"]:is(:hover,:focus-visible,.is-active)::after{opacity:1;transform:scaleX(1.25)}
+@media (prefers-reduced-motion:reduce){.rx-pilot .sb-split[role="separator"]::after{transition:none}}
 
 /* pane header */
 .rx-pilot .sb-head{display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(18,15,11,.9);border-bottom:1px solid var(--rx-line);flex-shrink:0}

@@ -263,6 +263,8 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
   const sym = token.symbol;
   const tokenHref = hrefForScreenerToken(chain, address);
   const reportHref = hrefForTokenReport(chain, address);
+  /** The Full Report buttons: the report is made straight away when there is none yet. */
+  const reportGenHref = hrefForTokenReport(chain, address, { generate: true });
   const golden = useGoldenTeamUpdate(address, chain);
 
   /* the What's New read: the popup's, else a new one */
@@ -468,7 +470,7 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
             </div>
             <ReportHeadLinks links={token.links} explorer={explorerFor(chain, address)} />
             <div className="wnp-bar__tools">
-              <Link className="rx-btn rx-btn--report rx-btn--s" href={reportHref}>
+              <Link className="rx-btn rx-btn--report rx-btn--s" href={reportGenHref}>
                 <img className="rx-emo" src="/images/emoji/report.webp" alt="" width={16} height={16} />
                 Full Report
               </Link>
@@ -532,7 +534,7 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
               <TokenActionsCard
                 symbol={sym}
                 chart={{ href: tokenHref }}
-                onFullReport={() => router.push(reportHref)}
+                onFullReport={() => router.push(reportGenHref)}
                 className="rp-card"
               />
               {recent ? <RecentReportsCard recent={recent} className="rp-card" /> : null}

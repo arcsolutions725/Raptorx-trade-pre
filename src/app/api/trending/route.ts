@@ -3,8 +3,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { enrichWithCreation } from "@/lib/birdeyeTokenCreationInfo";
-import { applyDexMarketOverlay } from "@/lib/dexscreenerMarketData";
+import { applyDexMarketOverlay, getDexMarketData } from "@/lib/dexscreenerMarketData";
 import { shouldKeepTrendingToken } from "@/lib/trendingQuality";
+import { getMarkets, getTokenInfo } from "@/lib/trading/market";
+import type { Address } from "viem";
 
 export const dynamic = "force-dynamic";
 /** The first count of a chain's list (`count_only`) reads up to 100 upstream pages. */
@@ -1220,6 +1222,51 @@ async function fetchBirdeyeTokenOverview(
   }
 }
 
+/**
+ * A token page link (/base/<address>) when Birdeye has no overview for the token. It answers nothing
+ * for some well-traded Base tokens (DIEM, 2026-12-04: the portfolio's Trade button showed "We couldn't
+ * load this token from the URL"). The name and symbol come from the chain, price and pools from
+ * DexScreener. Only a token with a DEX market is returned, so the page has a chart and a price.
+ */
+async function tokenFromChainAndDex(address: string, chain: string): Promise<any | null> {
+  if (chain !== "base") return null;
+  const key = address.toLowerCase();
+  try {
+    const info = await getTokenInfo(key as Address);
+    if (!info) return null;
+    const [dex, markets] = await Promise.all([
+      getDexMarketData(chain, [key]).catch(() => null),
+      getMarkets([key]).catch(() => null),
+    ]);
+    const d = dex?.get(key);
+    const m = markets?.get(key);
+    const pairAddress = d?.pairAddress ?? m?.pairAddress ?? undefined;
+    const usdPrice = d?.usdPrice ?? m?.priceUsd ?? undefined;
+    if (!pairAddress || usdPrice == null) return null;
+    return {
+      chainId: chain,
+      tokenAddress: info.address,
+      name: info.name,
+      uniqueName: null,
+      symbol: info.symbol,
+      decimals: info.decimals,
+      logo: d?.logo ?? info.logoUrl ?? undefined,
+      usdPrice,
+      marketCap: d?.marketCap,
+      liquidityUsd: m?.liquidityUsd ?? undefined,
+      pricePercentChange: { "24h": d?.windows?.priceChange?.["24h"] ?? m?.change24hPct ?? undefined },
+      volumePercentChange: { "24h": undefined },
+      totalVolume: { "24h": d?.windows?.volume?.["24h"] },
+      createdAt: m?.pairCreatedAt ? Math.floor(m.pairCreatedAt.getTime() / 1000) : undefined,
+      // No pairAddress, as with Birdeye's answer: the token page charts a row's pool first, and DexScreener's
+      // batch answer is one pool, not always the deepest (DIEM: $165k of ~$14M). The page finds the main pool.
+    };
+  } catch (error) {
+    console.warn("Token lookup from chain + DexScreener failed:", error);
+    return null;
+  }
+}
+
 // ------- Search Handler -------
 async function handleTokenSearch(opts: {
   search_query: string;
@@ -1249,11 +1296,15 @@ async function handleTokenSearch(opts: {
       const q = search_query.trim();
       const targetChain = chain;
       // Only Base contracts: anything else can't be found here.
-      const tokenData = /^0x[a-fA-F0-9]{40}$/.test(q)
+      const isContract = /^0x[a-fA-F0-9]{40}$/.test(q);
+      const tokenData = isContract
         ? await fetchBirdeyeTokenOverview(q, targetChain, apiKey)
         : null;
+      const fallback = isContract && !tokenData ? await tokenFromChainAndDex(q, targetChain) : null;
 
-      if (!tokenData) {
+      if (fallback) {
+        searchResults = [fallback];
+      } else if (!tokenData) {
         return NextResponse.json({
           items: [],
           uniqueCount: 0,
@@ -1267,10 +1318,9 @@ async function handleTokenSearch(opts: {
           searchResults: true,
           message: `No token found for address: ${search_query}`,
         });
+      } else {
+        searchResults = [normalizeBirdeyeTokenOverview(tokenData, targetChain)];
       }
-
-      const searchResult = normalizeBirdeyeTokenOverview(tokenData, targetChain);
-      searchResults = [searchResult];
     } else if (search_type === "ticker") {
       const page = await tickerSearchRowsFromBirdeyeV3Paged(
         search_query,

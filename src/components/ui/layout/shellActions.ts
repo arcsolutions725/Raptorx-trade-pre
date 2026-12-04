@@ -9,6 +9,7 @@ export const RX_SHELL_ACTION_EVENT = "rx:shell-action";
 
 /** "pilot": open/close the page's Rex Pilot sidebar (the Header's Claw AI 5.0 handler), e.g. from the token bar.
  *  "deposit": the Header's Deposit popup (log in first when signed out), e.g. from the Portfolio page.
+ *  "withdraw": the same popup opened on Withdraw (the Portfolio page's Withdraw button).
  *  "missions" / "leaderboard": the Header's Daily missions / Leaderboard popups (log in first when signed out),
  *  e.g. from the Footer's dock.
  *  "referrals": the account popup opened on its Referrals tab (e.g. the missions popup's "Get link"). */
@@ -18,6 +19,7 @@ export type RxShellAction =
   | "exchange"
   | "pilot"
   | "deposit"
+  | "withdraw"
   | "missions"
   | "leaderboard";
 

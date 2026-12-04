@@ -427,7 +427,7 @@ function TableRowBase({
   /* Designer's flow (design/js/app.js, pages.js): Full Report opens the token's Full Report page in a
      new tab; Trade opens the Exchange page on this token. */
   const reportHref = token.tokenAddress
-    ? hrefForTokenReport("base", token.tokenAddress)
+    ? hrefForTokenReport("base", token.tokenAddress, { generate: true })
     : null;
   const tradeHref = token.tokenAddress
     ? hrefForExchange({ to: token.tokenAddress })

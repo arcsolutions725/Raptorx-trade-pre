@@ -160,7 +160,7 @@ export default function RexMarketsReportData({
   }, [onParkBoth, marketsDataMinimized]);
 
   // Pane state asked for from outside: a parked tab (that pane expanded, the other minimized) or the
-  // Claw AI 5.0 toggle (both).
+  // Claw AI 5.0 toggle (Claw in full, the news report folded).
   useEffect(() => {
     if (!paneRequest) return;
     setMarketsDataMinimized(paneRequest.state === "pilot-min");

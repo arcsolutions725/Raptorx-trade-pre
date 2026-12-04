@@ -36,6 +36,10 @@
   --rx-gold-ink:#1A1206;
   --rx-gold-tint:#221A08;
   --rx-gold-line:#4C3A13;
+  /* the gold grip on every resize line (owner, 2026-12-04: "handles in classy gold"), upright and flat */
+  --rx-grip-y:linear-gradient(180deg,#FFE29A,#FFB800 55%,#C98A00);
+  --rx-grip-x:linear-gradient(90deg,#FFE29A,#FFB800 55%,#C98A00);
+  --rx-grip-glow:0 0 0 1px rgba(10,8,6,.85),0 0 10px rgba(255,184,0,.35);
   --rx-crimson:#C8102E;
   --rx-ember:#FF6A13;
   --rx-ember-tint:#22110A;

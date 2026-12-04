@@ -204,7 +204,7 @@ export default function Features() {
           <div className="bx__t bx__t--row">
             <img src="/landing/ic-layout.webp" alt="" width={44} height={44} loading="lazy" decoding="async" />
             <div>
-              <b>Your terminal, your layout</b>
+              <b>Your AI, Your Layout</b>
               <span>Drag the panels, minimise what you don&apos;t need, keep the chart full width when it matters.</span>
             </div>
           </div>

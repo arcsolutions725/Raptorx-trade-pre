@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowRight, Check, ChevronDown, Plus, Share, Wallet } from "lucide-react";
+import { ArrowRight, ArrowUpFromLine, Check, ChevronDown, Plus, Share, Wallet } from "lucide-react";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
 import { ACCOUNT_HUB, TRADE_HISTORY_HREF } from "@/lib/appRoutes";
@@ -325,8 +325,13 @@ export default function PortfolioView() {
                   <Wallet className="size-3.5" aria-hidden="true" />
                   Deposit
                 </button>
+                {/* owner, 2026-12-04: Withdraw beside Deposit (the same popup, opened on Withdraw) */}
+                <button className="rx-btn rx-btn--secondary" type="button" onClick={() => requestShellAction("withdraw")}>
+                  <ArrowUpFromLine className="size-3.5" aria-hidden="true" />
+                  Withdraw
+                </button>
                 <button
-                  className="rx-btn rx-btn--primary"
+                  className="rx-btn rx-btn--primary pf-share-btn"
                   type="button"
                   onClick={() => setShare("ALL")}
                   disabled={!traded}
@@ -575,14 +580,24 @@ export default function PortfolioView() {
                                 <TokenLogo row={r} size={40} />
                                 <span>
                                   <b>${r.token.symbol}</b>
-                                  <small>
-                                    {amtFmt(Number(r.amount.amount))} · {r.priceUsd != null ? priceFmt(r.priceUsd) : "—"}
+                                  <small className="pf-rc__sub">
+                                    <span>
+                                      {amtFmt(Number(r.amount.amount))} · {r.priceUsd != null ? priceFmt(r.priceUsd) : "—"}
+                                    </span>
+                                    {/* the price's 24h move, small and in brackets beside the price, so it isn't read
+                                        as the position's PNL (owner, 2026-12-04); it wraps under the price, whole,
+                                        when the card is too narrow */}
+                                    {c != null ? (
+                                      <>
+                                        {" "}
+                                        <span className={`pf-rc__chg rx-num ${c >= 0 ? "up" : "down"}`}>({pct(c)} 24h)</span>
+                                      </>
+                                    ) : null}
                                   </small>
                                 </span>
                               </Link>
                               <span className="pf-rc__v">
                                 <b className="rx-num">{r.valueUsd != null ? usd(r.valueUsd) : "—"}</b>
-                                {c != null ? <small className={`rx-num ${c >= 0 ? "up" : "down"}`}>{pct(c)} 24h</small> : null}
                               </span>
                             </div>
                             <dl className="rc__stats">

@@ -45,6 +45,8 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 .rx-ss .ss-panes[data-cols][data-state="ex"] .ss-pane--rep,.rx-ss .ss-panes[data-cols][data-state="rep"] .ss-pane--ex{flex:0 0 44px;min-height:0}
 .rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]{cursor:col-resize}
 .rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]::before{left:-5px;right:auto;top:0;bottom:0;width:11px;height:auto}
+.rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]::after{width:4px;height:40px;margin:-20px 0 0 -2px;border-radius:3px;background:var(--rx-grip-y);box-shadow:var(--rx-grip-glow);opacity:.85;transition:opacity .15s,transform .2s var(--rx-ease)}
+.rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]:is(:hover,:focus-visible,.is-active)::after{transform:scaleY(1.25)}
 .rx-ss .ss-panes[data-cols] .sb-min{flex:1 1 auto;min-height:0;padding:0;background:rgba(18,15,11,.9)}
 .rx-ss .ss-panes[data-cols] .sb-min .ss-close{display:none}
 .rx-ss .ss-panes[data-cols] .sb-min .sb-bar{flex-direction:column;justify-content:flex-start;gap:12px;width:100%;padding:14px 0;border-radius:0;font-size:13px}
@@ -267,7 +269,7 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
   .rx-ss .ss-ind__grid{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
-  .rx-ss .ss-pane,.rx-ss .ss-tw{transition:none}
+  .rx-ss .ss-pane,.rx-ss .ss-tw,.rx-ss .ss-panes[data-cols] > .sb-split[role="separator"]::after{transition:none}
   .rx-ss .ss-caret{animation:none}
   .rx-ss .ss-nav__menu{animation:none}
 }
@@ -291,8 +293,8 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
   .rx-screener .rx-sb-edge::after{content:"";position:absolute;top:0;bottom:0;left:5px;width:1px;background:transparent;transition:background .15s,box-shadow .15s}
   .rx-screener .rx-sb-edge:hover::after,.rx-screener .rx-sb-edge:focus-visible::after,.rx-screener .rx-sb-edge.is-active::after{background:var(--rx-gold);box-shadow:0 0 10px rgba(255,184,0,.45)}
   /* the grip in the middle says "drag me" (design components.css .gutter--x::after) */
-  .rx-screener .rx-sb-edge::before{content:"";position:absolute;z-index:1;top:50%;left:50%;width:4px;height:36px;margin:-18px 0 0 -2px;border-radius:3px;background:var(--rx-line-strong);transition:background .15s}
-  .rx-screener .rx-sb-edge:hover::before,.rx-screener .rx-sb-edge:focus-visible::before,.rx-screener .rx-sb-edge.is-active::before{background:var(--rx-gold-hi)}
+  .rx-screener .rx-sb-edge::before{content:"";position:absolute;z-index:1;top:50%;left:50%;width:4px;height:40px;margin:-20px 0 0 -2px;border-radius:3px;background:var(--rx-grip-y);box-shadow:var(--rx-grip-glow);opacity:.85;transition:opacity .15s,transform .2s var(--rx-ease)}
+  .rx-screener .rx-sb-edge:hover::before,.rx-screener .rx-sb-edge:focus-visible::before,.rx-screener .rx-sb-edge.is-active::before{opacity:1;transform:scaleY(1.25)}
   /* desktop token page: no close (design token.html: .sheet-close is phones only); minimize both to park */
   .rx-screener .rx-ss[data-token-view] .ss-panes .ss-close,.rx-screener .rx-ss[data-token-view] .ss-float-close{display:none}
 }

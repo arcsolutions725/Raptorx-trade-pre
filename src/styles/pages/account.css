@@ -164,7 +164,7 @@
 .rx-acct .rc__stats > .rc__half { grid-column: span 3; }
 .rx-acct .rc__stats > .rc__wide { grid-column: span 4; }
 .rx-acct .rc__stats > .rc__full { grid-column: 1 / -1; }
-.rx-acct .rc__stats dt { font-family: var(--rx-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rx-text-3); white-space: nowrap; }
+.rx-acct .rc__stats dt { font-family: var(--rx-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rx-gold-hi); white-space: nowrap; } /* gold, as on the portfolio cards */
 .rx-acct .rc__stats dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--rx-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-acct .rc__stats dd .rx-badge { max-width: 100%; }
 .rx-acct .rc__foot { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
