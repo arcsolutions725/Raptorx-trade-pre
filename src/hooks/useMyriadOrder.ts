@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import { BigNumber } from "ethers";
 import type { providers } from "ethers";
 import { useWallets, usePrivy } from "@privy-io/react-auth";
+import { moveToChain } from "@/lib/wallet/evmChain";
 import {
   getMyriadOrderDomain,
   getMyriadOrderEip712Types,
@@ -17,7 +18,6 @@ import { ensureErc20AllowanceForSpender } from "@/lib/myriad/ensureErc20Allowanc
 import { ensureErc1155OperatorForMarket } from "@/lib/myriad/ensureOutcomeTokenApproval";
 import { MYRIAD_PREDICTION_MARKET_BSC } from "@/lib/myriad/predictionMarket";
 import { resolveMyriadConditionalTokensForMarket } from "@/lib/myriad/resolveConditionalTokensAddress";
-import { waitForEthersProviderChainId } from "@/lib/myriad/bscWalletTx";
 import { formatMyriadTradeError } from "@/lib/myriad/formatMyriadTradeError";
 
 export type MyriadTimeInForce = "GTC" | "GTD" | "FOK" | "FAK";
@@ -115,38 +115,17 @@ export function useMyriadOrder(ethersSigner: providers.JsonRpcSigner | null) {
         return { success: false, error: "Invalid size or price" };
       }
 
-      const wallet = wallets.find((w) => w.address === user?.wallet?.address);
-      if (wallet) {
-        const cid = wallet.chainId;
-        const onBsc =
-          cid === `eip155:${MYRIAD_ORDER_BOOK_CHAIN_ID}` ||
-          cid === String(MYRIAD_ORDER_BOOK_CHAIN_ID);
-        if (!onBsc) {
-          try {
-            await wallet.switchChain(MYRIAD_ORDER_BOOK_CHAIN_ID);
-            await new Promise((r) => setTimeout(r, 400));
-          } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
-            return {
-              success: false,
-              error: `Switch to BNB Smart Chain to sign this order. (${msg})`,
-            };
-          }
-        }
-      }
-
-      const ethProv = ethersSigner.provider as providers.Web3Provider | undefined;
-      const onBscProvider = await waitForEthersProviderChainId(
-        ethProv,
-        MYRIAD_ORDER_BOOK_CHAIN_ID
-      );
-      if (!onBscProvider) {
-        return {
-          success: false,
-          error:
-            "Your wallet must be on BNB Smart Chain to trade the order book. Switch network and try again.",
-        };
-      }
+      const wallet =
+        wallets.find((w) => w.address === user?.wallet?.address) ??
+        wallets.find((w) => w.walletClientType === "privy");
+      // the wallet and the provider this signer uses, both on BNB Chain (lib/wallet/evmChain: Privy 3 left the
+      // provider on Polygon, so the first click stalled 12 s and failed)
+      const moved = await moveToChain(MYRIAD_ORDER_BOOK_CHAIN_ID, {
+        wallet,
+        signer: ethersSigner,
+        chainName: "BNB Smart Chain",
+      });
+      if (!moved.ok) return { success: false, error: moved.error };
 
       const traderAddress = await ethersSigner.getAddress();
       const priceWei = params.priceWei ?? myriadPriceToWeiString(price);

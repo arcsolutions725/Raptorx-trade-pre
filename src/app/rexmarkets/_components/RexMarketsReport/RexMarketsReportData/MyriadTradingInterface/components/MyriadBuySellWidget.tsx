@@ -22,7 +22,7 @@ import { AmountField, PriceWell, SideSeg, TicketHead } from "../../shared/market
 import "@/styles/pages/market-venues-b.css";
 import {
   myriadBuyShareAmountWeiFromUsd,
-  myriadPriceToWeiString,
+  myriadLimitPriceWeiFromCents,
   myriadSharesToWeiString,
 } from "@/lib/myriad/orderBookEip712";
 
@@ -238,14 +238,18 @@ export default function MyriadBuySellWidget({
     let price: number;
     let priceWei: string;
 
+    // Myriad only takes whole cents ("price must be a whole number of cents… an off-tick price is rejected
+    // with 400", docs order-book-api): 2% past the best price, rounded up for a buy and down for a sell.
+    let cents: number;
     if (activeTab === "buy") {
       const base = bestAsk ?? refPrice;
-      price = Math.min(0.99, Math.max(0.01, base * 1.02));
+      cents = Math.min(99, Math.max(1, Math.ceil(base * 102 - 1e-9)));
     } else {
       const base = bestBid ?? refPrice;
-      price = Math.max(0.01, Math.min(0.99, base * 0.98));
+      cents = Math.max(1, Math.min(99, Math.floor(base * 98 + 1e-9)));
     }
-    priceWei = myriadPriceToWeiString(price);
+    price = cents / 100;
+    priceWei = myriadLimitPriceWeiFromCents(cents);
 
     if (priceWei === "0" || !Number.isFinite(price) || price <= 0 || price >= 1) {
       showErrorNotification("Invalid price", "Could not determine a valid price.");

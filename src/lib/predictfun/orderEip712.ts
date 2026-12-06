@@ -104,6 +104,18 @@ export function predictFunExchangeAddress(
   return flags.isYieldBearing ? a.YIELD_BEARING_CTF_EXCHANGE : a.CTF_EXCHANGE;
 }
 
+/** NegRiskAdapter of a negative-risk market (the yield-bearing one for yield-bearing markets); same addresses as
+ *  the SDK (predictFunRedeem's Kernel table keeps the redeem calls). */
+const PREDICT_FUN_NEG_RISK_ADAPTERS: Record<PredictFunChainId, { standard: string; yieldBearing: string }> = {
+  56: { standard: "0xc3Cf7c252f65E0d8D88537dF96569AE94a7F1A6E", yieldBearing: "0x41dCe1A4B8FB5e6327701750aF6231B7CD0B2A40" },
+  97: { standard: "0x285c1B939380B130D7EBd09467b93faD4BA623Ed", yieldBearing: "0xb74aea04bdeBE912Aa425bC9173F9668e6f11F99" },
+};
+
+export function predictFunNegRiskAdapterAddress(chainId: PredictFunChainId, isYieldBearing: boolean): string {
+  const a = PREDICT_FUN_NEG_RISK_ADAPTERS[chainId];
+  return isYieldBearing ? a.yieldBearing : a.standard;
+}
+
 export function predictFunConditionalTokensAddress(
   chainId: PredictFunChainId,
   flags: PredictFunMarketFlags

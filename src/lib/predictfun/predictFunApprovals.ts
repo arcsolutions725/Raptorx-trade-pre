@@ -3,6 +3,7 @@ import {
   PREDICT_FUN_ADDRESSES_BY_CHAIN_ID,
   predictFunConditionalTokensAddress,
   predictFunExchangeAddress,
+  predictFunNegRiskAdapterAddress,
   type PredictFunChainId,
   type PredictFunMarketFlags,
 } from "@/lib/predictfun/orderEip712";
@@ -88,6 +89,27 @@ async function ensureErc1155Approval(
   await tx.wait(1);
 }
 
+/**
+ * Outcome tokens for the market's NegRiskAdapter. Negative-risk markets need it to sell ("the exchange moves your
+ * outcome tokens through it") and to redeem (dev.predict.fun/trading/approvals); it was never set.
+ */
+export async function ensurePredictFunNegRiskAdapterApproval(args: {
+  signer: providers.JsonRpcSigner;
+  chainId: PredictFunChainId;
+  owner: string;
+  isYieldBearing: boolean;
+  predictAccount: string | null;
+}): Promise<void> {
+  const ctf = predictFunConditionalTokensAddress(args.chainId, { isNegRisk: true, isYieldBearing: args.isYieldBearing });
+  await ensureErc1155Approval(
+    args.signer,
+    utils.getAddress(args.owner),
+    ctf,
+    predictFunNegRiskAdapterAddress(args.chainId, args.isYieldBearing),
+    args.predictAccount ? utils.getAddress(args.predictAccount) : null
+  );
+}
+
 /** USDT (buy) and conditional tokens (sell) approvals for maker address (EOA or Predict Account). */
 export async function ensurePredictFunTradeApprovals(args: {
   signer: providers.JsonRpcSigner;
@@ -125,4 +147,13 @@ export async function ensurePredictFunTradeApprovals(args: {
     exchange,
     predictAccount
   );
+  if (args.marketFlags.isNegRisk) {
+    await ensurePredictFunNegRiskAdapterApproval({
+      signer: args.signer,
+      chainId: args.chainId,
+      owner: maker,
+      isYieldBearing: args.marketFlags.isYieldBearing,
+      predictAccount,
+    });
+  }
 }

@@ -10,6 +10,7 @@ import {
   type PredictFunChainId,
 } from "@/lib/predictfun/orderEip712";
 import type { PredictFunPositionRedeemParams } from "@/lib/predictfun/parsePredictFunRedeem";
+import { ensurePredictFunNegRiskAdapterApproval } from "@/lib/predictfun/predictFunApprovals";
 
 const ZERO_HASH = `0x${"0".repeat(64)}` as const;
 const EXECUTION_MODE = ZERO_HASH;
@@ -84,6 +85,14 @@ export async function redeemPredictFunPositions(
     const adapterAddress = isYieldBearing
       ? extra.YIELD_BEARING_NEG_RISK_ADAPTER
       : extra.NEG_RISK_ADAPTER;
+    // "Merge or redeem: outcome tokens for NegRiskAdapter" (dev.predict.fun/trading/approvals); it was never set
+    await ensurePredictFunNegRiskAdapterApproval({
+      signer,
+      chainId,
+      owner: predictAccount ?? (await signer.getAddress()),
+      isYieldBearing,
+      predictAccount,
+    });
     const iface = new utils.Interface(NEG_RISK_REDEEM_ABI);
     const amounts = negRiskAmounts(indexSet, amountWei);
     const innerCalldata = iface.encodeFunctionData("redeemPositions", [

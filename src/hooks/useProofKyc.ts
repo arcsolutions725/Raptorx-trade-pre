@@ -58,8 +58,9 @@ export function useProofKyc(
       });
       queryClient.setQueryData(["proof-verify", solanaAddress], false);
       window.location.href = deepLink;
-    } catch (_) {
-      // Let caller show error (e.g. user rejected signature)
+    } catch (err) {
+      // the callers show it ("Verify now" did nothing visible when signing failed)
+      throw err instanceof Error ? err : new Error("Could not start verification. Try again.");
     }
   }, [solanaAddress, signProofMessage, queryClient]);
 

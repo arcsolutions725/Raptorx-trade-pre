@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect, useId } from "react";
 import { formatPrice } from "@/utils/polymarketTrading";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
+import { moveToChain } from "@/lib/wallet/evmChain";
 import { utils, BigNumber, providers } from "ethers";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import DepositWithdrawModal from "@/components/ui/modal/DepositWithdrawModal";
@@ -177,8 +178,9 @@ export default function PredictFunBuySellWidget({
   const { wallets, ready: walletsReady } = useWallets();
   const { ethersSigner } = useWallet();
 
+  // Privy 3's `user.wallet` is the first verified wallet, which can be a Solana one: only an Ethereum address here
   const privyEvmAddress =
-    authenticated && privyUser?.wallet?.address
+    authenticated && privyUser?.wallet?.address && privyUser.wallet.chainType !== "solana"
       ? (privyUser.wallet.address as `0x${string}`)
       : undefined;
 
@@ -419,17 +421,13 @@ export default function PredictFunBuySellWidget({
     const chainId = (cfg.chainId === 97 ? 97 : 56) as PredictFunChainId;
     const isTestnet = Boolean(cfg.isTestnet);
 
-    if (wallet) {
-      const cid = wallet.chainId;
-      const onChain = cid === `eip155:${chainId}` || cid === String(chainId);
-      if (!onChain) {
-        await wallet.switchChain(chainId);
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
+    // the wallet and the provider `signer` uses, both on BNB Chain (lib/wallet/evmChain: Privy 3 left the provider
+    // on Polygon, so the allowance check and signing went to the wrong chain and only a retry worked)
+    const moved = await moveToChain(chainId, { wallet, signer, chainName: "BNB Smart Chain" });
+    if (!moved.ok) throw new Error(moved.error);
 
     return { chainId, isTestnet };
-  }, [wallet]);
+  }, [wallet, signer]);
 
 
   const handleRedeem = useCallback(async () => {

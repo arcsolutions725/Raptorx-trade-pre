@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 
-const DFLOW_METADATA_BASE =
-  process.env.DFLOW_METADATA_API_BASE ||
-  "https://b.prediction-markets-api.dflow.net";
+import { DFLOW_METADATA_API_BASE, DFLOW_TIMEOUT_MS, dflowHeaders } from "@/lib/kalshi/dflow";
 
 /**
  * GET /api/kalshi/dflow-market?ticker=...
@@ -26,19 +24,17 @@ export async function GET(request: NextRequest) {
     const apiKey = process.env.DFLOW_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
-        { error: "DFlow API key not configured" },
+        { error: "Kalshi trading isn't set up yet (DFLOW_API_KEY is missing)." },
         { status: 500 }
       );
     }
 
-    const url = `${DFLOW_METADATA_BASE}/api/v1/market/${encodeURIComponent(ticker)}`;
+    const url = `${DFLOW_METADATA_API_BASE}/api/v1/market/${encodeURIComponent(ticker)}`;
     const response = await fetch(url, {
       method: "GET",
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
+      headers: dflowHeaders(DFLOW_METADATA_API_BASE),
       cache: "no-store",
+      signal: AbortSignal.timeout(DFLOW_TIMEOUT_MS),
     });
 
     if (!response.ok) {

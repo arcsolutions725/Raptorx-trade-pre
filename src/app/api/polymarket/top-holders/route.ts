@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
+import { POLYMARKET_DATA_API, toV1Holder } from "@/lib/polymarket/dataApiV2";
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,7 +26,8 @@ export async function GET(request: NextRequest) {
     // Use Polymarket Data API for holders
     // Endpoint: https://data-api.polymarket.com/holders
     // The market parameter should be a condition ID (0x-prefixed 64-hex string)
-    const holdersUrl = `https://data-api.polymarket.com/holders?market=${encodeURIComponent(market)}&limit=${limit}`;
+    // Data API v2 (v1 /holders answers 410): `condition` instead of `market`
+    const holdersUrl = `${POLYMARKET_DATA_API}/v2/holders?condition=${encodeURIComponent(market)}&limit=${limit}`;
     
     const response = await fetch(holdersUrl, {
       method: "GET",
@@ -46,7 +48,14 @@ export async function GET(request: NextRequest) {
       throw new Error(`Polymarket Data API returned ${response.status}: ${errorText}`);
     }
 
-    const data = await response.json();
+    // v2: `{ data: [{ token_id, holders: [...] }] }` in snake_case; holders carry their outcome_index
+    const body = await response.json();
+    const tokens: { holders?: Record<string, unknown>[] }[] = Array.isArray(body?.data) ? body.data : [];
+    const allHolders = tokens.flatMap((t) => (t.holders ?? []).map(toV1Holder));
+    const data = [
+      { holders: allHolders.filter((h) => h.outcomeIndex === 0) },
+      { holders: allHolders.filter((h) => h.outcomeIndex !== 0) },
+    ];
 
 
     // Parse the response from Polymarket Data API

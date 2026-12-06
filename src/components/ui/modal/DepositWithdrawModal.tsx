@@ -60,6 +60,7 @@ import {
   MYRIAD_BNB_WITHDRAW_GAS_RESERVE_BNB,
 } from "@/hooks/useMyriadBscBalances";
 import { formatCurrency } from "@/utils/format";
+import { moveToChain, type Eip1193 } from "@/lib/wallet/evmChain";
 
 const SOLANA_RPC =
   process.env.NEXT_PUBLIC_HELIUS_RPC_URL ||
@@ -495,7 +496,9 @@ export default function DepositWithdrawModal({
           transaction: txBytes,
           wallet: privySolanaWallet,
           chain: "solana:mainnet",
-          options: { uiOptions: { showWalletUIs: true } },
+          // without it Privy throws "confirmation timed out" after 10 s although the transfer was sent,
+          // and a retry would send it twice
+          options: { uiOptions: { showWalletUIs: true }, optimisticBroadcast: true },
         });
         const sigBytes = result.signature;
         if (!sigBytes?.length) throw new Error("No signature from Privy");
@@ -660,7 +663,9 @@ export default function DepositWithdrawModal({
           transaction: txBytes,
           wallet: privySolanaWallet,
           chain: "solana:mainnet",
-          options: { uiOptions: { showWalletUIs: true } },
+          // without it Privy throws "confirmation timed out" after 10 s although the transfer was sent,
+          // and a retry would send it twice
+          options: { uiOptions: { showWalletUIs: true }, optimisticBroadcast: true },
         });
       } else if (solanaSource === "phantom") {
         const provider =
@@ -778,22 +783,19 @@ export default function DepositWithdrawModal({
         throw new Error("Wallet provider not available. Please connect your wallet.");
       }
 
-      // Ensure wallet is on Base before sending USDC (Limitless uses Base).
-      // Per Privy React docs (https://docs.privy.io/wallets/using-wallets/ethereum/switch-chain),
-      // use the wallet's switchChain method — do not use provider.request('wallet_switchEthereumChain')
-      // as that is for React Native and can cause "handleSwitchEthereumChain" errors in React.
-      const walletWithSwitch = wallet as { chainId?: string | number; switchChain?: (chainId: number) => Promise<void> };
-      const currentChainId = walletWithSwitch.chainId;
-      const isOnBase =
-        currentChainId === base.id ||
-        currentChainId === `eip155:${base.id}` ||
-        currentChainId === String(base.id);
-      if (!isOnBase) {
-        if (typeof walletWithSwitch.switchChain !== "function") {
-          throw new Error("Cannot switch chain. Please switch your wallet to Base (Chain ID 8453) manually and try again.");
-        }
-        await walletWithSwitch.switchChain(base.id);
+      // The wallet AND this provider on Base (Limitless uses Base). Privy 3: `switchChain` alone leaves a provider
+      // fetched before it on the old chain, so viem refused the transfer ("chain mismatch") until a retry;
+      // Privy 3.52's embedded provider handles `wallet_switchEthereumChain` itself (lib/wallet/evmChain).
+      const walletWithSwitch = wallet as { chainId?: string; switchChain?: (chainId: number) => Promise<void> };
+      if (typeof walletWithSwitch.switchChain !== "function") {
+        throw new Error("Cannot switch chain. Please switch your wallet to Base (Chain ID 8453) manually and try again.");
       }
+      const moved = await moveToChain(base.id, {
+        wallet: walletWithSwitch as { chainId?: string; switchChain: (chainId: number) => Promise<void> },
+        provider: provider as Eip1193,
+        chainName: "Base",
+      });
+      if (!moved.ok) throw new Error(moved.error);
 
       const client = createWalletClient({
         account: eoaAddress as `0x${string}`,

@@ -53,7 +53,11 @@ const SOL_DECIMALS = 9;
 const FEE_BUFFER_SOL = 0.005;
 const OUTCOME_DECIMALS = 6;
 const DEFAULT_SLIPPAGE_BPS = 100;
-const SOLANA_RPC = "https://mainnet.helius-rpc.com/?api-key=HELIUS_API_KEY";
+/** The injected-wallet fallback's RPC (was a placeholder URL that could never connect). */
+const SOLANA_RPC =
+  process.env.NEXT_PUBLIC_HELIUS_RPC_URL ||
+  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
+  "https://api.mainnet-beta.solana.com";
 
 type BuySellWidgetProps = {
   currentYesPrice: number;
@@ -260,7 +264,12 @@ export default function BuySellWidget({
   }, [kalshiPositions, selectedMarketTicker, selectedOutcome]);
 
   // Fetch DFlow market outcome mints by ticker
-  const { data: dflowMarket, isLoading: isLoadingDflowMarket } = useQuery({
+  const {
+    data: dflowMarket,
+    isLoading: isLoadingDflowMarket,
+    isError: dflowMarketFailed,
+    error: dflowMarketError,
+  } = useQuery({
     queryKey: ["dflow-market", selectedMarketTicker],
     queryFn: async () => {
       if (!selectedMarketTicker) return null;
@@ -367,6 +376,10 @@ export default function BuySellWidget({
           chain: "solana:mainnet",
           options: {
             uiOptions: { showWalletUIs: true },
+            // Privy's embedded wallet otherwise waits only 10 s for confirmation and then throws "Transaction
+            // confirmation timed out" although the order was sent: the app said "Order failed" and a retry placed
+            // a second order. The DFlow status check below follows the order instead.
+            optimisticBroadcast: true,
           },
         });
         const sigBytes = result.signature;
@@ -443,22 +456,30 @@ export default function BuySellWidget({
     ],
   );
 
+  /** Follows the order on DFlow. With lastValidBlockHeight a dropped transaction comes back "expired"
+   *  instead of 404 until the end (https://pond.dflow.net/resources/trading-api/order/order-status). */
   const pollOrderStatus = useCallback(
     async (
       signature: string,
-    ): Promise<{ status: string; fills?: unknown[] }> => {
+      lastValidBlockHeight?: number | string | null,
+    ): Promise<{ status: string; fills?: unknown[]; reverts?: unknown[] }> => {
       const maxAttempts = 30;
+      const qs = new URLSearchParams({ signature });
+      if (lastValidBlockHeight != null && String(lastValidBlockHeight) !== "") {
+        qs.set("lastValidBlockHeight", String(lastValidBlockHeight));
+      }
       for (let i = 0; i < maxAttempts; i++) {
-        const res = await fetch(
-          `/api/kalshi/dflow-order-status?signature=${encodeURIComponent(signature)}`,
-        );
-        if (!res.ok) {
+        const res = await fetch(`/api/kalshi/dflow-order-status?${qs.toString()}`, {
+          signal: AbortSignal.timeout(20_000),
+        }).catch(() => null);
+        if (!res || !res.ok) {
           await new Promise((r) => setTimeout(r, 2000));
           continue;
         }
         const data = (await res.json()) as {
           status: string;
           fills?: unknown[];
+          reverts?: unknown[];
         };
         if (
           data.status === "closed" ||
@@ -645,9 +666,11 @@ export default function BuySellWidget({
 
       const orderRes = await fetch(
         `/api/kalshi/dflow-order?${params.toString()}`,
+        { signal: AbortSignal.timeout(30_000) },
       );
-      const orderData = (await orderRes.json()) as {
+      const orderData = (await orderRes.json().catch(() => ({}))) as {
         transaction?: string;
+        lastValidBlockHeight?: number | string;
         code?: string;
         msg?: string;
         error?: string;
@@ -735,8 +758,19 @@ export default function BuySellWidget({
         "Transaction submitted. Confirming...",
       );
 
-      const statusData = await pollOrderStatus(signature);
-      if (statusData.status === "closed") {
+      const statusData = await pollOrderStatus(signature, orderData.lastValidBlockHeight);
+      // "closed" with no fills: nothing was bought or sold and DFlow returned the input
+      if (statusData.status === "closed" && !(statusData.fills?.length ?? 0)) {
+        showErrorNotification(
+          "Order not filled",
+          "Nothing was traded at this price, so your funds were returned. Try again or change the amount.",
+        );
+        if (solanaAddress) {
+          queryClient.invalidateQueries({
+            queryKey: ["dflow-positions", solanaAddress],
+          });
+        }
+      } else if (statusData.status === "closed") {
         setSize("");
         setLimitPrice("");
         showSuccessNotification(
@@ -868,6 +902,11 @@ export default function BuySellWidget({
       if (!limitPrice) return "Enter limit price";
       if (!isValidPriceCents(parseInt(limitPrice))) return "Price 1–99¢";
     }
+    // the market's trading data didn't load: say so instead of "Loading market..." forever
+    if (selectedMarketTicker && dflowMarketFailed)
+      return dflowMarketError instanceof Error && dflowMarketError.message
+        ? `Market unavailable for trading: ${dflowMarketError.message}`
+        : "Market unavailable for trading";
     if (selectedMarketTicker && (isLoadingDflowMarket || !dflowMarket))
       return "Loading market...";
     return null;

@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const DFLOW_METADATA_BASE =
-  process.env.DFLOW_METADATA_API_BASE ||
-  "https://b.prediction-markets-api.dflow.net";
-
-const isProductionMetadata = (base: string) =>
-  base.includes("b.prediction-markets-api.dflow.net");
+import { DFLOW_METADATA_API_BASE, DFLOW_TIMEOUT_MS, dflowHeaders } from "@/lib/kalshi/dflow";
 
 /**
  * POST /api/kalshi/dflow-filter-outcome-mints
@@ -14,9 +9,7 @@ const isProductionMetadata = (base: string) =>
  */
 export async function POST(request: NextRequest) {
   try {
-    const apiKey = process.env.DFLOW_API_KEY;
-    const base = DFLOW_METADATA_BASE;
-    const useProduction = isProductionMetadata(base);
+    const base = DFLOW_METADATA_API_BASE;
 
     const body = await request.json().catch(() => ({}));
     const addresses = Array.isArray(body.addresses) ? body.addresses : [];
@@ -28,41 +21,18 @@ export async function POST(request: NextRequest) {
     }
 
     const url = `${base}/api/v1/filter_outcome_mints`;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (useProduction && apiKey) {
-      headers["x-api-key"] = apiKey;
-    }
-
-    let response = await fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
-      headers,
+      headers: dflowHeaders(base),
       body: JSON.stringify({ addresses }),
       cache: "no-store",
+      signal: AbortSignal.timeout(DFLOW_TIMEOUT_MS),
     });
 
-    let data = (await response.json().catch(() => ({}))) as {
+    const data = (await response.json().catch(() => ({}))) as {
       outcomeMints?: string[];
       error?: string;
     };
-
-    if (response.status === 403 && useProduction) {
-      const devBase = "https://dev-prediction-markets-api.dflow.net";
-      const devResponse = await fetch(`${devBase}/api/v1/filter_outcome_mints`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ addresses }),
-        cache: "no-store",
-      });
-      data = (await devResponse.json().catch(() => ({}))) as {
-        outcomeMints?: string[];
-        error?: string;
-      };
-      if (devResponse.ok) {
-        return NextResponse.json(data);
-      }
-    }
 
     if (!response.ok) {
       return NextResponse.json(

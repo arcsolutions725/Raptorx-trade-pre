@@ -1,23 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-
-// Developer endpoint: no API key. Production (b.quote-api): requires API key from DFlow.
-// Docs: https://pond.dflow.net/build/recipes/api-keys
-const DFLOW_QUOTE_API_BASE =
-  process.env.DFLOW_QUOTE_API_BASE || "https://dev-quote-api.dflow.net";
-
-const isProductionQuoteApi = (base: string) =>
-  base.includes("b.quote-api.dflow.net");
+import {
+  DFLOW_DEV_QUOTE_API,
+  DFLOW_QUOTE_API_BASE,
+  DFLOW_TIMEOUT_MS,
+  dflowHeaders,
+  isDflowDevHost,
+} from "@/lib/kalshi/dflow";
 
 /**
  * GET /api/kalshi/dflow-order
- * Proxies to DFlow GET /order. Sends x-api-key only for production base URL; dev endpoint is used without a key.
- * Docs: https://pond.dflow.net/build/trading-api/order/order
+ * Proxies to DFlow GET /order (hosts and key: lib/kalshi/dflow.ts). The response carries the transaction
+ * to sign and `lastValidBlockHeight`, which the status check needs to report a dropped order as expired.
+ * Docs: https://pond.dflow.net/resources/trading-api/order/order
  */
 export async function GET(request: NextRequest) {
   try {
-    const apiKey = process.env.DFLOW_API_KEY;
     const base = DFLOW_QUOTE_API_BASE;
-    const useProduction = isProductionQuoteApi(base);
+    const useProduction = !isDflowDevHost(base);
 
     const { searchParams } = new URL(request.url);
     const queryString = searchParams.toString();
@@ -28,19 +27,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const url = `${base}/order?${queryString}`;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    // Only send API key for production. Dev endpoint works without key; sending a key to dev can cause 403.
-    if (useProduction && apiKey) {
-      headers["x-api-key"] = apiKey;
-    }
-
-    let response = await fetch(url, {
+    let response = await fetch(`${base}/order?${queryString}`, {
       method: "GET",
-      headers,
+      headers: dflowHeaders(base),
       cache: "no-store",
+      signal: AbortSignal.timeout(DFLOW_TIMEOUT_MS),
     });
 
     let data = (await response.json().catch(() => ({}))) as Record<
@@ -48,14 +39,14 @@ export async function GET(request: NextRequest) {
       unknown
     >;
 
-    // If production returns 403 (e.g. invalid key), retry once with dev endpoint (no key).
+    // Production refused the key (403): try DFlow's test host once, without a key.
     if (response.status === 403 && useProduction) {
-      const devBase = "https://dev-quote-api.dflow.net";
-      const devUrl = `${devBase}/order?${queryString}`;
-      const devResponse = await fetch(devUrl, {
+      console.warn("[dflow] /order returned 403 on", base, "- check DFLOW_API_KEY; trying the dev host");
+      const devResponse = await fetch(`${DFLOW_DEV_QUOTE_API}/order?${queryString}`, {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: dflowHeaders(DFLOW_DEV_QUOTE_API),
         cache: "no-store",
+        signal: AbortSignal.timeout(DFLOW_TIMEOUT_MS),
       });
       const devData = (await devResponse.json().catch(() => ({}))) as Record<
         string,
@@ -73,13 +64,8 @@ export async function GET(request: NextRequest) {
         const fromDflow =
           (typeof data?.error === "string" && data.error) ||
           (typeof data?.msg === "string" && data.msg);
-        const suggestion = useProduction
-          ? " Set DFLOW_QUOTE_API_BASE=https://dev-quote-api.dflow.net in .env to use the developer endpoint (no key required), then restart the app."
-          : "";
         return NextResponse.json(
-          {
-            error: fromDflow || `Order request denied (403).${suggestion}`,
-          },
+          { error: fromDflow || "Order request denied (403)." },
           { status: 403 },
         );
       }
@@ -89,8 +75,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(data);
   } catch (error) {
     console.error("DFlow order proxy error:", error);
-    const message =
-      error instanceof Error ? error.message : "DFlow order request failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    return NextResponse.json(
+      { error: timedOut ? "The order service didn't answer in time. Please try again." : error instanceof Error ? error.message : "DFlow order request failed" },
+      { status: timedOut ? 504 : 500 },
+    );
   }
 }

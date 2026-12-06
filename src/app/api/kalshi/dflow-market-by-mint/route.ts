@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const DFLOW_METADATA_BASE =
-  process.env.DFLOW_METADATA_API_BASE ||
-  "https://b.prediction-markets-api.dflow.net";
-
-const isProductionMetadata = (base: string) =>
-  base.includes("b.prediction-markets-api.dflow.net");
+import { DFLOW_METADATA_API_BASE, DFLOW_TIMEOUT_MS, dflowHeaders } from "@/lib/kalshi/dflow";
 
 /**
  * GET /api/kalshi/dflow-market-by-mint?mint={mint_address}
@@ -26,33 +21,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.DFLOW_API_KEY;
-    const base = DFLOW_METADATA_BASE;
-    const useProduction = isProductionMetadata(base);
-
+    const base = DFLOW_METADATA_API_BASE;
     const url = `${base}/api/v1/market/by-mint/${encodeURIComponent(mint.trim())}`;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (useProduction && apiKey) {
-      headers["x-api-key"] = apiKey;
-    }
-
-    let response = await fetch(url, {
+    const response = await fetch(url, {
       method: "GET",
-      headers,
+      headers: dflowHeaders(base),
       cache: "no-store",
+      signal: AbortSignal.timeout(DFLOW_TIMEOUT_MS),
     });
-
-    if (response.status === 403 && useProduction) {
-      const devBase = "https://dev-prediction-markets-api.dflow.net";
-      const devUrl = `${devBase}/api/v1/market/by-mint/${encodeURIComponent(mint.trim())}`;
-      response = await fetch(devUrl, {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-      });
-    }
 
     if (!response.ok) {
       const errorText = await response.text();

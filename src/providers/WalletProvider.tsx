@@ -33,7 +33,10 @@ export default function WalletProvider({ children }: { children: ReactNode }) {
   const { wallets, ready } = useWallets();
   const { authenticated, user } = usePrivy();
 
-  const wallet = wallets.find((w) => w.address === user?.wallet?.address);
+  // Privy 3's `user.wallet` is the first verified wallet and can be a Solana one: then the in-app Ethereum wallet
+  const wallet =
+    wallets.find((w) => w.address === user?.wallet?.address) ??
+    wallets.find((w) => w.walletClientType === "privy");
   const eoaAddress =
     authenticated && wallet ? (wallet.address as `0x${string}`) : undefined;
 

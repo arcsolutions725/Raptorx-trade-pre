@@ -1,9 +1,14 @@
 import { erc20Abi, formatUnits } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import { useWallet } from "@/contexts/WalletContext";
-import { USDC_E_CONTRACT_ADDRESS, USDC_E_DECIMALS } from "@/constants/tokens";
+import { PUSD_ADDRESS, PUSD_DECIMALS } from "@/lib/polymarket/config";
 import { QUERY_STALE_TIMES, QUERY_REFETCH_INTERVALS } from "@/constants/query";
 
+/**
+ * The Polymarket wallet's trading balance: pUSD, Polymarket's collateral since the 2026 V2 upgrade (bridge
+ * deposits arrive as pUSD). It read USDC.e before, so a funded wallet showed $0. The `usdc*` names are kept
+ * for the screens that use this hook.
+ */
 export default function usePolygonBalances(address: string | undefined) {
   const { publicClient } = useWallet();
 
@@ -12,12 +17,12 @@ export default function usePolygonBalances(address: string | undefined) {
     isLoading,
     error,
   } = useQuery({
-    queryKey: ["usdcBalance", address],
+    queryKey: ["polymarket-pusd-balance", address],
     queryFn: async () => {
       if (!address || !publicClient) return null;
 
       const balance = await publicClient.readContract({
-        address: USDC_E_CONTRACT_ADDRESS,
+        address: PUSD_ADDRESS,
         abi: erc20Abi,
         functionName: "balanceOf",
         args: [address as `0x${string}`],
@@ -33,7 +38,7 @@ export default function usePolygonBalances(address: string | undefined) {
   });
 
   const formattedUsdcBalance = usdcBalance
-    ? parseFloat(formatUnits(usdcBalance, USDC_E_DECIMALS))
+    ? parseFloat(formatUnits(usdcBalance, PUSD_DECIMALS))
     : 0;
 
   return {

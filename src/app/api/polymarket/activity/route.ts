@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
+import { POLYMARKET_DATA_API, toV1Trade } from "@/lib/polymarket/dataApiV2";
 
 export async function GET(request: NextRequest) {
   try {
@@ -7,21 +8,19 @@ export async function GET(request: NextRequest) {
     const market = searchParams.get("market"); // Condition ID
     const eventId = searchParams.get("eventId");
     const limit = parseInt(searchParams.get("limit") || "100");
-    const offset = parseInt(searchParams.get("offset") || "0");
     const filterType = searchParams.get("filterType") || "CASH"; // CASH or TOKENS
     const filterAmount = searchParams.get("filterAmount"); // Minimum amount filter
 
-    // Build URL for Polymarket trades API
-    // https://data-api.polymarket.com/trades
+    // Data API v2 trades (v1 /trades answers 410): `condition` / `event_id` instead of `market` / `eventId`,
+    // and no `offset` (v2 rejects it with 400; it pages with a cursor). The feed asks for the first page only.
     const params = new URLSearchParams({
       limit: Math.min(limit, 500).toString(),
-      offset: offset.toString(),
     });
 
     if (market) {
-      params.append("market", market);
+      params.append("condition", market);
     } else if (eventId) {
-      params.append("eventId", eventId);
+      params.append("event_id", eventId);
     } else {
       return NextResponse.json(
         { error: "market or eventId parameter is required" },
@@ -37,7 +36,7 @@ export async function GET(request: NextRequest) {
       params.append("filterAmount", filterAmount);
     }
 
-    const tradesUrl = `https://data-api.polymarket.com/trades?${params.toString()}`;
+    const tradesUrl = `${POLYMARKET_DATA_API}/v2/trades?${params.toString()}`;
     
 
     const response = await fetch(tradesUrl, {
@@ -62,8 +61,9 @@ export async function GET(request: NextRequest) {
     const data = await response.json();
 
 
-    // The API returns an array of trade objects
-    const trades = Array.isArray(data) ? data : [];
+    // v2 wraps rows in `data` (snake_case): converted to the v1 trade fields the feed reads
+    const rows: Record<string, unknown>[] = Array.isArray(data?.data) ? data.data : [];
+    const trades = rows.map(toV1Trade);
 
     return NextResponse.json({
       trades: trades,

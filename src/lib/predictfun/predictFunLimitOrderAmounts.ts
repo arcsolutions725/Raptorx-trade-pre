@@ -4,14 +4,24 @@ import {
   predictFunPricePerShareWei,
 } from "@/lib/predictfun/orderEip712";
 
-/** Predict.fun REST API minimum order notional (USDT). */
-export const PREDICT_FUN_MIN_ORDER_USD = 0.9;
+/** Predict.fun's minimum buy: "A buy is worth at least 1 USDT" (dev.predict.fun/trading/place-orders). */
+export const PREDICT_FUN_MIN_ORDER_USD = 1;
 
 const MIN_SHARES_WEI = BigNumber.from("10000000000000000"); // 0.01 shares
+/** "A limit sell is at least 1 share" (same page). */
+const MIN_SELL_SHARES_WEI = constants.WeiPerEther;
 const MIN_ORDER_WEI = utils.parseUnits(
   PREDICT_FUN_MIN_ORDER_USD.toFixed(2),
   18
 );
+
+/** `retainSignificantDigitsWei`, rounded up instead of down (topping a buy up to the minimum must not land under it). */
+function retainSignificantDigitsWeiUp(value: BigNumber, significantDigits: number): BigNumber {
+  const down = retainSignificantDigitsWei(value, significantDigits);
+  if (down.eq(value) || value.lte(0)) return down;
+  const excess = value.toString().length - significantDigits;
+  return down.add(BigNumber.from(10).pow(Math.max(0, excess)));
+}
 
 /** Mirrors @predictdotfun/sdk retainSignificantDigits (bigint). */
 function retainSignificantDigitsWei(value: BigNumber, significantDigits: number): BigNumber {
@@ -94,8 +104,9 @@ export function buildPredictFunLimitOrderAmounts(args: {
     let makerAmount = priceWei.mul(takerAmount).div(constants.WeiPerEther);
 
     if (makerAmount.lt(MIN_ORDER_WEI)) {
-      // Ceil share count so notional meets minimum while preserving exact ratio.
-      takerAmount = retainSignificantDigitsWei(
+      // Ceil share count so notional meets minimum while preserving exact ratio (rounded up: truncating here
+      // gave e.g. $0.999999 at a price of 0.37, which the API rejects).
+      takerAmount = retainSignificantDigitsWeiUp(
         MIN_ORDER_WEI.mul(constants.WeiPerEther)
           .add(priceWei.sub(1))
           .div(priceWei),
@@ -133,17 +144,11 @@ export function buildPredictFunLimitOrderAmounts(args: {
     5
   );
 
-  if (makerAmount.lt(MIN_SHARES_WEI)) {
-    throw new Error("Order size is too small");
+  if (makerAmount.lt(MIN_SELL_SHARES_WEI)) {
+    throw new Error("You can sell 1 share or more at a time.");
   }
 
   const takerAmount = priceWei.mul(makerAmount).div(constants.WeiPerEther);
-
-  if (takerAmount.lt(MIN_ORDER_WEI)) {
-    throw new Error(
-      `Order must have a value of at least ${PREDICT_FUN_MIN_ORDER_USD} USD`
-    );
-  }
 
   assertSellAmountsMatchPrice(makerAmount, takerAmount, priceWei);
 
