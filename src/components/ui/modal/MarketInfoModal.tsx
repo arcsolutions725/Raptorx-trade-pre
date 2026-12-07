@@ -20,7 +20,7 @@ import {
 } from "@privy-io/react-auth/solana";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import { TradingContext } from "@/providers/TradingProvder";
-import useTrades, { PolymarketTrade } from "@/hooks/useTrades";
+import { useWalletTrades, PolymarketTrade } from "@/hooks/useTrades";
 import { useKalshiFills, type KalshiFill } from "@/hooks/useKalshiFills";
 import { useMarketTitles } from "@/hooks/useMarketTitle";
 import { useWallet } from "@/contexts/WalletContext";
@@ -45,7 +45,6 @@ import {
   type LimitlessTrade,
   type LimitlessPosition,
 } from "@/hooks/useLimitlessPortfolio";
-import { useLimitlessAuth } from "@/hooks/useLimitlessAuth";
 import { useLimitlessRedeem } from "@/hooks/useLimitlessRedeem";
 import {
   useMyriadOrdersHistory,
@@ -250,19 +249,10 @@ function OrdersPanel({
   const tradingContext = useContext(TradingContext);
   const { eoaAddress, ethersSigner } = useWallet();
   const { derivedSafeAddressFromEoa } = useSafeDeployment(eoaAddress);
-  const {
-    user: limitlessUser,
-    login: limitlessLogin,
-    isLoading: isLimitlessLoginLoading,
-    error: limitlessAuthError,
-  } = useLimitlessAuth(ethersSigner);
   const safeAddress = derivedSafeAddressFromEoa;
   const clobClient = tradingContext?.clobClient || null;
   const relayClient = tradingContext?.relayClient || null;
   const isTradingSessionComplete = tradingContext?.isTradingSessionComplete;
-  const currentStep = tradingContext?.currentStep || "idle";
-  const sessionError = tradingContext?.sessionError;
-  const initializeTradingSession = tradingContext?.initializeTradingSession;
   const { solanaAddress, source: solanaSource } = useSolanaWalletAddress();
   const { authenticated: privyAuthenticated, user: privyUser } = usePrivy();
   const { wallets: evmWallets } = usePrivyEvmWallets();
@@ -280,7 +270,6 @@ function OrdersPanel({
           return addr?.toLowerCase() === solanaAddress.toLowerCase();
         }) ?? null)
       : null;
-  const [isInitializing, setIsInitializing] = useState(false);
   const [loadingMarketId, setLoadingMarketId] = useState<string | null>(null);
   const [platformTab, setPlatformTab] = useState<OrdersVenue>(() =>
     isPage && initialVenue ? initialVenue : "polymarket",
@@ -686,13 +675,13 @@ function OrdersPanel({
     }
   };
 
-  // Fetch trades
+  // Trades: the Polymarket wallet's history from the public Data API (no trading session needed)
   const {
     data: trades = [],
     isLoading: isLoadingTrades,
     error: tradesError,
     refetch: refetchTrades,
-  } = useTrades(clobClient, safeAddress as `0x${string}` | undefined, 50);
+  } = useWalletTrades(safeAddress, isOpen && platformTab === "polymarket", 50);
 
   // Kalshi trade history (fills) for Trades tab when on Kalshi
   const {
@@ -1135,7 +1124,10 @@ function OrdersPanel({
     return trades.map((trade) => ({
       ...trade,
       marketTitle:
-        marketTitlesMap.get(trade.market) || trade.market || "Unknown Market",
+        marketTitlesMap.get(trade.market) ||
+        trade.marketTitle ||
+        trade.market ||
+        "Unknown Market",
     }));
   }, [trades, marketTitlesMap]);
 
@@ -1479,6 +1471,8 @@ function OrdersPanel({
 
   const polymarketReady =
     !!tradingContext && !!clobClient && !!safeAddress && !!isTradingSessionComplete;
+  /** Positions, history and cash read from the wallet address alone; open orders need the session. */
+  const polymarketWallet = !!tradingContext && !!safeAddress;
 
   /* Tab counts, from the lists this venue has loaded (Predict.fun keeps its lists in its own
      panel, so its tabs carry no count). */
@@ -1488,7 +1482,7 @@ function OrdersPanel({
       : null;
   const positionsCount =
     platformTab === "polymarket"
-      ? polymarketReady && !isLoadingPositions && !positionsError
+      ? polymarketWallet && !isLoadingPositions && !positionsError
         ? activePositions.length
         : null
       : platformTab === "kalshi"
@@ -1496,7 +1490,7 @@ function OrdersPanel({
           ? kalshiPositions.length
           : null
         : platformTab === "limitless"
-          ? limitlessUser?.sessionCookie &&
+          ? eoaAddress &&
             !isLoadingLimitlessPositions &&
             !limitlessPositionsError
             ? limitlessPositions.length
@@ -1549,7 +1543,7 @@ function OrdersPanel({
   if (platformTab === "crypto") {
     summaryItems.push(...crypto.summary);
   } else if (platformTab === "polymarket") {
-    if (polymarketReady) {
+    if (polymarketWallet) {
       if (!positionsError) {
         summaryItems.push(
           {
@@ -1569,13 +1563,15 @@ function OrdersPanel({
           },
         );
       }
-      summaryItems.push({
-        key: "orders",
-        label: "In open orders",
-        value: openOrders.reduce((a, o) => a + openOrderValue(o), 0),
-        loading: isLoadingOpenOrders,
-        hint: "Unfilled shares × limit price of your open Polymarket orders",
-      });
+      if (polymarketReady) {
+        summaryItems.push({
+          key: "orders",
+          label: "In open orders",
+          value: openOrders.reduce((a, o) => a + openOrderValue(o), 0),
+          loading: isLoadingOpenOrders,
+          hint: "Unfilled shares × limit price of your open Polymarket orders",
+        });
+      }
       if (!polygonCash.isError) {
         summaryItems.push({
           key: "cash",
@@ -1632,43 +1628,11 @@ function OrdersPanel({
   );
 
   /** Limitless needs its own session for portfolio data. */
-  const limitlessSignIn = (what: string) => (
-    <OrdersState
-      icon="wallet"
-      title="Sign in to Limitless"
-      actions={
-        eoaAddress ? (
-          <>
-            <button
-              type="button"
-              onClick={async () => {
-                const result = await limitlessLogin();
-                if (result) {
-                  queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-trades"] });
-                  queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-positions"] });
-                }
-              }}
-              disabled={isLimitlessLoginLoading || !ethersSigner}
-              aria-busy={isLimitlessLoginLoading || undefined}
-              className="rx-btn rx-btn--primary"
-            >
-              <BusyLabel busy={isLimitlessLoginLoading} busyText="Signing in...">
-                Sign in to Limitless
-              </BusyLabel>
-            </button>
-            {limitlessAuthError && (
-              <p className="rx-help rx-help--error">{limitlessAuthError.message}</p>
-            )}
-          </>
-        ) : null
-      }
-    >
-      <p>Sign in to Limitless to view your {what}.</p>
-      {!eoaAddress ? (
-        <p className="text-rx-gold-hi">
-          Connect your wallet first to sign in to Limitless.
-        </p>
-      ) : null}
+  /** Limitless positions and history are public by wallet address (GET /portfolio/{account}/…): no
+   *  Limitless sign-in to see them (owner, 2026-12-08), only a connected wallet. */
+  const limitlessConnect = (
+    <OrdersState icon="wallet" title="Connect your wallet">
+      <p>Connect your wallet to see your Limitless positions and trades.</p>
     </OrdersState>
   );
 
@@ -1911,8 +1875,8 @@ function OrdersPanel({
           <>
             {/* Limitless Trades */}
             {activeTab === "trades" &&
-              (!limitlessUser?.sessionCookie ? (
-                limitlessSignIn("trade history")
+              (!eoaAddress ? (
+                limitlessConnect
               ) : isLoadingLimitlessTrades ? (
                 <OrdersLoading label="Loading Limitless trades" />
               ) : limitlessTradesError ? (
@@ -1995,8 +1959,8 @@ function OrdersPanel({
 
             {/* Limitless Positions */}
             {activeTab === "positions" &&
-              (!limitlessUser?.sessionCookie ? (
-                limitlessSignIn("positions")
+              (!eoaAddress ? (
+                limitlessConnect
               ) : isLoadingLimitlessPositions ? (
                 <OrdersLoading label="Loading Limitless positions" />
               ) : limitlessPositionsError ? (
@@ -2260,66 +2224,11 @@ function OrdersPanel({
               page to view data.
             </p>
           </OrdersState>
-        ) : !clobClient || !safeAddress || !isTradingSessionComplete ? (
-          <OrdersState
-            icon="wallet"
-            title={!eoaAddress ? "Connect your wallet" : "Set up Polymarket trading"}
-            actions={
-              eoaAddress && initializeTradingSession ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!initializeTradingSession) return;
-                      setIsInitializing(true);
-                      try {
-                        await initializeTradingSession();
-                      } catch (error) {
-                        console.error("Failed to initialize trading:", error);
-                      } finally {
-                        setIsInitializing(false);
-                      }
-                    }}
-                    disabled={
-                      isInitializing ||
-                      currentStep !== "idle" ||
-                      isTradingSessionComplete
-                    }
-                    aria-busy={isInitializing || currentStep !== "idle" || undefined}
-                    className="rx-btn rx-btn--primary"
-                  >
-                    <BusyLabel
-                      busy={isInitializing || currentStep !== "idle"}
-                      busyText={
-                        currentStep === "checking"
-                          ? "Checking..."
-                          : currentStep === "deploying"
-                            ? "Deploying Safe..."
-                            : currentStep === "credentials"
-                              ? "Setting up credentials..."
-                              : currentStep === "approvals"
-                                ? "Setting approvals..."
-                                : "Initializing..."
-                      }
-                    >
-                      Initialize Trading
-                    </BusyLabel>
-                  </button>
-                  {sessionError && (
-                    <p className="rx-help rx-help--error">
-                      {sessionError.message ||
-                        "Failed to initialize trading session"}
-                    </p>
-                  )}
-                </>
-              ) : null
-            }
-          >
-            <p>
-              {!eoaAddress
-                ? "Please connect your wallet to view trading data."
-                : "Please initialize trading session to view data."}
-            </p>
+        ) : !safeAddress ? (
+          // no "Initialize Trading" step to see your activity (owner, 2026-12-08): positions and history
+          // are read from the wallet address; only open orders need a trading session
+          <OrdersState icon="wallet" title="Connect your wallet">
+            <p>Please connect your wallet to view trading data.</p>
           </OrdersState>
         ) : (
           <>
@@ -2425,9 +2334,10 @@ function OrdersPanel({
                       const isMaker =
                         (trade.maker_address || "").toLowerCase() ===
                         (safeAddress || "").toLowerCase();
+                      // the Data API history doesn't say maker or taker
                       const role =
                         trade.trader_side ||
-                        (isMaker ? "MAKER" : "TAKER");
+                        (trade.maker_address ? (isMaker ? "MAKER" : "TAKER") : "—");
                       const marketKey = trade.market || trade.asset_id || "";
                       const name =
                         trade.marketTitle ||

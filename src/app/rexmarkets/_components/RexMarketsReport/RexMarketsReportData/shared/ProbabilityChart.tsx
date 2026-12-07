@@ -10,7 +10,6 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
 import type { MarketOutcome } from "@/hooks/useMarketDetails";
@@ -25,7 +24,6 @@ import {
   ChartStatsDot,
   getStatsLabelsForPoint,
   CHART_STATS_DOT_MARGIN,
-  CHART_LEGEND_WRAPPER_STYLE,
   isChartLegendCheckboxTarget,
 } from "./ChartStatsDot";
 import {
@@ -711,109 +709,108 @@ export default function ProbabilityChart({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="rx-num text-[14px] font-semibold text-rx-text">{formattedVolume}</div>
           </div>
-          <div className={`w-full ${heightClassName}`}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={limitlessChartData}
-                margin={CHART_STATS_DOT_MARGIN}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff20" />
-                <XAxis
-                  dataKey="time"
-                  type="number"
-                  domain={["dataMin", "dataMax"]}
-                  stroke="#ffffff60"
-                  tick={{ fill: "#ffffff80", fontSize: 12 }}
-                  interval="preserveStartEnd"
-                  tickFormatter={(value) => {
-                    const date = new Date(value);
-                    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+          <div className="w-full">
+            <div className={`w-full ${heightClassName}`}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={limitlessChartData}
+                  margin={CHART_STATS_DOT_MARGIN}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff20" />
+                  <XAxis
+                    dataKey="time"
+                    type="number"
+                    domain={["dataMin", "dataMax"]}
+                    stroke="#ffffff60"
+                    tick={{ fill: "#ffffff80", fontSize: 12 }}
+                    interval="preserveStartEnd"
+                    tickFormatter={(value) => {
+                      const date = new Date(value);
+                      return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+                    }}
+                  />
+                  <YAxis
+                    stroke="#ffffff60"
+                    tick={{ fill: "#ffffff80", fontSize: 12 }}
+                    domain={limitlessMultiYDomain}
+                    ticks={limitlessYTicks(limitlessMultiYDomain)}
+                    tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 10000 }}
+                    contentStyle={{
+                      backgroundColor: "rgba(0, 0, 0, 0.9)",
+                      border: "1px solid rgba(255, 255, 255, 0.2)",
+                      borderRadius: "8px",
+                      color: "#fff",
+                    }}
+                    formatter={(value) =>
+                      value !== undefined
+                        ? `${formatChartPercentValue(Number(value), 2)}%`
+                        : "—"
+                    }
+                  />
+                  {limitlessMarketKeys.map((market, index) => {
+                    if (hiddenMarketKeys.has(market.key)) return null;
+                    const stats = limitLessMultiSeriesStatsMap.get(market.key);
+                    return (
+                      <Line
+                        key={market.key}
+                        type="monotone"
+                        dataKey={market.key}
+                        name={market.title}
+                        stroke={market.color}
+                        strokeWidth={2}
+                        activeDot={{ r: 4, fill: market.color }}
+                        connectNulls
+                        dot={(props: any) => {
+                          const payload = props.payload;
+                          if (!payload || typeof payload.time === "undefined") return null;
+                          const labels = getStatsLabelsForPoint(payload.time, stats ?? null);
+                          if (labels.length === 0) return null;
+                          const placement = limitlessTopPlacementMap.get(market.key);
+                          const isCurrent = stats && payload.time === stats.lastTime;
+                          return (
+                            <ChartStatsDot
+                              cx={props.cx}
+                              cy={props.cy}
+                              labels={labels}
+                              color={market.color}
+                              seriesIndex={index}
+                              isTopHighest={placement?.isTopHighest ?? true}
+                              isTopLowest={placement?.isTopLowest ?? true}
+                              isCurrentPriceLabel={isCurrent ?? false}
+                            />
+                          );
+                        }}
+                      />
+                    );
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            {/* the outcomes under the plot: inside the chart they took its height (owner, 8 Dec: the Claw
+                AI panel's chart looked small with four outcomes listed) */}
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-3 text-[12px] text-white pointer-events-auto touch-manipulation">
+              {limitlessMarketKeys.map((market) => (
+                <div
+                  key={market.key}
+                  className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
+                  onClick={(e) => {
+                    if (isChartLegendCheckboxTarget(e.target)) return;
+                    toggleMarketVisibility(market.key);
                   }}
-                />
-                <YAxis
-                  stroke="#ffffff60"
-                  tick={{ fill: "#ffffff80", fontSize: 12 }}
-                  domain={limitlessMultiYDomain}
-                  ticks={limitlessYTicks(limitlessMultiYDomain)}
-                  tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
-                />
-                <Tooltip
-                  wrapperStyle={{ zIndex: 10000 }}
-                  contentStyle={{
-                    backgroundColor: "rgba(0, 0, 0, 0.9)",
-                    border: "1px solid rgba(255, 255, 255, 0.2)",
-                    borderRadius: "8px",
-                    color: "#fff",
-                  }}
-                  formatter={(value) =>
-                    value !== undefined
-                      ? `${formatChartPercentValue(Number(value), 2)}%`
-                      : "—"
-                  }
-                />
-                <Legend
-                  wrapperStyle={CHART_LEGEND_WRAPPER_STYLE}
-                  content={() => (
-                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-2 pointer-events-auto touch-manipulation">
-                      {limitlessMarketKeys.map((market) => (
-                        <div
-                          key={market.key}
-                          className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
-                          onClick={(e) => {
-                            if (isChartLegendCheckboxTarget(e.target)) return;
-                            toggleMarketVisibility(market.key);
-                          }}
-                        >
-                          <Checkbox
-                            checked={!hiddenMarketKeys.has(market.key)}
-                            onChange={() => toggleMarketVisibility(market.key)}
-                            size="sm"
-                          />
-                          <span className="inline-block w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: market.color }} />
-                          <span className="text-white/90">{market.title}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                />
-                {limitlessMarketKeys.map((market, index) => {
-                  if (hiddenMarketKeys.has(market.key)) return null;
-                  const stats = limitLessMultiSeriesStatsMap.get(market.key);
-                  return (
-                    <Line
-                      key={market.key}
-                      type="monotone"
-                      dataKey={market.key}
-                      name={market.title}
-                      stroke={market.color}
-                      strokeWidth={2}
-                      activeDot={{ r: 4, fill: market.color }}
-                      connectNulls
-                      dot={(props: any) => {
-                        const payload = props.payload;
-                        if (!payload || typeof payload.time === "undefined") return null;
-                        const labels = getStatsLabelsForPoint(payload.time, stats ?? null);
-                        if (labels.length === 0) return null;
-                        const placement = limitlessTopPlacementMap.get(market.key);
-                        const isCurrent = stats && payload.time === stats.lastTime;
-                        return (
-                          <ChartStatsDot
-                            cx={props.cx}
-                            cy={props.cy}
-                            labels={labels}
-                            color={market.color}
-                            seriesIndex={index}
-                            isTopHighest={placement?.isTopHighest ?? true}
-                            isTopLowest={placement?.isTopLowest ?? true}
-                            isCurrentPriceLabel={isCurrent ?? false}
-                          />
-                        );
-                      }}
-                    />
-                  );
-                })}
-              </LineChart>
-            </ResponsiveContainer>
+                >
+                  <Checkbox
+                    checked={!hiddenMarketKeys.has(market.key)}
+                    onChange={() => toggleMarketVisibility(market.key)}
+                    size="sm"
+                  />
+                  <span className="inline-block w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: market.color }} />
+                  <span className="text-white/90">{market.title}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       );
@@ -983,183 +980,11 @@ export default function ProbabilityChart({
             </div>
           </div>
         </div>
-        <div className={`w-full ${heightClassName}`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={chartDataPolymarket}
-              margin={CHART_STATS_DOT_MARGIN}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
-              <XAxis
-                dataKey="time"
-                type="number"
-                domain={["dataMin", "dataMax"]}
-                stroke="#ffffff40"
-                tick={{ fill: "#ffffff60", fontSize: 11 }}
-                interval="preserveStartEnd"
-                tickFormatter={(value) => {
-                  const date = new Date(value);
-                  return date.toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                  });
-                }}
-              />
-              <YAxis
-                stroke="#ffffff40"
-                tick={{ fill: "#ffffff60", fontSize: 11 }}
-                domain={polymarketYDomain}
-                ticks={polymarketYTicks}
-                allowDataOverflow={false}
-                tickFormatter={(value) =>
-                  formatChartAxisPercent(
-                    typeof value === "number"
-                      ? value
-                      : parseFloat(String(value)) || 0
-                  )
-                }
-              />
-              <Tooltip
-                wrapperStyle={{ zIndex: 10000 }}
-                contentStyle={{
-                  backgroundColor: "#000",
-                  border: "1px solid rgba(255, 192, 0, 0.3)",
-                  borderRadius: "6px",
-                  color: "#fff",
-                }}
-                formatter={(value) =>
-                  value !== undefined && !isNaN(Number(value))
-                    ? `${formatChartPercentValue(Number(value), 2)}%`
-                    : "—"
-                }
-                labelFormatter={(value) => {
-                  const date = new Date(value);
-                  return date.toLocaleString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  });
-                }}
-              />
-              <Legend
-                wrapperStyle={CHART_LEGEND_WRAPPER_STYLE}
-                content={() => (
-                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-2 pointer-events-auto touch-manipulation">
-                    {polymarketMarketKeys.map((market) => {
-                      const visible = !hiddenMarketKeys.has(market.key);
-                      const lastPrice = polymarketLastPrices.get(market.key);
-                      return (
-                        <div
-                          key={market.key}
-                          className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
-                          onClick={(e) => {
-                            if (isChartLegendCheckboxTarget(e.target)) return;
-                            toggleMarketVisibility(market.key);
-                          }}
-                        >
-                          <Checkbox
-                            checked={visible}
-                            onChange={() => toggleMarketVisibility(market.key)}
-                            size="sm"
-                          />
-                          <span
-                            className="inline-block w-2 h-2 rounded-sm shrink-0"
-                            style={{ backgroundColor: market.color }}
-                          />
-                          <span className="text-white/90">
-                            {market.title}{" "}
-                            {lastPrice !== undefined
-                              ? `${formatChartPercentValue(lastPrice, 2)}%`
-                              : ""}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              />
-              {polymarketMarketKeys.map((market, index) => {
-                if (hiddenMarketKeys.has(market.key)) return null;
-                const hasData = chartDataPolymarket.some((point) => {
-                  const v = point[market.key];
-                  return typeof v === "number" && !isNaN(v);
-                });
-                if (!hasData) return null;
-                const stats = polymarketSeriesStatsMap.get(market.key);
-                return (
-                  <Line
-                    key={market.key}
-                    type="monotone"
-                    dataKey={market.key}
-                    name={market.title}
-                    stroke={market.color}
-                    strokeWidth={2}
-                    activeDot={{ r: 4, fill: market.color }}
-                    connectNulls={true}
-                    isAnimationActive={false}
-                    dot={(props: any) => {
-                      const payload = props.payload;
-                      if (!payload || typeof payload.time === "undefined") return null;
-                      const labels = getStatsLabelsForPoint(payload.time, stats ?? null);
-                      if (labels.length === 0) return null;
-                      const placement = polymarketTopPlacementMap.get(market.key);
-                      const isCurrent = stats && payload.time === stats.lastTime;
-                      return (
-                        <ChartStatsDot
-                          cx={props.cx}
-                          cy={props.cy}
-                          labels={labels}
-                          color={market.color}
-                          seriesIndex={index}
-                          isTopHighest={placement?.isTopHighest ?? true}
-                          isTopLowest={placement?.isTopLowest ?? true}
-                          isCurrentPriceLabel={isCurrent ?? false}
-                        />
-                      );
-                    }}
-                  />
-                );
-              })}
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-    );
-  }
-
-  // Kalshi: same chart as left PriceChart (mock data 0–100%, same top-markets logic and interval)
-  if (isKalshiMode) {
-    return (
-      <div className="w-full">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <div className="rx-num text-[14px] font-semibold text-rx-text">{formattedVolume}</div>
-            <div className="rx-seg rx-seg--mono" role="group" aria-label="Chart range">
-              {CHART_INTERVALS.map((range) => (
-                <button
-                  key={range}
-                  onClick={() => setTimeRange(range)}
-                  type="button"
-                  aria-pressed={timeRange === range}
-                  className={`rx-seg__item${timeRange === range ? " is-active" : ""}`}
-                >
-                  {range}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        {kalshiTopMarkets.length === 0 ? (
-          <div className={`w-full ${heightClassName} flex items-center justify-center`}>
-            <div className="text-[13px] text-rx-text-3">No chart data available</div>
-          </div>
-        ) : (
+        <div className="w-full">
           <div className={`w-full ${heightClassName}`}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={kalshiChartData}
+                data={chartDataPolymarket}
                 margin={CHART_STATS_DOT_MARGIN}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
@@ -1181,8 +1006,8 @@ export default function ProbabilityChart({
                 <YAxis
                   stroke="#ffffff40"
                   tick={{ fill: "#ffffff60", fontSize: 11 }}
-                  domain={kalshiYDomain}
-                  ticks={kalshiYTicks}
+                  domain={polymarketYDomain}
+                  ticks={polymarketYTicks}
                   allowDataOverflow={false}
                   tickFormatter={(value) =>
                     formatChartAxisPercent(
@@ -1216,51 +1041,14 @@ export default function ProbabilityChart({
                     });
                   }}
                 />
-                <Legend
-                  wrapperStyle={CHART_LEGEND_WRAPPER_STYLE}
-                  content={() => (
-                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-2 pointer-events-auto touch-manipulation">
-                      {kalshiMarketKeys.map((market) => {
-                        const visible = !hiddenMarketKeys.has(market.key);
-                        const lastPrice = kalshiLastPrices.get(market.key);
-                        return (
-                          <div
-                            key={market.key}
-                            className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
-                            onClick={(e) => {
-                              if (isChartLegendCheckboxTarget(e.target)) return;
-                              toggleMarketVisibility(market.key);
-                            }}
-                          >
-                            <Checkbox
-                              checked={visible}
-                              onChange={() => toggleMarketVisibility(market.key)}
-                              size="sm"
-                            />
-                            <span
-                              className="inline-block w-2 h-2 rounded-sm shrink-0"
-                              style={{ backgroundColor: market.color }}
-                            />
-                            <span className="text-white/90">
-                              {market.title}{" "}
-                              {lastPrice !== undefined
-                                ? `${formatChartPercentValue(lastPrice, 2)}%`
-                                : ""}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                />
-                {kalshiMarketKeys.map((market, index) => {
+                {polymarketMarketKeys.map((market, index) => {
                   if (hiddenMarketKeys.has(market.key)) return null;
-                  const hasData = kalshiChartData.some((point) => {
+                  const hasData = chartDataPolymarket.some((point) => {
                     const v = point[market.key];
                     return typeof v === "number" && !isNaN(v);
                   });
                   if (!hasData) return null;
-                  const stats = kalshiSeriesStatsMap.get(market.key);
+                  const stats = polymarketSeriesStatsMap.get(market.key);
                   return (
                     <Line
                       key={market.key}
@@ -1277,7 +1065,7 @@ export default function ProbabilityChart({
                         if (!payload || typeof payload.time === "undefined") return null;
                         const labels = getStatsLabelsForPoint(payload.time, stats ?? null);
                         if (labels.length === 0) return null;
-                        const placement = kalshiTopPlacementMap.get(market.key);
+                        const placement = polymarketTopPlacementMap.get(market.key);
                         const isCurrent = stats && payload.time === stats.lastTime;
                         return (
                           <ChartStatsDot
@@ -1297,6 +1085,213 @@ export default function ProbabilityChart({
                 })}
               </LineChart>
             </ResponsiveContainer>
+          </div>
+          {/* the outcomes under the plot: inside the chart they took its height (owner, 8 Dec: the Claw
+              AI panel's chart looked small with four outcomes listed) */}
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-3 text-[12px] text-white pointer-events-auto touch-manipulation">
+            {polymarketMarketKeys.map((market) => {
+              const visible = !hiddenMarketKeys.has(market.key);
+              const lastPrice = polymarketLastPrices.get(market.key);
+              return (
+                <div
+                  key={market.key}
+                  className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
+                  onClick={(e) => {
+                    if (isChartLegendCheckboxTarget(e.target)) return;
+                    toggleMarketVisibility(market.key);
+                  }}
+                >
+                  <Checkbox
+                    checked={visible}
+                    onChange={() => toggleMarketVisibility(market.key)}
+                    size="sm"
+                  />
+                  <span
+                    className="inline-block w-2 h-2 rounded-sm shrink-0"
+                    style={{ backgroundColor: market.color }}
+                  />
+                  <span className="text-white/90">
+                    {market.title}{" "}
+                    {lastPrice !== undefined
+                      ? `${formatChartPercentValue(lastPrice, 2)}%`
+                      : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Kalshi: same chart as left PriceChart (mock data 0–100%, same top-markets logic and interval)
+  if (isKalshiMode) {
+    return (
+      <div className="w-full">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="rx-num text-[14px] font-semibold text-rx-text">{formattedVolume}</div>
+            <div className="rx-seg rx-seg--mono" role="group" aria-label="Chart range">
+              {CHART_INTERVALS.map((range) => (
+                <button
+                  key={range}
+                  onClick={() => setTimeRange(range)}
+                  type="button"
+                  aria-pressed={timeRange === range}
+                  className={`rx-seg__item${timeRange === range ? " is-active" : ""}`}
+                >
+                  {range}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        {kalshiTopMarkets.length === 0 ? (
+          <div className={`w-full ${heightClassName} flex items-center justify-center`}>
+            <div className="text-[13px] text-rx-text-3">No chart data available</div>
+          </div>
+        ) : (
+          <div className="w-full">
+            <div className={`w-full ${heightClassName}`}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={kalshiChartData}
+                  margin={CHART_STATS_DOT_MARGIN}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+                  <XAxis
+                    dataKey="time"
+                    type="number"
+                    domain={["dataMin", "dataMax"]}
+                    stroke="#ffffff40"
+                    tick={{ fill: "#ffffff60", fontSize: 11 }}
+                    interval="preserveStartEnd"
+                    tickFormatter={(value) => {
+                      const date = new Date(value);
+                      return date.toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                      });
+                    }}
+                  />
+                  <YAxis
+                    stroke="#ffffff40"
+                    tick={{ fill: "#ffffff60", fontSize: 11 }}
+                    domain={kalshiYDomain}
+                    ticks={kalshiYTicks}
+                    allowDataOverflow={false}
+                    tickFormatter={(value) =>
+                      formatChartAxisPercent(
+                        typeof value === "number"
+                          ? value
+                          : parseFloat(String(value)) || 0
+                      )
+                    }
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 10000 }}
+                    contentStyle={{
+                      backgroundColor: "#000",
+                      border: "1px solid rgba(255, 192, 0, 0.3)",
+                      borderRadius: "6px",
+                      color: "#fff",
+                    }}
+                    formatter={(value) =>
+                      value !== undefined && !isNaN(Number(value))
+                        ? `${formatChartPercentValue(Number(value), 2)}%`
+                        : "—"
+                    }
+                    labelFormatter={(value) => {
+                      const date = new Date(value);
+                      return date.toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      });
+                    }}
+                  />
+                  {kalshiMarketKeys.map((market, index) => {
+                    if (hiddenMarketKeys.has(market.key)) return null;
+                    const hasData = kalshiChartData.some((point) => {
+                      const v = point[market.key];
+                      return typeof v === "number" && !isNaN(v);
+                    });
+                    if (!hasData) return null;
+                    const stats = kalshiSeriesStatsMap.get(market.key);
+                    return (
+                      <Line
+                        key={market.key}
+                        type="monotone"
+                        dataKey={market.key}
+                        name={market.title}
+                        stroke={market.color}
+                        strokeWidth={2}
+                        activeDot={{ r: 4, fill: market.color }}
+                        connectNulls={true}
+                        isAnimationActive={false}
+                        dot={(props: any) => {
+                          const payload = props.payload;
+                          if (!payload || typeof payload.time === "undefined") return null;
+                          const labels = getStatsLabelsForPoint(payload.time, stats ?? null);
+                          if (labels.length === 0) return null;
+                          const placement = kalshiTopPlacementMap.get(market.key);
+                          const isCurrent = stats && payload.time === stats.lastTime;
+                          return (
+                            <ChartStatsDot
+                              cx={props.cx}
+                              cy={props.cy}
+                              labels={labels}
+                              color={market.color}
+                              seriesIndex={index}
+                              isTopHighest={placement?.isTopHighest ?? true}
+                              isTopLowest={placement?.isTopLowest ?? true}
+                              isCurrentPriceLabel={isCurrent ?? false}
+                            />
+                          );
+                        }}
+                      />
+                    );
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            {/* the outcomes under the plot: inside the chart they took its height (owner, 8 Dec: the Claw
+                AI panel's chart looked small with four outcomes listed) */}
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-3 text-[12px] text-white pointer-events-auto touch-manipulation">
+              {kalshiMarketKeys.map((market) => {
+                const visible = !hiddenMarketKeys.has(market.key);
+                const lastPrice = kalshiLastPrices.get(market.key);
+                return (
+                  <div
+                    key={market.key}
+                    className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
+                    onClick={(e) => {
+                      if (isChartLegendCheckboxTarget(e.target)) return;
+                      toggleMarketVisibility(market.key);
+                    }}
+                  >
+                    <Checkbox
+                      checked={visible}
+                      onChange={() => toggleMarketVisibility(market.key)}
+                      size="sm"
+                    />
+                    <span
+                      className="inline-block w-2 h-2 rounded-sm shrink-0"
+                      style={{ backgroundColor: market.color }}
+                    />
+                    <span className="text-white/90">
+                      {market.title}{" "}
+                      {lastPrice !== undefined
+                        ? `${formatChartPercentValue(lastPrice, 2)}%`
+                        : ""}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -1329,95 +1324,94 @@ export default function ProbabilityChart({
         </div>
       </div>
 
-      <div className={`w-full ${heightClassName}`}>
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart
-            data={chartData}
-            margin={CHART_STATS_DOT_MARGIN}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff20" />
-            <XAxis
-              dataKey="date"
-              stroke="#ffffff60"
-              tick={{ fill: "#ffffff80", fontSize: 12 }}
-              interval="preserveStartEnd"
-            />
-            <YAxis
-              stroke="#ffffff60"
-              tick={{ fill: "#ffffff80", fontSize: 12 }}
-              domain={yDomain}
-              ticks={yTicks}
-              tickFormatter={(value) => `${(Number(value) * 100).toFixed(0)}%`}
-            />
-            <Tooltip
-              wrapperStyle={{ zIndex: 10000 }}
-              contentStyle={{
-                backgroundColor: "rgba(0, 0, 0, 0.9)",
-                border: "1px solid rgba(255, 255, 255, 0.2)",
-                borderRadius: "8px",
-                color: "#fff",
-              }}
-              formatter={(value, name) => [
-                value !== undefined
-                  ? `${formatChartPercentValue(Number(value) * 100, 2)}%`
-                  : "—",
-                name ?? "",
-              ]}
-              labelStyle={{ color: "#ffc000" }}
-            />
-            <Legend
-              wrapperStyle={CHART_LEGEND_WRAPPER_STYLE}
-              content={() => (
-                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-2 pointer-events-auto touch-manipulation">
-                  {marketKeys.map((market) => {
-                    const visible = !hiddenMarketKeys.has(market.key);
-                    const prob = topMarkets.find((m) => m.ticker === market.key)?.probability;
-                    return (
-                      <div
-                        key={market.key}
-                        className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
-                        onClick={(e) => {
-                          if (isChartLegendCheckboxTarget(e.target)) return;
-                          toggleMarketVisibility(market.key);
-                        }}
-                      >
-                        <Checkbox
-                          checked={visible}
-                          onChange={() => toggleMarketVisibility(market.key)}
-                          size="sm"
-                        />
-                        <span
-                          className="inline-block w-2 h-2 rounded-sm shrink-0"
-                          style={{ backgroundColor: market.color }}
-                        />
-                        <span className="text-white/90">
-                          {market.title}{" "}
-                          {prob !== undefined
-                            ? `${formatChartPercentValue(prob * 100, 2)}%`
-                            : ""}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            />
-            {topMarkets.map((market, idx) => {
-              if (hiddenMarketKeys.has(market.ticker)) return null;
-              return (
-                <Line
-                  key={market.ticker}
-                  type="monotone"
-                  dataKey={market.subtitle}
-                  stroke={COLORS[idx % COLORS.length]}
-                  strokeWidth={2.5}
-                  dot={false}
-                  activeDot={{ r: 4, fill: COLORS[idx % COLORS.length] }}
+      <div className="w-full">
+        <div className={`w-full ${heightClassName}`}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={chartData}
+              margin={CHART_STATS_DOT_MARGIN}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff20" />
+              <XAxis
+                dataKey="date"
+                stroke="#ffffff60"
+                tick={{ fill: "#ffffff80", fontSize: 12 }}
+                interval="preserveStartEnd"
+              />
+              <YAxis
+                stroke="#ffffff60"
+                tick={{ fill: "#ffffff80", fontSize: 12 }}
+                domain={yDomain}
+                ticks={yTicks}
+                tickFormatter={(value) => `${(Number(value) * 100).toFixed(0)}%`}
+              />
+              <Tooltip
+                wrapperStyle={{ zIndex: 10000 }}
+                contentStyle={{
+                  backgroundColor: "rgba(0, 0, 0, 0.9)",
+                  border: "1px solid rgba(255, 255, 255, 0.2)",
+                  borderRadius: "8px",
+                  color: "#fff",
+                }}
+                formatter={(value, name) => [
+                  value !== undefined
+                    ? `${formatChartPercentValue(Number(value) * 100, 2)}%`
+                    : "—",
+                  name ?? "",
+                ]}
+                labelStyle={{ color: "#ffc000" }}
+              />
+              {topMarkets.map((market, idx) => {
+                if (hiddenMarketKeys.has(market.ticker)) return null;
+                return (
+                  <Line
+                    key={market.ticker}
+                    type="monotone"
+                    dataKey={market.subtitle}
+                    stroke={COLORS[idx % COLORS.length]}
+                    strokeWidth={2.5}
+                    dot={false}
+                    activeDot={{ r: 4, fill: COLORS[idx % COLORS.length] }}
+                  />
+                );
+              })}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        {/* the outcomes under the plot: inside the chart they took its height (owner, 8 Dec: the Claw
+            AI panel's chart looked small with four outcomes listed) */}
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-3 text-[12px] text-white pointer-events-auto touch-manipulation">
+          {marketKeys.map((market) => {
+            const visible = !hiddenMarketKeys.has(market.key);
+            const prob = topMarkets.find((m) => m.ticker === market.key)?.probability;
+            return (
+              <div
+                key={market.key}
+                className="flex items-center gap-2 select-none cursor-pointer touch-manipulation"
+                onClick={(e) => {
+                  if (isChartLegendCheckboxTarget(e.target)) return;
+                  toggleMarketVisibility(market.key);
+                }}
+              >
+                <Checkbox
+                  checked={visible}
+                  onChange={() => toggleMarketVisibility(market.key)}
+                  size="sm"
                 />
-              );
-            })}
-          </LineChart>
-        </ResponsiveContainer>
+                <span
+                  className="inline-block w-2 h-2 rounded-sm shrink-0"
+                  style={{ backgroundColor: market.color }}
+                />
+                <span className="text-white/90">
+                  {market.title}{" "}
+                  {prob !== undefined
+                    ? `${formatChartPercentValue(prob * 100, 2)}%`
+                    : ""}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -94,6 +94,11 @@ interface Props {
   sheetPane?: SheetPane | null;
   /** Desktop token view: one or both panes open (the shell gives the column its width). */
   onPaneCount?: (open: 1 | 2) => void;
+  /**
+   * The report pane's Generate Report (owner, 8 Dec): writes the token's report right here, streamed into
+   * the pane (the shell's generator). The token bar's Full Report opens the report page in a new tab.
+   */
+  onGenerateReport?: (token: TrendingToken) => Promise<unknown>;
 }
 
 /** The sidebar docks beside the page (>=1024px) instead of covering it. */
@@ -169,6 +174,7 @@ export function GenerateRexscreenerReport({
   paneRequest = null,
   sheetPane = null,
   onPaneCount,
+  onGenerateReport,
 }: Props) {
   const [swapMinimized, setSwapMinimized] = useState(!forceShowExchange);
   const [contentMinimized, setContentMinimized] = useState(false);
@@ -190,6 +196,8 @@ export function GenerateRexscreenerReport({
 
   /** The report pane's frame: the report, or the technical analysis from its bottom tab (token view). */
   const [repTab, setRepTab] = useState<"report" | "ta">("report");
+  /** Generate Report failed (the pane's intro says so under the button). */
+  const [genError, setGenError] = useState<string | null>(null);
 
   const sanitizeAnalysis = (text?: string) => (text ?? "").replace(/[#*]/g, "");
 
@@ -247,6 +255,7 @@ export function GenerateRexscreenerReport({
     if (fromProps) return fromProps;
     return (currentTokenAddress ?? "").trim().toLowerCase();
   }, [tokenAddress, selectedToken?.tokenAddress, currentTokenAddress]);
+  useEffect(() => setGenError(null), [chartAddrNorm]);
 
   // Sync local state from shell props.
   // Keep this one-way to avoid stale fallback values when a token is selected.
@@ -809,6 +818,21 @@ export function GenerateRexscreenerReport({
 
   /** Token page, signed in, no report on this token yet. */
   const introSymbol = (currentSelectedToken?.symbol ?? "").trim();
+  const genToken =
+    currentSelectedToken?.tokenAddress &&
+    currentSelectedToken.tokenAddress.trim().toLowerCase() === chartAddrNorm
+      ? currentSelectedToken
+      : null;
+  const canGenerateHere = !!onGenerateReport && !!genToken;
+  const startReport = async () => {
+    if (!onGenerateReport || !genToken) return;
+    setGenError(null);
+    try {
+      await onGenerateReport(genToken);
+    } catch {
+      setGenError("The report could not be generated. Please try again.");
+    }
+  };
   const tokenIntro = (
     <div className="sb-body">
       <div className="empty">
@@ -817,10 +841,29 @@ export function GenerateRexscreenerReport({
         </span>
         <b>Intelligence Report</b>
         <p>
-          You have no report on {introSymbol || "this token"} yet. Open the Full Report and Claw
-          writes one for you.
+          {canGenerateHere ? (
+            <>
+              You have no report on {introSymbol || "this token"} yet. Click <b>Generate Report</b> and
+              Claw writes one for you here.
+            </>
+          ) : (
+            <>
+              You have no report on {introSymbol || "this token"} yet. Open the Full Report and Claw
+              writes one for you.
+            </>
+          )}
         </p>
-        {currentTokenAddress ? (
+        {canGenerateHere ? (
+          <button
+            type="button"
+            onClick={() => void startReport()}
+            className="rx-btn rx-btn--report rx-btn--s font-bold"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="rx-emo" src="/images/emoji/report.webp" alt="" width={16} height={16} />
+            Generate Report
+          </button>
+        ) : currentTokenAddress ? (
           <a
             href={`${hrefForTokenReport(currentSelectedToken?.chainId, currentTokenAddress)}?generate=1`}
             target="_blank"
@@ -831,6 +874,11 @@ export function GenerateRexscreenerReport({
             <img className="rx-emo" src="/images/emoji/report.webp" alt="" width={16} height={16} />
             Full Report
           </a>
+        ) : null}
+        {genError ? (
+          <p role="alert" className="text-[13px] text-[var(--rx-down)]">
+            {genError}
+          </p>
         ) : null}
         <PilotReportHistoryButton count={historyCount} onOpen={openHistory} className="mt-1" />
       </div>

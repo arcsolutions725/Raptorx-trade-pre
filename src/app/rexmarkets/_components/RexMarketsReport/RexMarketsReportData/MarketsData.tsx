@@ -945,7 +945,7 @@ export default function MarketsData({
                       limitlessMarketKeys={limitlessMarketKeys}
                       limitlessHistory={limitlessChartHistory}
                       limitlessVolumeFormatted={limitlessVolumeFormatted}
-                      heightClassName="h-[300px]"
+                      heightClassName="h-[380px]"
                     />
                   ) : detectedSource === "myriad" ? (
                     <>
@@ -987,7 +987,7 @@ export default function MarketsData({
                     <ProbabilityChart
                       markets={marketDetails!.markets}
                       totalVolume={totalVolume || marketDetails!.total_volume}
-                      heightClassName="h-[300px]"
+                      heightClassName="h-[380px]"
                     />
                   )}
                 </div>

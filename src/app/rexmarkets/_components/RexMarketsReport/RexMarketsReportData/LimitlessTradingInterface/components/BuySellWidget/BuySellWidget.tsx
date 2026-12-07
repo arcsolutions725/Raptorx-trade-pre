@@ -271,7 +271,7 @@ export default function BuySellWidget({
     if (!effectiveSessionCookie) {
       showErrorNotification(
         "Session required",
-        "Please sign in (Initialize Trading) to place an order."
+        "Couldn't sign in to Limitless. Please try again."
       );
       return;
     }
@@ -360,7 +360,8 @@ export default function BuySellWidget({
     authError,
   ]);
 
-  // When not signed in to Limitless, primary action is "Init Trade" (no form validation). Otherwise validate order fields.
+  // No separate "Initialize trading" step (owner, 2026-12-08): Buy / Sell signs in to Limitless when needed and
+  // places the order in the same click (handleTradeClick).
   const needsLimitlessSignIn = !!ethersSigner && !user;
   const buyAmount = parseFloat(size) || 0;
   const isBelowMinBuy = activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD;
@@ -368,8 +369,8 @@ export default function BuySellWidget({
     ? true
     : !authenticated
       ? false
-      : needsLimitlessSignIn
-        ? isAuthLoading
+      : isAuthLoading
+        ? true
         : isBelowMinBuy
           ? true
           : !selectedOutcome ||
@@ -384,12 +385,8 @@ export default function BuySellWidget({
       setShowLoginModal(true);
       return;
     }
-    if (needsLimitlessSignIn) {
-      await login();
-      return;
-    }
     await handleTradeClick();
-  }, [authenticated, needsLimitlessSignIn, login, handleTradeClick]);
+  }, [authenticated, handleTradeClick]);
 
   const fieldUid = useId().replace(/:/g, "");
   const amountId = `ll-amount-${fieldUid}`;
@@ -407,9 +404,7 @@ export default function BuySellWidget({
           ? activeTab === "buy"
             ? "Place order"
             : "Sell"
-          : needsLimitlessSignIn
-            ? "Initialize trading"
-            : activeTab === "buy"
+          : activeTab === "buy"
               ? `Buy ${selectedOutcome || ""}`
               : `Sell ${selectedOutcome || ""}`;
 

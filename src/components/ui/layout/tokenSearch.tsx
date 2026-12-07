@@ -11,12 +11,12 @@
 import { useState } from "react";
 import type { Chain, TrendingToken } from "@/hooks/useTrendingTokens";
 import { isBaseToken, isEvmContractAddress } from "@/lib/rexscreenerRoutes";
+import { searchOrder } from "@/lib/tokenSearchQuality";
 import {
   chainBadgeFor,
   monogramBackground,
   monogramOf,
   pct24h,
-  pickVolume24h,
 } from "@/app/(rexscreener)/_components/trendingtable/tablecontent/tokenMeta";
 
 /* ---------------- query ---------------- */
@@ -87,7 +87,11 @@ async function postTokenSearch(
   return extractTokens(await res.json());
 }
 
-/** Tokens on Base (the only chain RaptorX lists): an exact ticker first, then by 24h volume. */
+/**
+ * Tokens on Base (the only chain RaptorX lists), real coins only (the server drops copies, dust and fake
+ * Bitcoins: lib/tokenSearchQuality). Order: a big coin's main token first ("btc" → cbBTC), then an exact
+ * ticker, then by 24h volume.
+ */
 export async function searchTokens(
   type: "ticker" | "address",
   query: string,
@@ -102,13 +106,7 @@ export async function searchTokens(
     seen.add(k);
     rows.push(t);
   }
-  const q = query.toLowerCase();
-  const exact = (t: TrendingToken) => ((t.symbol ?? "").toLowerCase() === q ? 0 : 1);
-  return rows.sort(
-    (a, b) =>
-      exact(a) - exact(b) ||
-      (pickVolume24h(b.totalVolume) ?? 0) - (pickVolume24h(a.totalVolume) ?? 0),
-  );
+  return type === "address" ? rows : searchOrder(rows, query);
 }
 
 /* ---------------- formatting ---------------- */

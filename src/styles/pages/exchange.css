@@ -53,7 +53,10 @@
 .rx-ex .ex-mk .panel__body { padding: 8px; }
 .rx-ex .ex-mk__search { height: 38px; margin: 4px 4px 8px; }
 .rx-ex .ex-mk__search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); cursor: pointer; }
-.rx-ex .ex-mk__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 560px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rx-line-strong) transparent; }
+/* position: the rows' screen-reader text (.sr-only, absolute) is placed in the list, so it scrolls and is clipped
+   with it; placed in the panel, the last rows' text sat ~1400px down and the page scrolled into empty space
+   (owner, 8 Dec: "a lot of empty space at the bottom") */
+.rx-ex .ex-mk__list { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 560px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rx-line-strong) transparent; }
 .rx-ex .ex-tok { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--rx-text); font: inherit; text-align: left; cursor: pointer; transition: background .12s var(--rx-ease), border-color .12s var(--rx-ease); }
 .rx-ex .ex-tok:hover { background: var(--rx-surface-2); }
 .rx-ex .ex-tok[aria-pressed="true"] { background: var(--rx-gold-tint); border-color: var(--rx-gold-line); }

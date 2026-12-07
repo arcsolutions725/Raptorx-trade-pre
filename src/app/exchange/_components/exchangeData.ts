@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import type { WhatsNewResult } from "@/components/ui/modal/WhatsNewContent";
+import { majorForQuery } from "@/lib/tokenSearchQuality";
 
 /* ---------- addresses ---------- */
 
@@ -89,10 +90,14 @@ export async function searchTrending(opts: {
   const json = (await res.json().catch(() => null)) as { items?: unknown } | null;
   const items = Array.isArray(json?.items) ? (json!.items as TrendingToken[]) : [];
   const lower = q.toLowerCase();
+  // "bitcoin" brings cbBTC ("Coinbase Wrapped BTC"): the big coin's main token stays (lib/tokenSearchQuality)
+  const main = type === "ticker" ? (majorForQuery(q)?.canonical ?? null) : null;
   return dedupeTokens(items).filter((t) =>
     type === "address"
       ? sameAddress(t.tokenAddress, q)
-      : (t.symbol || "").toLowerCase().includes(lower) || (t.name || "").toLowerCase().includes(lower),
+      : (t.symbol || "").toLowerCase().includes(lower) ||
+        (t.name || "").toLowerCase().includes(lower) ||
+        (!!main && sameAddress(t.tokenAddress, main)),
   );
 }
 

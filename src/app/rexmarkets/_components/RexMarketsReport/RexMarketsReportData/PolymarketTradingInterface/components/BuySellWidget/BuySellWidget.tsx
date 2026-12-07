@@ -371,6 +371,9 @@ export default function BuySellWidget({
     [activeTab, usdcBalance, availableShares],
   );
 
+  /** Set up first, then this order: sent by the effect after handleTrade once the session is ready. */
+  const continueOrderRef = useRef(false);
+
   const handleTrade = useCallback(async () => {
     // Check authentication first - show LoginModal (Privy option)
     if (!authenticated) {
@@ -378,20 +381,15 @@ export default function BuySellWidget({
       return;
     }
 
-    // If trading session is not initialized, handle initialization separately
-    // This doesn't require order fields (outcome, size, etc.)
-    // Let initializeTradingSession handle wallet connection check internally
+    // No separate "Initialize trading" step (owner, 2026-12-08): the first order sets up the Polymarket
+    // wallet, then goes out in the same click (the effect below sends it once the session is ready).
     if (!isTradingSessionComplete) {
       setIsInitializing(true);
 
       try {
         await initializeTradingSession();
         setIsInitializing(false);
-        showSuccessNotification(
-          "Trading session initialized",
-          "Trading session initialized successfully!",
-        );
-        // Don't continue to place order - let user click again after initialization
+        continueOrderRef.current = true;
         return;
       } catch (err) {
         const errorMsg =
@@ -635,6 +633,13 @@ export default function BuySellWidget({
     userPosition,
   ]);
 
+  // the order the setup click was for
+  useEffect(() => {
+    if (!continueOrderRef.current || !isTradingSessionComplete || !clobClient) return;
+    continueOrderRef.current = false;
+    void handleTrade();
+  }, [isTradingSessionComplete, clobClient, handleTrade]);
+
   // Calculate sizeNum based on tab - for buy it's calculated from amount, for sell it's direct
   const inputValue = parseFloat(size) || 0;
   const currentPriceForCalc =
@@ -673,8 +678,12 @@ export default function BuySellWidget({
       isSubmitting ||
       isInitializing ||
       isGeoblocked
-    : // When authenticated but session not complete, only disable during active initialization
-      // Allow clicking to initialize (geoblock check happens during initialization)
+    : // Session not set up yet: the click sets it up and then sends the order, so the order must be
+      // complete first (geoblock check happens during setup)
+      !selectedOutcome ||
+      !isValidSize(sizeNum) ||
+      (orderType === "limit" &&
+        (!limitPrice || !isValidPriceCents(parseInt(limitPrice)))) ||
       isSubmitting ||
       isInitializing ||
       (currentStep !== "idle" && !isTradingSessionComplete);
@@ -951,9 +960,7 @@ export default function BuySellWidget({
             : "Sell"
           : isInitializing ||
             (currentStep !== "idle" && !isTradingSessionComplete)
-          ? "Initializing..."
-          : !isTradingSessionComplete
-          ? "Initialize trading"
+          ? "Setting up…"
           : disableReason
           ? disableReason
           : activeTab === "buy"

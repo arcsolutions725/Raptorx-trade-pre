@@ -20,8 +20,10 @@
 @keyframes acct-spin { to { --acct-ring: 360deg; } }
 @keyframes acct-breathe { 50% { opacity: 1; transform: scale(1.06); } }
 
-/* ---------- modal / bottom sheet ---------- */
-.rx-acct { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--rx-text); font-family: var(--rx-ui); }
+/* ---------- modal / bottom sheet ----------
+   Above the popups they open from (owner, 8 Dec: What's New's "Add funds" opened Deposit behind the What's
+   New sheet): What's New and Share PNL 200, market info 100, search 95, the trade card 180. Toasts stay on top. */
+.rx-acct { position: fixed; inset: 0; z-index: 205; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--rx-text); font-family: var(--rx-ui); }
 .rx-acct .acct-scrim { position: absolute; inset: 0; background: rgba(3,3,3,.66); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .rx-acct .acct-modal { position: relative; width: min(480px, 100%); max-height: min(760px, calc(100vh - 48px)); max-height: min(760px, calc(100dvh - 48px)); display: flex; flex-direction: column; min-width: 0;
   background: linear-gradient(180deg, #1F1E1D, #130F0C); border: 1px solid var(--rx-line-strong); border-radius: var(--rx-r-xl); box-shadow: var(--rx-depth-3); animation: acct-pop .2s var(--rx-ease); outline: none; }

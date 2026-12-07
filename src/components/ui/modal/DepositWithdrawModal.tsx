@@ -386,6 +386,25 @@ export default function DepositWithdrawModal({
     }
   }, [refetchMyriadBscBalances, isRefreshingMyriadBsc]);
 
+  /** Send set up the wallet first: the transfer goes once the relay client is ready. */
+  const sendAfterSetupRef = useRef(false);
+  const sendWithSetup = async () => {
+    if (relayClient) {
+      await handleTransfer();
+      return;
+    }
+    if (!initializeTradingSession) return;
+    setIsInitializing(true);
+    try {
+      await initializeTradingSession();
+      sendAfterSetupRef.current = true;
+    } catch (error) {
+      console.error("Polymarket wallet setup failed:", error);
+    } finally {
+      setIsInitializing(false);
+    }
+  };
+
   const handleTransfer = async () => {
     if (!relayClient || !recipient || !amount) return;
 
@@ -428,6 +447,14 @@ export default function DepositWithdrawModal({
       console.error("Transfer failed:", err);
     }
   };
+  const transferRef = useRef(handleTransfer);
+  transferRef.current = handleTransfer;
+  // the transfer the setup click was for
+  useEffect(() => {
+    if (!sendAfterSetupRef.current || !relayClient) return;
+    sendAfterSetupRef.current = false;
+    void transferRef.current();
+  }, [relayClient]);
 
   // Validate Solana address (base58, 32–44 chars)
   const isValidSolanaAddress = useCallback((addr: string) => {
@@ -1621,62 +1648,36 @@ export default function DepositWithdrawModal({
     );
   } else {
     const initBusy = isInitializing || currentStep !== "idle";
+    // No separate "Initialize trading" step (owner, 2026-12-08): Send sets up the Polymarket wallet when it
+    // isn't yet, then sends (the effect after handleTransfer).
+    const needsSetup = !relayClient;
     foot = (
       <>
         <button
           type="button"
           className="rx-btn rx-btn--primary rx-btn--block"
-          onClick={handleTransfer}
+          onClick={() => void sendWithSetup()}
           disabled={
-            isTransferring || !recipient || !amount || !relayClient || !safeAddr
+            isTransferring ||
+            initBusy ||
+            !recipient ||
+            !amount ||
+            !safeAddr ||
+            (needsSetup && (!initializeTradingSession || isGeoblocked))
           }
-          aria-busy={isTransferring || undefined}
+          aria-busy={isTransferring || initBusy || undefined}
         >
-          {isTransferring ? sendingLabel : "Send USDC.e"}
+          {isTransferring ? (
+            sendingLabel
+          ) : initBusy ? (
+            <>
+              <span className="rx-spin" aria-hidden="true" />
+              Setting up your Polymarket wallet…
+            </>
+          ) : (
+            "Send USDC.e"
+          )}
         </button>
-        {showInitTrading && !showGeoblock && (
-          <button
-            type="button"
-            className="rx-btn rx-btn--secondary rx-btn--block"
-            onClick={async () => {
-              if (!initializeTradingSession) return;
-              setIsInitializing(true);
-              try {
-                await initializeTradingSession();
-              } catch (error) {
-                console.error("Failed to initialize trading:", error);
-              } finally {
-                setIsInitializing(false);
-              }
-            }}
-            disabled={
-              isInitializing ||
-              currentStep !== "idle" ||
-              isTradingSessionComplete ||
-              isGeoblocked
-            }
-            aria-busy={initBusy || undefined}
-          >
-            {initBusy ? (
-              <>
-                <span className="rx-spin" aria-hidden="true" />
-                {currentStep === "checking"
-                  ? "Checking…"
-                  : currentStep === "deploying"
-                    ? "Deploying Safe…"
-                    : currentStep === "credentials"
-                      ? "Setting up credentials…"
-                      : currentStep === "approvals"
-                        ? "Setting approvals…"
-                        : "Initializing…"}
-              </>
-            ) : isGeoblocked ? (
-              "Trading not available in your region"
-            ) : (
-              "Initialize trading"
-            )}
-          </button>
-        )}
         {!relayClient && !eoaAddress && (
           <p className="rx-help m-0">Please connect your wallet first</p>
         )}

@@ -20,6 +20,47 @@ export type PolymarketTrade = {
   marketTitle?: string; // Will be populated by fetching market details
 };
 
+/**
+ * A Polymarket wallet's trades from the public Data API (GET /api/polymarket/activity?user=, v2 trades),
+ * so My orders → History needs no trading session (owner, 2026-12-08: no "Initialize Trading" step to see
+ * your activity). The Data API doesn't say maker or taker, so `trader_side` stays empty.
+ */
+export function useWalletTrades(walletAddress: string | undefined, enabled = true, limit = 50) {
+  return useQuery({
+    queryKey: ["polymarket-wallet-trades", walletAddress?.toLowerCase(), limit],
+    queryFn: async (): Promise<PolymarketTrade[]> => {
+      if (!walletAddress) return [];
+      const res = await fetch(
+        `/api/polymarket/activity?user=${encodeURIComponent(walletAddress)}&limit=${limit}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) throw new Error(`Polymarket trades ${res.status}`);
+      const json = (await res.json()) as { trades?: Record<string, unknown>[] };
+      return (json.trades ?? []).map((t, i) => {
+        const s = (k: string) => (t[k] == null ? "" : String(t[k]));
+        return {
+          id: `${s("transactionHash") || "trade"}-${s("asset")}-${i}`,
+          market: s("conditionId"),
+          asset_id: s("asset"),
+          side: s("side").toUpperCase() === "SELL" ? "SELL" : "BUY",
+          size: s("size"),
+          price: s("price"),
+          maker_address: "",
+          match_time: s("timestamp"),
+          status: "CONFIRMED",
+          outcome: s("outcome") || undefined,
+          transaction_hash: s("transactionHash") || undefined,
+          marketTitle: s("title") || undefined,
+        };
+      });
+    },
+    enabled: enabled && !!walletAddress,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
 export default function useTrades(
   clobClient: ClobClient | null,
   walletAddress: string | undefined,

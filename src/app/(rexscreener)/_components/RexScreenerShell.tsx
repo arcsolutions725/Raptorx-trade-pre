@@ -35,6 +35,7 @@ import {
   tokenToPathSegment,
 } from "@/lib/rexscreenerRoutes";
 import { useOpenPilotSidebarOnMobileReportGen } from "@/hooks/useOpenPilotSidebarOnMobileReportGen";
+import { useGenerateRexReport } from "@/hooks/useGenerateRexReport";
 import { REX_SCREENER_EXCHANGE_PARAM } from "@/components/ui/layout/shellActions";
 import {
   PHONE_MQ,
@@ -434,6 +435,12 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
     },
     [router]
   );
+
+  /** The report pane's Generate Report: the report streams into the pane, then shows there. */
+  const { generateFromToken: generatePaneReport } = useGenerateRexReport({
+    onReportGenerated: (r) => handleReportGenerated(r as unknown as Report, null),
+    userId: currentUserId,
+  });
 
   const handleTokenSelect = useCallback(
     (token: TrendingToken | null, address: string | null, viewing: boolean) => {
@@ -879,6 +886,7 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
                 onPaneCount={setOpenPanes}
                 paneRequest={paneRequest}
                 sheetPane={phoneSheetPane}
+                onGenerateReport={currentUserId ? generatePaneReport : undefined}
               />
             </div>
           </div>

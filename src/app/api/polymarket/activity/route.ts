@@ -10,6 +10,8 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get("limit") || "100");
     const filterType = searchParams.get("filterType") || "CASH"; // CASH or TOKENS
     const filterAmount = searchParams.get("filterAmount"); // Minimum amount filter
+    // a wallet's own trades (My orders → History), read without a trading session
+    const user = searchParams.get("user");
 
     // Data API v2 trades (v1 /trades answers 410): `condition` / `event_id` instead of `market` / `eventId`,
     // and no `offset` (v2 rejects it with 400; it pages with a cursor). The feed asks for the first page only.
@@ -21,9 +23,11 @@ export async function GET(request: NextRequest) {
       params.append("condition", market);
     } else if (eventId) {
       params.append("event_id", eventId);
+    } else if (user && /^0x[0-9a-fA-F]{40}$/.test(user)) {
+      params.append("user", user);
     } else {
       return NextResponse.json(
-        { error: "market or eventId parameter is required" },
+        { error: "market, eventId or user parameter is required" },
         { status: 400 }
       );
     }

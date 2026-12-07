@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useLimitlessAuth } from "@/hooks/useLimitlessAuth";
 import { useWallet } from "@/contexts/WalletContext";
 
 /** Trade item from Limitless GET /portfolio/trades (shape may vary by API) */
@@ -147,26 +146,21 @@ export function useLimitlessPortfolioTrades({
   cursor,
   enabled = true,
 }: LimitlessPortfolioTradesParams = {}) {
-  const { ethersSigner } = useWallet();
-  const { user } = useLimitlessAuth(ethersSigner);
-  const sessionCookie = user?.sessionCookie as string | undefined;
-
-  const hasSession = !!sessionCookie;
-  const queryEnabled = enabled && hasSession;
+  // the wallet's public Limitless history: no Limitless sign-in (owner, 2026-12-08)
+  const { eoaAddress } = useWallet();
+  const account = eoaAddress ?? undefined;
+  const queryEnabled = enabled && !!account;
 
   return useQuery({
-    queryKey: ["limitless-portfolio-trades", sessionCookie ? "ok" : "none", limit, cursor],
+    queryKey: ["limitless-portfolio-trades", account?.toLowerCase() ?? "none", limit, cursor],
     queryFn: async (): Promise<{ trades: LimitlessTrade[]; cursor?: string }> => {
-      if (!sessionCookie) return { trades: [] };
+      if (!account) return { trades: [] };
       const params = new URLSearchParams();
+      params.set("account", account);
       params.set("limit", String(limit));
       if (cursor) params.set("cursor", cursor);
       const url = `/api/limitless/portfolio/trades?${params.toString()}`;
-      const res = await fetch(url, {
-        method: "GET",
-        headers: { "X-Limitless-Session": sessionCookie },
-        cache: "no-store",
-      });
+      const res = await fetch(url, { method: "GET", cache: "no-store" });
       if (!res.ok) {
         const errText = await res.text();
         const err = (() => {
@@ -242,23 +236,17 @@ type LimitlessPortfolioPositionsParams = {
 export function useLimitlessPortfolioPositions({
   enabled = true,
 }: LimitlessPortfolioPositionsParams = {}) {
-  const { ethersSigner } = useWallet();
-  const { user } = useLimitlessAuth(ethersSigner);
-  const sessionCookie = user?.sessionCookie as string | undefined;
-
-  const hasSessionPos = !!sessionCookie;
-  const queryEnabledPos = enabled && hasSessionPos;
+  // the wallet's public Limitless positions: no Limitless sign-in (owner, 2026-12-08)
+  const { eoaAddress } = useWallet();
+  const account = eoaAddress ?? undefined;
+  const queryEnabledPos = enabled && !!account;
 
   return useQuery({
-    queryKey: ["limitless-portfolio-positions", sessionCookie ? "ok" : "none"],
+    queryKey: ["limitless-portfolio-positions", account?.toLowerCase() ?? "none"],
     queryFn: async (): Promise<LimitlessPosition[]> => {
-      if (!sessionCookie) return [];
-      const url = "/api/limitless/portfolio/positions";
-      const res = await fetch(url, {
-        method: "GET",
-        headers: { "X-Limitless-Session": sessionCookie },
-        cache: "no-store",
-      });
+      if (!account) return [];
+      const url = `/api/limitless/portfolio/positions?account=${encodeURIComponent(account)}`;
+      const res = await fetch(url, { method: "GET", cache: "no-store" });
       if (!res.ok) {
         const errText = await res.text();
         const err = (() => {

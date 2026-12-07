@@ -2,14 +2,37 @@ import { NextRequest, NextResponse } from "next/server";
 
 const LIMITLESS_API = "https://api.limitless.exchange";
 
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
 /**
- * GET /api/limitless/portfolio/positions
- * Proxies to Limitless: GET /portfolio/positions
- * Requires session cookie: send header X-Limitless-Session with the session cookie value.
- * @see https://api.limitless.exchange/api-v1#tag/portfolio/GET/portfolio/positions
+ * GET /api/limitless/portfolio/positions?account=0x…
+ * A wallet's positions from Limitless's public portfolio (GET /portfolio/{account}/positions, same shape as the
+ * signed-in one, no sign-in: owner 2026-12-08, no "Initialize Trading" step to see them). A wallet that never
+ * used Limitless answers 404 there: an empty portfolio here.
+ * Without `account`: the old signed-in proxy (GET /portfolio/positions, header X-Limitless-Session).
+ * @see https://docs.limitless.exchange/api-reference/public-portfolio/positions
  */
 export async function GET(request: NextRequest) {
   try {
+    const account = request.nextUrl.searchParams.get("account");
+    if (account) {
+      if (!ADDRESS_RE.test(account)) {
+        return NextResponse.json({ error: "Invalid wallet address" }, { status: 400 });
+      }
+      const res = await fetch(`${LIMITLESS_API}/portfolio/${account}/positions`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (res.status === 404) return NextResponse.json({ clob: [], amm: [], group: [] });
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: `Limitless positions returned ${res.status}` },
+          { status: res.status >= 500 ? 502 : res.status },
+        );
+      }
+      return NextResponse.json(await res.json());
+    }
+
     const sessionCookie =
       request.headers.get("X-Limitless-Session") ??
       request.cookies.get("limitless_session")?.value;

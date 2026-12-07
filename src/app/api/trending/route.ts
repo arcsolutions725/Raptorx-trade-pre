@@ -5,6 +5,7 @@ import { unstable_cache } from "next/cache";
 import { enrichWithCreation } from "@/lib/birdeyeTokenCreationInfo";
 import { applyDexMarketOverlay, getDexMarketData } from "@/lib/dexscreenerMarketData";
 import { shouldKeepTrendingToken } from "@/lib/trendingQuality";
+import { majorForQuery, realSearchTokens, searchOrder } from "@/lib/tokenSearchQuality";
 import { getMarkets, getTokenInfo } from "@/lib/trading/market";
 import type { Address } from "viem";
 
@@ -991,19 +992,6 @@ async function fetchBirdeyeSearchWindow(opts: {
   }
   return out;
 }
-function preferExactTickerMatch(rows: any[], keyword: string): any[] {
-  const q = keyword.trim().toLowerCase().replace(/^\$/, "");
-  if (!q) return rows;
-  return [...rows].sort((a, b) => {
-    const ae = String(a?.symbol ?? "").toLowerCase() === q ? 0 : 1;
-    const be = String(b?.symbol ?? "").toLowerCase() === q ? 0 : 1;
-    if (ae !== be) return ae - be;
-    return (
-      (b.marketCap ?? 0) - (a.marketCap ?? 0) ||
-      (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0)
-    );
-  });
-}
 
 /** Birdeye caps `/v3/search` at 20 rows. One page is one Uniblock round-trip (~3–7s). */
 const TRENDING_SEARCH_PAGE_SIZE = 20;
@@ -1024,9 +1012,17 @@ async function collectTickerSearchPage(opts: {
   chainFetch: string;
   normalizeRows: (rows: any[]) => any[];
   sort_by?: string;
+  /** The big coin's main token when the search means one ("bitcoin" → cbBTC), fetched alongside the search. */
+  mainToken?: Promise<any | null>;
 }): Promise<{ items: any[]; hasMore: boolean }> {
   const want = Math.min(opts.limit, TRENDING_SEARCH_PAGE_SIZE);
   const strategies = birdeyeSearchStrategies(opts.sort_by?.trim());
+  /** Only the real coins, in search order (lib/tokenSearchQuality: copies, dust and fake Bitcoins go). */
+  const real = async (rows: any[]) => {
+    const main = opts.mainToken ? await opts.mainToken : null;
+    const merged = main ? dedupeByAddress([main, ...rows]) : rows;
+    return searchOrder(realSearchTokens(merged), opts.keyword);
+  };
 
   for (const strategy of strategies) {
     const rows = await fetchBirdeyeSearchWindow({
@@ -1046,15 +1042,27 @@ async function collectTickerSearchPage(opts: {
     const finalized = applyTickerSearchResultFilter(normalized);
     if (!finalized.length) continue;
 
-    const ranked = preferExactTickerMatch(finalized, opts.keyword);
+    // the page is picked as before (no extra searches); then only its real coins show
+    const ranked = await real(finalized);
     return {
       items: ranked.slice(0, want),
       hasMore: ranked.length > want || rows.length >= TRENDING_SEARCH_PAGE_SIZE,
     };
   }
 
-  return { items: [], hasMore: false };
+  return { items: (await real([])).slice(0, want), hasMore: false };
 }
+/** A big coin's main token row (cbBTC, WETH, USDC) for 60 s, so "btc" / "eth" searches don't each fetch it. */
+const mainTokenRows = new Map<string, { at: number; row: any | null }>();
+async function mainTokenRow(address: string, chain: string, apiKey: string): Promise<any | null> {
+  const hit = mainTokenRows.get(address);
+  if (hit && Date.now() - hit.at < 60_000) return hit.row;
+  const data = await fetchBirdeyeTokenOverview(address, chain, apiKey).catch(() => null);
+  const row = data ? normalizeBirdeyeTokenOverview(data, chain) : null;
+  mainTokenRows.set(address, { at: Date.now(), row });
+  return row;
+}
+
 async function tickerSearchRowsFromBirdeyeV3Paged(
   search_query: string,
   chain: string,
@@ -1062,12 +1070,15 @@ async function tickerSearchRowsFromBirdeyeV3Paged(
   limit: number,
   offset: number
 ): Promise<{ items: any[]; hasMore: boolean }> {
+  // "bitcoin" doesn't match cbBTC by name: its main token is fetched next to the search (first page only)
+  const major = offset === 0 ? majorForQuery(search_query) : null;
   return collectTickerSearchPage({
     keyword: search_query,
     apiKey,
     birdeyeOffset: offset,
     limit,
     chainFetch: chain,
+    mainToken: major?.canonical ? mainTokenRow(major.canonical, chain, apiKey) : undefined,
     sort_by: "volume_24h_usd",
     normalizeRows: (rows) => {
       let normalized = rows.map((t) => normalizeTokenlistToken(t, chain));
