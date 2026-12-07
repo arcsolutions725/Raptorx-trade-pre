@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Check, Copy, Users, Gift, CheckIcon } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowRight, Check, Copy, Users, Gift, CheckIcon } from "lucide-react";
+import Link from "next/link";
+import { useReferrals } from "@/hooks/useReferrals";
+import type { ReferralsSummary } from "@/lib/contracts/referrals";
+import { REFERRAL_PROGRAM, REFERRED_STATUS_LABEL, referralLink } from "@/lib/referrals/program";
+import { ACCOUNT_HUB } from "@/lib/appRoutes";
 import Image from "next/image";
 import { animalAvatarSrc } from "@/components/ui/modal/accountUi";
 
@@ -183,32 +188,29 @@ export function ReferralInput({
   );
 }
 
-interface ReferralShareProps {
-  userId: string;
+/**
+ * Referrals tab of the Account popup (designer PR #7, design/js/shell.js `account:` -> referrals): the
+ * invite link, Ready to claim and Active traders, the newest referrals with their status, and
+ * "Open referrals and earnings". Numbers from GET /api/referrals (signed-in Privy session); without
+ * one (Phantom-only) it shows just the link. Earnings stay $0 until the program's earnings start.
+ */
+export function ReferralShare({
+  referralCode,
+  onNavigate,
+}: {
   referralCode?: string;
-}
-
-export type ReferralStats = {
-  totalReferrals: number;
-  totalPointsEarned: number;
-  recentReferrals: Array<{
-    id: string;
-    username: string;
-    createdAt: string;
-    points: number;
-  }>;
-};
-
-export function ReferralShare({ userId, referralCode }: ReferralShareProps) {
+  /** Closes the popup when a link inside it is followed. */
+  onNavigate?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
-  const [stats, setStats] = useState<ReferralStats | null>(null);
+  const { data } = useReferrals();
+  const code = data?.code ?? referralCode ?? "";
+  const link = data?.link ?? (code ? referralLink(code) : "");
 
-  const copyReferralCode = async () => {
-    if (!referralCode) return;
-
+  const copy = async () => {
+    if (!link) return;
     try {
-      const referralUrl = `${process.env.NEXT_PUBLIC_BASE_REFERRALURL}?referralcode=${referralCode}`;
-      await navigator.clipboard.writeText(referralUrl);
+      await navigator.clipboard.writeText(link);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -216,66 +218,44 @@ export function ReferralShare({ userId, referralCode }: ReferralShareProps) {
     }
   };
 
-  const fetchReferralStats = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const response = await fetch("/api/referral", {
-        headers: { "x-user-id": userId },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setStats(data.referralStats);
-      }
-    } catch (error) {
-      console.error("Failed to fetch referral stats:", error);
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    if (userId) {
-      fetchReferralStats();
-    }
-  }, [userId, fetchReferralStats]);
-
-  if (!referralCode) {
-    return null;
-  }
-
-  return (
-    <ReferralShareView
-      referralCode={referralCode}
-      stats={stats}
-      copied={copied}
-      onCopy={() => void copyReferralCode()}
-    />
-  );
+  if (!link) return null;
+  return <ReferralShareView link={link} data={data ?? null} copied={copied} onCopy={() => void copy()} onNavigate={onNavigate} />;
 }
 
-/** Referrals tab of the Account popup (prototype shell.js `account:` → referrals). Presentation only. */
+/** Presentation only. */
 export function ReferralShareView({
-  referralCode,
-  stats,
+  link,
+  data,
   copied,
   onCopy,
+  onNavigate,
 }: {
-  referralCode: string;
-  stats: ReferralStats | null;
+  link: string;
+  data: ReferralsSummary | null;
   copied: boolean;
   onCopy: () => void;
+  onNavigate?: () => void;
 }) {
-  const shownLink = `https://raptorx.trade?referralcode=${referralCode}`;
+  const live = data?.earnings.live ?? REFERRAL_PROGRAM.earningsLive;
+  const claimable = data?.earnings.claimableUsd ?? 0;
+  const recent = data?.traders.slice(0, 3) ?? [];
+  const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return (
     <>
       <div className="rx-raised flex flex-col gap-3 p-4">
         <div>
-          <h3 className="rx-h3">Your referral link</h3>
-          <p className="rx-small mb-0 mt-1">Share with friends to earn points.</p>
+          <h3 className="rx-h3">Your invite link</h3>
+          <p className="rx-small mb-0 mt-1">
+            {live
+              ? "Earn a share of the trading fees paid by traders you invite."
+              : "Invite traders and see how much they trade. You get 150 points for each sign-up, and referral earnings start soon."}
+          </p>
         </div>
         <div className="rx-input pr-1.5">
           <input
             className="rx-num text-[13px]"
             readOnly
-            value={shownLink}
+            value={link}
             aria-label="Referral link"
             onFocus={(e) => e.currentTarget.select()}
           />
@@ -295,60 +275,51 @@ export function ReferralShareView({
         </div>
       </div>
 
-      {/* Stats */}
-      {stats && (
-        <div className="acct-stats">
-          <div className="rx-well acct-stat">
-            <span className="acct-stat__label">Total referrals</span>
-            <span className="acct-stat__value">{stats.totalReferrals}</span>
-          </div>
-          <div className="rx-well acct-stat">
-            <span className="acct-stat__label">Points earned</span>
-            <span className="acct-stat__value is-up">
-              +{stats.totalPointsEarned}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Recent Referrals */}
-      {stats && stats.recentReferrals.length > 0 && (
+      {data ? (
         <>
-          <h3 className="rx-h3">Recent referrals</h3>
-          <div className="flex flex-col gap-2">
-            {stats.recentReferrals.map((referral) => (
-              <div key={referral.id} className="rx-flat acct-ref-row">
-                <div className="acct-ref-row__u">
-                  <Image
-                    src={animalAvatarSrc(referral.username)}
-                    alt=""
-                    width={30}
-                    height={30}
-                    className="acct-rav"
-                  />
-                  <div className="min-w-0">
-                    <b>{referral.username}</b>
-                    <span className="rx-num">
-                      {new Date(referral.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-                <span className="rx-num font-semibold text-rx-up">+150</span>
-              </div>
-            ))}
+          <div className="acct-stats">
+            <div className="rx-well acct-stat">
+              <span className="acct-stat__label">Ready to claim</span>
+              <span className={`acct-stat__value rx-num${claimable > 0 ? " is-up" : ""}`}>{money(claimable)}</span>
+            </div>
+            <div className="rx-well acct-stat">
+              <span className="acct-stat__label">Active traders</span>
+              <span className="acct-stat__value rx-num">{data.activeTraders.toLocaleString("en-US")}</span>
+            </div>
           </div>
-        </>
-      )}
 
-      {/* Information */}
-      <div className="flex flex-col gap-2 border-t border-rx-line pt-4">
-        <h3 className="rx-h3">Referral rewards</h3>
-        <ul className="acct-rules">
-          <li>You earn 150 points for each successful referral</li>
-          <li>New users get 100 points (instead of 50) when using your link</li>
-          <li>Share your link on social media, Discord, or with friends!</li>
-        </ul>
-      </div>
+          <h3 className="rx-h3">Recent referrals</h3>
+          {recent.length ? (
+            <div className="flex flex-col gap-2">
+              {recent.map((r) => (
+                <div key={r.username} className="rx-flat acct-ref-row">
+                  <div className="acct-ref-row__u">
+                    <Image src={animalAvatarSrc(r.username)} alt="" width={30} height={30} className="acct-rav" />
+                    <div className="min-w-0">
+                      <b>{r.username}</b>
+                      <span>{REFERRED_STATUS_LABEL[r.status].label}</span>
+                    </div>
+                  </div>
+                  <span className={`rx-num ${r.earnedUsd > 0 ? "text-rx-up" : "text-rx-text-3"}`}>
+                    {r.earnedUsd > 0 ? `+${money(r.earnedUsd)}` : "$0.00"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rx-small m-0">Nobody has joined with your link yet. Share it to invite your first trader.</p>
+          )}
+        </>
+      ) : null}
+
+      <Link
+        className="rx-btn rx-btn--primary rx-btn--block ac-link"
+        href={ACCOUNT_HUB.referrals}
+        onClick={onNavigate}
+      >
+        <span>Open referrals and earnings</span>
+        <ArrowRight className="size-3.5" aria-hidden="true" />
+      </Link>
     </>
   );
 }

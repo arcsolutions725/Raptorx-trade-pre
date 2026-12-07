@@ -469,8 +469,8 @@ export default function AccountModal({
               {/* Referrals */}
               {activeTab === "referral" && (
                 <ReferralShare
-                  userId={currentUser.id}
                   referralCode={currentUser.referralCode || ""}
+                  onNavigate={onClose}
                 />
               )}
             </>

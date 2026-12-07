@@ -23,7 +23,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import clsx from "clsx";
 import Link from "next/link";
-import { ArrowRight, Check, Clock, Copy, FileText, List, Wallet, X } from "lucide-react";
+import { ArrowRight, Check, Clock, Copy, FileText, List, Share2, Wallet, X } from "lucide-react";
 import { TierBadge, tierOf } from "@/components/rewards/tiers";
 import { ACCOUNT_HUB, TRADE_HISTORY_HREF } from "@/lib/appRoutes";
 
@@ -318,12 +318,18 @@ export function PortfolioLink({ onNavigate }: { onNavigate?: () => void }) {
 /** Tabs of the My orders popup that other callers (Header) can open it on. */
 export type OrdersTabKey = "positions" | "trades";
 
-/** The account section's other pages: "My orders and positions", "Trade history" (the orders page:
- *  buys and sells on Base, every other venue is one click away there) and "Report history".
- *  `onNavigate` closes the popup. */
+/** The account section's other pages: "Referrals and earnings" (designer PR #7), "My orders and
+ *  positions", "Trade history" (the orders page: buys and sells on Base, every other venue is one
+ *  click away there) and "Report history". `onNavigate` closes the popup. */
 export function ProfileLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
+      <AccountLink
+        href={ACCOUNT_HUB.referrals}
+        icon={<Share2 className="size-[15px]" aria-hidden="true" />}
+        label="Referrals and earnings"
+        onNavigate={onNavigate}
+      />
       <AccountLink
         href={ACCOUNT_HUB.orders}
         icon={<List className="size-[15px]" aria-hidden="true" />}

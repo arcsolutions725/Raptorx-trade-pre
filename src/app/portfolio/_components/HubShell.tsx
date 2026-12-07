@@ -11,7 +11,7 @@ import "@/styles/pages/portfolio.css";
 import "@/styles/pages/hub.css";
 
 /**
- * Shell of the account section (Portfolio · My orders & positions · Report history): header,
+ * Shell of the account section (Portfolio · My orders & positions · Report history · Referrals): header,
  * breadcrumb, the section's tab bar, the page body, footer and the Ask Claw pill. Same frame on
  * all three pages (design/portfolio.html, orders.html, history.html) so the tabs stay put.
  */

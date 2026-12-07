@@ -55,6 +55,11 @@ import {
   type WithdrawalsPage,
   type WithdrawalsQuery,
 } from "@/lib/contracts/withdraw";
+import {
+  REFERRALS_API,
+  type ReferralsSummary,
+  type UpdateReferralCodeResponse,
+} from "@/lib/contracts/referrals";
 
 export class TradingApiError extends Error {
   readonly status: number;
@@ -140,6 +145,9 @@ export const tradingApi = {
   /** Public: works signed out (the shared card page). */
   card: (id: string) => call<PnlCard>("GET", TRADING_API.pnlCard(id), { auth: false }),
   deleteCard: (id: string) => call<DeletePnlCardResponse>("DELETE", TRADING_API.pnlCard(id)),
+
+  referrals: () => call<ReferralsSummary>("GET", REFERRALS_API.summary),
+  setReferralCode: (code: string) => call<UpdateReferralCodeResponse>("POST", REFERRALS_API.code, { body: { code } }),
 };
 
 /** "Share on X" link for a card: opens X's composer with the text and card link. */

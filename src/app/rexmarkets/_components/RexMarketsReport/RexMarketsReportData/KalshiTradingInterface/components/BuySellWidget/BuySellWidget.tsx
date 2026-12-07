@@ -37,6 +37,7 @@ import { useDflowPositions } from "@/hooks/useDflowPositions";
 import useKalshiGeoblock from "@/hooks/useKalshiGeoblock";
 import { useProofKyc } from "@/hooks/useProofKyc";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { showTradeCard } from "@/lib/tradeCard";
 import { Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
@@ -777,6 +778,21 @@ export default function BuySellWidget({
           "Order Filled",
           `Transaction: ${signature.slice(0, 8)}...`,
         );
+        // the trade card (designer PR #7): buys in USD; sells in shares, valued at the order's price
+        const cardLimit = parseInt(limitPrice);
+        const cardPrice =
+          orderType === "limit" && isValidPriceCents(cardLimit)
+            ? convertCentsToPrice(cardLimit)
+            : selectedOutcome === "Yes"
+              ? currentYesPrice
+              : currentNoPrice;
+        showTradeCard({
+          side: activeTab === "buy" ? "buy" : "sell",
+          usd: activeTab === "buy" ? inputValue : inputValue * cardPrice,
+          market: marketsForOrderBook[selectedMarketIndex]?.marketTitle || marketTitle || "Kalshi market",
+          outcome: selectedOutcome,
+          venue: "kalshi",
+        });
         if (activeTab === "buy") onBuyClick(selectedOutcome);
         else onSellClick(selectedOutcome);
         if (solanaAddress) {
@@ -859,6 +875,9 @@ export default function BuySellWidget({
     pollOrderStatus,
     onBuyClick,
     onSellClick,
+    marketsForOrderBook,
+    selectedMarketIndex,
+    marketTitle,
   ]);
 
   const inputValue = parseFloat(size) || 0;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useId } from "react";
+import { showTradeCard } from "@/lib/tradeCard";
 import { formatPrice } from "@/utils/polymarketTrading";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
 import { moveToChain } from "@/lib/wallet/evmChain";
@@ -695,6 +696,15 @@ export default function PredictFunBuySellWidget({
       }
 
       showSuccessNotification("Order submitted", `${activeTab === "buy" ? "Bought" : "Sold"} ${selected?.title ?? ""}`);
+      // the trade card (designer PR #7): a limit order at the best price, so "placed" (it can rest on the book)
+      showTradeCard({
+        side: activeTab === "buy" ? "buy" : "sell",
+        usd: activeTab === "buy" ? n : n * px,
+        market: marketTitle ?? marketRaw?.title ?? marketRaw?.question ?? "Predict.fun market",
+        outcome: selected?.title || "Yes",
+        venue: "predictfun",
+        filled: false,
+      });
       setSize("");
       void refreshPredictAuth();
       void refetchPositions();
@@ -729,6 +739,9 @@ export default function PredictFunBuySellWidget({
     refreshPredictAuth,
     refetchPositions,
     refetchBscBalances,
+    marketTitle,
+    marketRaw?.title,
+    marketRaw?.question,
   ]);
 
   const sizeNumber = parseUsdInput(size);

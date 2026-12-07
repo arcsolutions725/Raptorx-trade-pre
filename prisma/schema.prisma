@@ -74,6 +74,7 @@ model User {
   pnlCards       PnlCard[]
   securityEvents SecurityEvent[]
   portfolioSnapshots PortfolioSnapshot[]
+  referralCodeAliases ReferralCodeAlias[]
 
   @@map("users")
 }
@@ -520,4 +521,17 @@ model TokenPriceHistory {
   dailyAt      DateTime?
 
   @@map("token_price_history")
+}
+
+/// A referral code the user had before changing it on the Referrals page, so
+/// invite links already shared keep working. Codes are stored upper case and
+/// are unique across current codes (User.referralCode) and these old ones.
+model ReferralCodeAlias {
+  code      String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("referral_code_aliases")
 }

@@ -10,6 +10,8 @@ import { PrivyProviderWrapper } from "@/components/providers/PrivyProvider";
 import { PostHogProviderWrapper } from "@/components/providers/PostHogProvider";
 import { PhantomConnectProvider } from "@/components/providers/PhantomConnectProvider";
 import Providers from "@/components/providers/QueryProvider";
+import { TradeCard } from "@/components/trade/TradeCard";
+import { LiveActivity } from "@/components/trade/LiveActivity";
 import { TopbarProvider } from "@/contexts/TopbarContext";
 import { DataSourceProvider } from "@/contexts/DataSourceContext";
 
@@ -368,6 +370,9 @@ export default function RootLayout({
                 <DataSourceProvider>
                   <Providers>
                     {children}
+                    {/* designer PR #7: trade confirmation card + live activity pop-ups */}
+                    <TradeCard />
+                    <LiveActivity />
                     <SpeedInsights />
                     <Analytics />
                   </Providers>

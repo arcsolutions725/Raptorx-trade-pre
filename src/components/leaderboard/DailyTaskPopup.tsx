@@ -368,8 +368,10 @@ function MissionsView({
 
       <div className="acct-alert dm-ref">
         <p>
-          <b>Earn from referrals.</b> Invite friends with your referral link in
-          Account.
+          {/* designer PR #7: "Get a share of the trading fees paid by traders you invite." Earnings
+              aren't live yet (lib/referrals/program.ts), so no share is promised here. */}
+          <b>Earn from referrals.</b> Invite traders with your link. Earnings
+          from the trading fees they pay start soon.
         </p>
         <button
           type="button"

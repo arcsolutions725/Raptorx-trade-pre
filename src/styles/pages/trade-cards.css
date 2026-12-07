@@ -1,0 +1,57 @@
+/* Trade cards (designer PR #7, client request 5 Dec; design/css/app.css .tc / .tf):
+   the confirmation card after a buy or sell (components/trade/TradeCard.tsx) and the live activity
+   pop-ups (components/trade/LiveActivity.tsx). Fixed overlays, unlayered. Motion: opacity/transform only. */
+
+.tc-host { position: fixed; top: 84px; right: 16px; z-index: 180; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.tc { pointer-events: auto; position: relative; overflow: hidden; padding: 14px 14px 16px; border-radius: 16px; background: linear-gradient(180deg, #1E1B18, #100F0E); border: 1px solid var(--rx-line-strong); box-shadow: 0 18px 44px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .4); display: flex; flex-direction: column; gap: 12px; opacity: 0; transform: translateY(-10px) scale(.98); transition: opacity .2s ease, transform .24s cubic-bezier(.2, .8, .2, 1); }
+.tc.is-on { opacity: 1; transform: none; }
+.tc::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--tc-c); }
+.tc--buy { --tc-c: var(--rx-up); --tc-t: var(--rx-up-tint); }
+.tc--sell { --tc-c: var(--rx-down); --tc-t: var(--rx-down-tint); }
+.tc__top { display: flex; gap: 12px; align-items: flex-start; }
+.tc__ico { position: relative; flex-shrink: 0; display: inline-flex; }
+.tc__ico .rx-avatar { box-shadow: 0 0 0 3px var(--tc-t); }
+.tc__tok { width: 40px; height: 40px; font-size: 13px; }
+/* the side badge sits where the token's chain mark would */
+.tc__tok .rx-tok__chain { display: none; }
+.tc__side { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--tc-c); color: #06120C; border: 2px solid #141210; z-index: 2; }
+.tc--sell .tc__side { color: #fff; }
+.tc__pred { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font: 700 13px var(--rx-ui); }
+.tc__pred--yes { background: var(--rx-up-tint); color: var(--rx-up); }
+.tc__pred--no { background: var(--rx-down-tint); color: var(--rx-down); }
+.tc__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tc__k { font-family: var(--rx-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--tc-c); }
+.tc__txt b { font-size: 17px; font-weight: 700; color: var(--rx-text); line-height: 1.25; font-family: var(--rx-ui); }
+.tc__txt > span:last-child:not(.tc__k) { font-size: 13px; color: var(--rx-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc__x { width: 32px; height: 32px; margin: -4px -4px 0 0; flex-shrink: 0; }
+.tc__acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tc__acts .rx-btn { justify-content: center; }
+.tc__time { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .05); }
+.tc__time > i { display: block; height: 100%; width: 100%; background: var(--tc-c); opacity: .6; transform-origin: left center; }
+
+.tf-host { position: fixed; left: 16px; bottom: 66px; z-index: 65; pointer-events: none; }
+.tf { pointer-events: auto; display: flex; align-items: center; gap: 4px; max-width: min(360px, calc(100vw - 32px)); padding: 6px 6px 6px 8px; border-radius: 999px; background: rgba(20, 18, 16, .95); border: 1px solid var(--rx-line-strong); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); backdrop-filter: blur(8px); opacity: 0; transform: translateY(8px); transition: opacity .22s ease, transform .26s cubic-bezier(.2, .8, .2, 1); }
+.tf.is-on { opacity: 1; transform: none; }
+.tf__link { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; color: var(--rx-text-2); padding-right: 4px; }
+.tf__link:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; border-radius: 999px; }
+.tf__av { width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; border: 1px solid var(--rx-line-strong); display: flex; align-items: center; justify-content: center; background: var(--rx-surface-2); color: var(--rx-text-3); }
+.tf__txt { font-size: 13px; line-height: 1.3; min-width: 0; }
+.tf__txt b { color: var(--rx-text); font-weight: 600; }
+.tf--buy .tf__amt { color: var(--rx-up); }
+.tf--sell .tf__amt { color: var(--rx-down); }
+.tf__txt small { display: block; font-size: 11px; color: var(--rx-text-3); }
+.tf__x { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: var(--rx-text-3); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.tf__x:hover { background: rgba(255, 255, 255, .06); color: var(--rx-text); }
+.tf__x:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 1px; }
+
+/* phones: 8px above the footer (the Live strip and the tab bar, 97px together; the design's 76px cleared
+   only its tab bar) */
+@media (max-width: 767px) {
+  .tc-host { top: auto; bottom: calc(105px + env(safe-area-inset-bottom)); left: 12px; right: 12px; width: auto; }
+  .tc { transform: translateY(10px); }
+  .tf-host { left: 12px; right: 12px; bottom: calc(105px + env(safe-area-inset-bottom)); }
+  .tf { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc, .tf { transition: opacity .01s; transform: none; }
+}

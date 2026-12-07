@@ -56,11 +56,12 @@ export function hrefForExchange(opts?: { to?: string | null }): string {
   return to ? `/exchange?${new URLSearchParams({ to })}` : "/exchange";
 }
 
-/** The account pages, one section with tabs: Portfolio · My orders & positions · Report history. */
+/** The account pages, one section with tabs: Portfolio · My orders & positions · Report history · Referrals. */
 export const ACCOUNT_HUB = {
   portfolio: "/portfolio",
   orders: "/portfolio/orders",
   history: "/portfolio/history",
+  referrals: "/portfolio/referrals",
 } as const;
 
 /**

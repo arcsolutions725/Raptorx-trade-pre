@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { Check, X } from "lucide-react";
+import { TokenMark, priceText, shortAmount } from "@/components/trading/tradeUi";
+import { XLogoIcon, xPostUrl } from "@/components/ui/brandIcons";
+import { useReferrals } from "@/hooks/useReferrals";
+import { ACCOUNT_HUB, hrefForOrders } from "@/lib/appRoutes";
+import { REFERRAL_SITE } from "@/lib/referrals/program";
+import {
+  TRADE_CARD_MS,
+  closeTradeCard,
+  showTradeCard,
+  getServerTradeCard,
+  getTradeCard,
+  subscribeTradeCard,
+  type TradeCardState,
+} from "@/lib/tradeCard";
+import "@/styles/pages/trade-cards.css";
+
+/**
+ * The trade confirmation card (designer PR #7, design/js/universal.js RXTrade.show, css/app.css .tc):
+ * top right on desktop, above the tab bar on phones, after a buy or sell (lib/tradeCard.ts). 10 s with a
+ * timer bar, paused while hovered or focused; Esc or X closes it. Share on X carries the trader's
+ * referral link. Motion: opacity/transform only, the timer bar is a WAAPI scaleX.
+ */
+
+const money = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const OUT_MS = 220;
+
+export function TradeCard() {
+  const card = useSyncExternalStore(subscribeTradeCard, getTradeCard, getServerTradeCard);
+  const [shown, setShown] = useState<TradeCardState | null>(null);
+  const [on, setOn] = useState(false);
+
+  // in: mount, then fade/slide in next frame · out: fade, then unmount
+  useEffect(() => {
+    if (card) {
+      setShown(card);
+      setOn(false);
+      const raf = requestAnimationFrame(() => requestAnimationFrame(() => setOn(true)));
+      return () => cancelAnimationFrame(raf);
+    }
+    setOn(false);
+    const t = setTimeout(() => setShown(null), OUT_MS);
+    return () => clearTimeout(t);
+  }, [card]);
+
+  // development only: the designer's hook name, for trying the card from the console (RXTrade.show({...}))
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    (window as unknown as { RXTrade?: unknown }).RXTrade = { show: showTradeCard, close: closeTradeCard };
+  }, []);
+
+  useEffect(() => {
+    if (!card) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeTradeCard();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [card]);
+
+  return (
+    <div className="tc-host" aria-live="polite">
+      {shown ? <CardBody key={shown.id} t={shown} on={on && card?.id === shown.id} /> : null}
+    </div>
+  );
+}
+
+function CardBody({ t, on }: { t: TradeCardState; on: boolean }) {
+  const bar = useRef<HTMLElement>(null);
+  const anim = useRef<Animation | null>(null);
+  const { data: referrals } = useReferrals();
+  const ref = referrals?.link ?? REFERRAL_SITE;
+
+  // the timer: the bar shrinks over 10 s and the card closes when it's done
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof el.animate !== "function") {
+      const timer = setTimeout(closeTradeCard, TRADE_CARD_MS);
+      return () => clearTimeout(timer);
+    }
+    const a = el.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], {
+      duration: TRADE_CARD_MS,
+      easing: "linear",
+      fill: "forwards",
+    });
+    a.onfinish = () => closeTradeCard();
+    anim.current = a;
+    return () => {
+      a.onfinish = null;
+      a.cancel();
+      anim.current = null;
+    };
+  }, []);
+
+  const pause = () => anim.current?.pause();
+  const resume = () => {
+    const a = anim.current;
+    if (!a || a.playState !== "paused") return;
+    // at least 1.5 s left after the pointer leaves (design)
+    const at = Number(a.currentTime ?? 0);
+    if (TRADE_CARD_MS - at < 1_500) a.currentTime = TRADE_CARD_MS - 1_500;
+    a.play();
+  };
+
+  const buy = t.side !== "sell";
+  const filled = t.filled !== false;
+  const pred = !!t.market;
+  const what = pred ? (t.outcome ?? "Yes") : (t.sym ?? "");
+  const verb = filled ? (buy ? "Bought" : "Sold") : "Order for";
+  const kicker = `${buy ? "Buy" : "Sell"} ${filled ? "filled" : "order placed"} · on RaptorX`;
+  const qty = t.qty != null ? shortAmount(String(t.qty)) : null;
+  const price = priceText(t.price ?? null);
+  const sub = pred ? t.market : [qty && `${qty} ${t.sym}`, price && `at ${price}`].filter(Boolean).join(" ");
+  const said = pred
+    ? filled
+      ? `Just ${buy ? "bought" : "sold"} ${what} on "${t.market}" on RaptorX`
+      : `Just placed a ${what} order on "${t.market}" on RaptorX`
+    : `Just ${buy ? "bought" : "sold"} $${t.sym} on RaptorX`;
+  const viewHref = pred ? hrefForOrders({ venue: t.venue, view: "positions" }) : ACCOUNT_HUB.portfolio;
+
+  return (
+    <div
+      className={`tc tc--${buy ? "buy" : "sell"}${on ? " is-on" : ""}`}
+      role="status"
+      onMouseEnter={pause}
+      onMouseLeave={resume}
+      onFocus={pause}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume();
+      }}
+    >
+      <div className="tc__top">
+        <span className="tc__ico">
+          {pred ? (
+            <span className={`tc__pred tc__pred--${/^no$/i.test(what) ? "no" : "yes"}`}>{what.slice(0, 3)}</span>
+          ) : (
+            <TokenMark symbol={t.sym ?? "?"} logo={t.logo} className="tc__tok" />
+          )}
+          <i className="tc__side" aria-hidden="true">
+            <Check className="size-2.5" strokeWidth={3} />
+          </i>
+        </span>
+        <div className="tc__txt">
+          <span className="tc__k">{kicker}</span>
+          <b>
+            {verb} <span className="rx-num">{money(t.usd)}</span> of {what}
+          </b>
+          {sub ? <span className="rx-num">{sub}</span> : null}
+        </div>
+        <button className="rx-icon-btn tc__x" type="button" aria-label="Close" onClick={closeTradeCard}>
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="tc__acts">
+        <a
+          className="rx-btn rx-btn--secondary rx-btn--s"
+          href={xPostUrl(`${said}\n\nTrade with me: ${ref}`)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <XLogoIcon size={13} />
+          Share on X
+        </a>
+        <Link className="rx-btn rx-btn--secondary rx-btn--s" href={viewHref} onClick={closeTradeCard}>
+          {pred ? "View position" : "View portfolio"}
+        </Link>
+      </div>
+      <span className="tc__time" aria-hidden="true">
+        <i ref={bar} />
+      </span>
+    </div>
+  );
+}

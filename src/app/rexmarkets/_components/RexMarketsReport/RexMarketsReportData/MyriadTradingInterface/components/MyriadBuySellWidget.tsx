@@ -17,6 +17,7 @@ import {
   showErrorNotification,
 } from "@/components/ui/notification";
 import LoginModal from "@/components/ui/modal/LoginModal";
+import { showTradeCard } from "@/lib/tradeCard";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { AmountField, PriceWell, SideSeg, TicketHead } from "../../shared/marketUi";
 import "@/styles/pages/market-venues-b.css";
@@ -291,6 +292,21 @@ export default function MyriadBuySellWidget({
       return;
     }
 
+    // the trade card (designer PR #7): buys in USD; sells in shares, valued at the order's price
+    const tradeCard = (filled: boolean) =>
+      showTradeCard({
+        side: activeTab === "buy" ? "buy" : "sell",
+        usd: activeTab === "buy" ? sizeInput : sizeInput * (isOrderBook ? price : refPrice),
+        market: binaryMode ? marketTitle || "Myriad market" : `${marketTitle || "Myriad market"}: ${selectedTitle}`,
+        outcome: binaryMode
+          ? outcomeOptions[orderOutcomeId]?.title?.trim() || (orderOutcomeId === 1 ? "No" : "Yes")
+          : multiSide === 1
+            ? "No"
+            : "Yes",
+        venue: "myriad",
+        filled,
+      });
+
     if (isOrderBook) {
       const side: 0 | 1 = activeTab === "buy" ? 0 : 1;
       const result = await placeOrder({
@@ -311,6 +327,7 @@ export default function MyriadBuySellWidget({
           "Order submitted",
           `${hashBit}Limit order is on the book (GTC) until it fills or you cancel it.`
         );
+        tradeCard(false);
         queryClient.invalidateQueries({ queryKey: ["myriad-orderbook"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-erc20-balance"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-user-portfolio"] });
@@ -345,6 +362,7 @@ export default function MyriadBuySellWidget({
         "Trade submitted",
         ammResult.txHash ? `Tx ${ammResult.txHash.slice(0, 10)}…` : "Transaction sent."
       );
+      tradeCard(true);
       queryClient.invalidateQueries({ queryKey: ["myriad-erc20-balance"] });
       queryClient.invalidateQueries({ queryKey: ["myriad-user-portfolio"] });
       queryClient.invalidateQueries({ queryKey: ["myriad-user-markets-modal"] });
@@ -376,6 +394,10 @@ export default function MyriadBuySellWidget({
     sellAvailableShares,
     collateralTokenAddress,
     collateralDecimals,
+    binaryMode,
+    multiSide,
+    marketTitle,
+    selectedTitle,
   ]);
 
   const buyCtaLabel = (() => {

@@ -56,9 +56,9 @@
   .rx-hub .hh-board .dt-bar__right { order: 0; width: 100%; margin: 0; flex-wrap: nowrap; }
   .rx-hub .hh-search { flex: 1 1 auto; width: auto; max-width: none; height: 44px; }
 
-  /* section tabs: three equal columns, icon over the label */
-  .rx-hub .hub-tabs__seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; min-width: 300px; }
-  .rx-hub .hub-tabs__item { height: 54px; padding: 0 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 12px; line-height: 1.15; text-align: center; white-space: nowrap; }
+  /* section tabs: four equal columns, icon over the label (a long label takes two lines) */
+  .rx-hub .hub-tabs__seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; min-width: 320px; }
+  .rx-hub .hub-tabs__item { height: 58px; padding: 0 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 12px; line-height: 1.15; text-align: center; white-space: normal; text-wrap: balance; }
   .rx-hub .hub-tabs__l { display: none; }
   .rx-hub .hub-tabs__s { display: inline; }
 }

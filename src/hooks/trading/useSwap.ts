@@ -34,6 +34,7 @@ import {
   type TradesPage,
 } from "@/lib/contracts/trading";
 import { isSampleData, tradingApi, TradingApiError } from "@/lib/trading/client";
+import { showTradeCard } from "@/lib/tradeCard";
 
 export type SwapStep = "idle" | "quoting" | "approving" | "signing" | "confirming" | "done" | "error";
 
@@ -187,6 +188,18 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
       setStep(res.status === "failed" ? "error" : "done");
       if (res.status === "failed") {
         setError(new TradingApiError(422, { error: res.failureReason ?? "The swap didn't go through.", code: "TX_MISMATCH" }));
+      }
+      // the trade card (designer PR #7): only for a swap the server recorded on Base
+      if (res.status === "confirmed" && res.trade) {
+        const t = res.trade;
+        showTradeCard({
+          side: t.side,
+          sym: t.token.symbol,
+          logo: t.token.logoUrl,
+          usd: t.valueUsd ?? 0,
+          qty: t.tokenAmount.amount,
+          price: t.priceUsd,
+        });
       }
       void qc.invalidateQueries({ queryKey: ["trading"] });
       return res;

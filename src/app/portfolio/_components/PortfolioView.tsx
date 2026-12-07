@@ -136,6 +136,13 @@ export default function PortfolioView() {
   /** Anything bought or sold on RaptorX: PNL and the share card need it. */
   const traded = !!totals && (totals.investedUsd > 0 || totals.realizedPnlUsd !== 0);
 
+  // /portfolio#share (Referrals page "PNL card", designer PR #7): open Share PNL once the numbers are in
+  useEffect(() => {
+    if (!traded || typeof window === "undefined" || window.location.hash !== "#share") return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setShare("ALL");
+  }, [traded]);
+
   const history = usePortfolioHistory(scope, range, { enabled: !!data && rows.length > 0 });
   const points = useMemo<SeriesPoint[]>(
     () =>

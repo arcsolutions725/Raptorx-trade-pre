@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useMemo, useId } from "react";
+import { showTradeCard } from "@/lib/tradeCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatPrice } from "@/utils/polymarketTrading";
 import { formatShares, formatCurrency } from "@/utils/format";
@@ -307,6 +308,15 @@ export default function BuySellWidget({
           ? `Order ID: ${result.orderId}. It will fill when someone matches it. Check Trades when filled.`
           : "Your order is on the book. It will fill when matched. Check Trades and Positions for updates.";
       showSuccessNotification(title, detail);
+      // the trade card (designer PR #7): "filled" only when Limitless matched it
+      showTradeCard({
+        side: activeTab === "buy" ? "buy" : "sell",
+        usd: activeTab === "buy" ? sizeNum : amountShares * price,
+        market: marketTitle || "Limitless market",
+        outcome: selectedOutcome ?? "Yes",
+        venue: "limitless",
+        filled: matched,
+      });
       setSize("");
       setLimitPrice("");
       if (activeTab === "buy" && onBuyClick) onBuyClick(selectedOutcome);
@@ -325,6 +335,7 @@ export default function BuySellWidget({
       );
     }
   }, [
+    marketTitle,
     selectedOutcome,
     size,
     activeTab,

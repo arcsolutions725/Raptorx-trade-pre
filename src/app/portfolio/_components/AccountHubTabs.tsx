@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { FileText, List, Wallet } from "lucide-react";
+import { FileText, List, UserPlus, Wallet } from "lucide-react";
 import { ACCOUNT_HUB } from "@/lib/appRoutes";
 
 export type AccountHubPage = keyof typeof ACCOUNT_HUB;
@@ -11,13 +11,16 @@ const TABS: { key: AccountHubPage; label: string; short?: string; Icon: typeof W
   { key: "portfolio", label: "Portfolio", Icon: Wallet },
   { key: "orders", label: "My orders & positions", short: "Orders & positions", Icon: List },
   { key: "history", label: "Report history", Icon: FileText },
+  // designer PR #7 (design/referrals.html), in the account section as its fourth tab
+  { key: "referrals", label: "Referrals", Icon: UserPlus },
 ];
 
 /**
  * The account section's tab bar (owner's request: Portfolio · My orders & positions · Report
- * history on one tabbed page), right under the breadcrumb on all three pages so switching keeps
- * it in place. Links with aria-current; phones get three equal columns (icon over a short
- * label), and the bar scrolls sideways with the current tab in view if it still runs out of room.
+ * history on one tabbed page; Referrals added with the designer's page), right under the breadcrumb
+ * on every page so switching keeps it in place. Links with aria-current; phones get four equal
+ * columns (icon over a short label, two lines at most), and the bar scrolls sideways with the
+ * current tab in view if it still runs out of room.
  * Styles: styles/pages/hub.css (.hub-tabs).
  */
 export function AccountHubTabs({ active }: { active: AccountHubPage }) {
@@ -52,7 +55,7 @@ export function AccountHubTabs({ active }: { active: AccountHubPage }) {
                 <Icon className="size-[15px]" aria-hidden="true" />
                 {short ? (
                   <>
-                    {/* phones: the short label (three columns, icon over the label) */}
+                    {/* phones: the short label (four columns, icon over the label) */}
                     <span className="hub-tabs__l">{label}</span>
                     <span className="hub-tabs__s">{short}</span>
                   </>

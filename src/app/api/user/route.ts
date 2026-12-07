@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { findReferrerByCode } from "@/lib/referrals/server";
 import { isAdminEmail } from "@/lib/auth/isAdmin";
 import { Prisma } from "@prisma/client";
 
@@ -50,9 +51,8 @@ async function generateUniqueUsername(): Promise<string> {
 async function generateUniqueReferralCode(): Promise<string> {
   for (let i = 0; i < 10; i++) {
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const exists = await prisma.user.findUnique({
-      where: { referralCode: code },
-    });
+    // not anyone's current code, nor an old one that still works (Referrals page "Edit code")
+    const exists = await findReferrerByCode(code, { id: true });
     if (!exists) return code;
   }
   return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -71,10 +71,8 @@ async function attachReferralOnce(
   const EXTRA_SIGNUP_POINTS = 50; // 50 → 100
 
   // Look up referrer outside tx (keeps tx tiny)
-  const referrer = await prisma.user.findUnique({
-    where: { referralCode },
-    select: { id: true, privyId: true, phantomId: true },
-  });
+  // current code (any case) or one the referrer had before changing it
+  const referrer = await findReferrerByCode(referralCode, { id: true, privyId: true, phantomId: true });
   if (!referrer) {
     console.log(`attachReferralOnce: Referrer not found for code ${referralCode}`);
     return false;

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { findReferrerByCode } from "@/lib/referrals/server";
 
 function requireUserId(req: NextRequest): string {
   const uid = req.headers.get("x-user-id");
@@ -82,13 +83,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const referrer = await prisma.user.findUnique({
-      where: { referralCode: referralCode.trim() },
-      select: {
-        id: true,
-        username: true,
-        referralCode: true,
-      },
+    // current code (any case) or one the referrer had before changing it
+    const referrer = await findReferrerByCode(referralCode, {
+      id: true,
+      username: true,
+      referralCode: true,
     });
 
     if (!referrer) {
