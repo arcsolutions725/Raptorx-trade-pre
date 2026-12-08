@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowRight, Check, Copy, Users, Gift, CheckIcon } from "lucide-react";
+import { ArrowRight, Check, Users, Gift } from "lucide-react";
 import Link from "next/link";
 import { useReferrals } from "@/hooks/useReferrals";
 import type { ReferralsSummary } from "@/lib/contracts/referrals";
@@ -252,8 +252,10 @@ export function ReferralShareView({
           </p>
         </div>
         <div className="rx-input pr-1.5">
+          {/* the UI font as in the design (the popup's .rx-num is the mono font); 16px on phones so iOS
+              doesn't zoom in on focus */}
           <input
-            className="rx-num text-[13px]"
+            className="text-[13px] tabular-nums max-md:text-[16px]"
             readOnly
             value={link}
             aria-label="Referral link"
@@ -265,11 +267,6 @@ export function ReferralShareView({
             className="rx-btn rx-btn--secondary rx-btn--s shrink-0"
             aria-label={copied ? "Referral link copied" : "Copy referral link"}
           >
-            {copied ? (
-              <CheckIcon className="size-3.5 text-rx-up" aria-hidden="true" />
-            ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
-            )}
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
@@ -300,7 +297,7 @@ export function ReferralShareView({
                       <span>{REFERRED_STATUS_LABEL[r.status].label}</span>
                     </div>
                   </div>
-                  <span className={`rx-num ${r.earnedUsd > 0 ? "text-rx-up" : "text-rx-text-3"}`}>
+                  <span className={`rx-num text-[12px] ${r.earnedUsd > 0 ? "text-rx-up" : "text-rx-text-3"}`}>
                     {r.earnedUsd > 0 ? `+${money(r.earnedUsd)}` : "$0.00"}
                   </span>
                 </div>

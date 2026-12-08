@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UserRound, X } from "lucide-react";
 import { ACTIVITY_API, type LiveTrade, type LiveTradesResponse } from "@/lib/contracts/referrals";
-import { hrefForExchange } from "@/lib/appRoutes";
+import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
 import { activityHeldUntil, isOwnRecentTrade } from "@/lib/tradeCard";
 import "@/styles/pages/trade-cards.css";
 
@@ -159,7 +159,8 @@ export function LiveActivity() {
   return (
     <div className="tf-host">
       <div className={`tf tf--${buy ? "buy" : "sell"}${on ? " is-on" : ""}`}>
-        <Link className="tf__link" href={hrefForExchange({ to: item.token })}>
+        {/* design: the token's page (token.html) */}
+        <Link className="tf__link" href={hrefForScreenerToken("base", item.token)}>
           <span className="tf__av" aria-hidden="true">
             <UserRound className="size-4" />
           </span>

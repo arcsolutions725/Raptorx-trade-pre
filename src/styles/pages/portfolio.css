@@ -15,6 +15,13 @@
   flex-direction: column;
   gap: 16px;
 }
+/* Tablet and desktop: the last card ends above the Ask Claw pill, not under it (the pill's top plus its
+   3px ring and 16px, less the 47px footer the page ends on). Phones have no pill. */
+@media (min-width: 768px) {
+  .rx-pf-shell .rx-pf.pf-page {
+    padding-bottom: max(48px, calc(var(--rx-claw-fab-bottom, 66px) + var(--rx-claw-fab-h, 52px) + 3px + 16px - 47px));
+  }
+}
 
 /* crumbs + head */
 .rx-pf .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: normal; color: var(--rx-text-3); flex-wrap: wrap; }
