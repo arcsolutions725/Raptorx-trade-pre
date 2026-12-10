@@ -2,6 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useWallet } from "@/contexts/WalletContext";
+import {
+  flattenLimitlessPositions,
+  limitlessLiveOrders,
+  type LimitlessLiveOrder,
+} from "@/lib/limitless/positions";
+
+export type { LimitlessLiveOrder };
 
 /** Trade item from Limitless GET /portfolio/trades (shape may vary by API) */
 export type LimitlessTrade = {
@@ -20,12 +27,15 @@ export type LimitlessTrade = {
   [key: string]: unknown;
 };
 
-/** Position item from Limitless GET /portfolio/positions */
+/** Position row from Limitless's public positions (lib/limitless/positions LimitlessPositionRow). */
 export type LimitlessPosition = {
   id?: string;
   marketSlug?: string;
   market?: string;
   outcome?: string;
+  /** Shares held (tokensBalance). */
+  shares?: number;
+  /** Same as shares. */
   size?: number | string;
   balance?: number | string;
   tokenId?: string;
@@ -41,99 +51,6 @@ export type LimitlessPosition = {
   rewards?: string | number | Record<string, unknown> | null;
   [key: string]: unknown;
 };
-
-/** CLOB entry from Limitless GET /portfolio/positions (response has clob: LimitlessClobEntry[]) */
-type LimitlessClobEntry = {
-  market?: {
-    slug?: string;
-    title?: string;
-    status?: string;
-    closed?: boolean;
-    deadline?: string;
-    [key: string]: unknown;
-  };
-  positions?: {
-    yes?: {
-      cost?: string;
-      marketValue?: string;
-      realisedPnl?: string;
-      unrealizedPnl?: string;
-      [key: string]: unknown;
-    };
-    no?: {
-      cost?: string;
-      marketValue?: string;
-      realisedPnl?: string;
-      unrealizedPnl?: string;
-      [key: string]: unknown;
-    };
-  };
-  rewards?: Record<string, unknown> | string | number;
-  [key: string]: unknown;
-};
-
-const USDC_DECIMALS = 1e6;
-
-function formatClobRewards(rewards: unknown): string | undefined {
-  if (rewards == null) return undefined;
-  if (typeof rewards === "string") return rewards;
-  if (typeof rewards === "number") return String(rewards);
-  if (typeof rewards === "object" && "userRewards" in (rewards as Record<string, unknown>)) {
-    const r = rewards as { userRewards?: string | number };
-    const n = Number(r.userRewards);
-    if (Number.isFinite(n)) return (n / USDC_DECIMALS).toFixed(2);
-  }
-  return undefined;
-}
-
-function flattenLimitlessClobPositions(clob: LimitlessClobEntry[]): LimitlessPosition[] {
-  const out: LimitlessPosition[] = [];
-  for (const entry of clob) {
-    const market = entry.market ?? {};
-    const slug = market.slug ?? "";
-    const title = market.title ?? slug;
-    const status = market.status ?? "";
-    const closed = market.closed === true;
-    const expirationDate = market.deadline ?? null;
-    const rewardsStr = formatClobRewards(entry.rewards);
-    const positions = entry.positions ?? {};
-    if (positions.yes) {
-      const cost = positions.yes.cost ?? positions.yes.marketValue;
-      if (cost && Number(Number(cost)) > 0) {
-        out.push({
-          marketSlug: slug,
-          market: title,
-          outcome: "Yes",
-          size: cost,
-          balance: cost,
-          status: status || undefined,
-          marketClosed: closed,
-          closed: closed ? (positions.yes.realisedPnl ?? positions.yes.marketValue ?? cost) : undefined,
-          expirationDate: expirationDate ?? undefined,
-          rewards: rewardsStr ?? entry.rewards ?? undefined,
-        });
-      }
-    }
-    if (positions.no) {
-      const cost = positions.no.cost ?? positions.no.marketValue;
-      if (cost && Number(Number(cost)) > 0) {
-        out.push({
-          marketSlug: slug,
-          market: title,
-          outcome: "No",
-          size: cost,
-          balance: cost,
-          status: status || undefined,
-          marketClosed: closed,
-          closed: closed ? (positions.no.realisedPnl ?? positions.no.marketValue ?? cost) : undefined,
-          expirationDate: expirationDate ?? undefined,
-          rewards: rewardsStr ?? entry.rewards ?? undefined,
-        });
-      }
-    }
-  }
-  return out;
-}
 
 type LimitlessPortfolioTradesParams = {
   limit?: number;
@@ -233,42 +150,44 @@ type LimitlessPortfolioPositionsParams = {
   enabled?: boolean;
 };
 
-export function useLimitlessPortfolioPositions({
-  enabled = true,
-}: LimitlessPortfolioPositionsParams = {}) {
-  // the wallet's public Limitless positions: no Limitless sign-in (owner, 2026-12-08)
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** The wallet's public Limitless portfolio (GET /portfolio/{account}/positions): positions and live orders. */
+function usePublicLimitlessPortfolio<T>(enabled: boolean, select: (payload: any) => T) {
+  // by wallet address: no Limitless sign-in (owner, 2026-12-08)
   const { eoaAddress } = useWallet();
   const account = eoaAddress ?? undefined;
-  const queryEnabledPos = enabled && !!account;
-
   return useQuery({
     queryKey: ["limitless-portfolio-positions", account?.toLowerCase() ?? "none"],
-    queryFn: async (): Promise<LimitlessPosition[]> => {
-      if (!account) return [];
+    queryFn: async (): Promise<any> => {
+      if (!account) return null;
       const url = `/api/limitless/portfolio/positions?account=${encodeURIComponent(account)}`;
       const res = await fetch(url, { method: "GET", cache: "no-store" });
       if (!res.ok) {
-        const errText = await res.text();
-        const err = (() => {
-          try {
-            return JSON.parse(errText) as { error?: string };
-          } catch {
-            return { error: errText };
-          }
-        })();
-        throw new Error((err as { error?: string }).error ?? `Positions ${res.status}`);
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error ?? `Positions ${res.status}`);
       }
-      const data = (await res.json()) as
-        | LimitlessPosition[]
-        | { positions?: LimitlessPosition[]; clob?: LimitlessClobEntry[]; amm?: unknown[] };
-      if (Array.isArray(data)) return data;
-      if (data.positions && Array.isArray(data.positions)) return data.positions;
-      const clob = (data as { clob?: LimitlessClobEntry[] }).clob;
-      if (clob && Array.isArray(clob)) return flattenLimitlessClobPositions(clob);
-      return [];
+      return res.json();
     },
-    enabled: queryEnabledPos,
+    select,
+    enabled: enabled && !!account,
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/* stable selectors: React Query re-runs `select` when its identity changes */
+const selectPositions = (payload: unknown) => flattenLimitlessPositions(payload) as unknown as LimitlessPosition[];
+const selectLiveOrders = (payload: unknown) => limitlessLiveOrders(payload);
+
+/** One row per outcome held; `size` = `shares` from tokensBalance (lib/limitless/positions). */
+export function useLimitlessPortfolioPositions({
+  enabled = true,
+}: LimitlessPortfolioPositionsParams = {}) {
+  return usePublicLimitlessPortfolio<LimitlessPosition[]>(enabled, selectPositions);
+}
+
+/** The wallet's resting orders in every market (each market entry's orders.liveOrders), newest first. */
+export function useLimitlessOpenOrders({ enabled = true }: { enabled?: boolean } = {}) {
+  return usePublicLimitlessPortfolio<LimitlessLiveOrder[]>(enabled, selectLiveOrders);
 }

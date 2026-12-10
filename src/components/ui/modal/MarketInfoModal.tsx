@@ -13,7 +13,7 @@ import { Check } from "lucide-react";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePrivy, useWallets as usePrivyEvmWallets } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
 import {
   useSignAndSendTransaction,
   useWallets,
@@ -46,16 +46,20 @@ import {
   type LimitlessPosition,
 } from "@/hooks/useLimitlessPortfolio";
 import { useLimitlessRedeem } from "@/hooks/useLimitlessRedeem";
+import { LimitlessOpenOrders } from "@/components/ui/modal/LimitlessOpenOrders";
 import {
   useMyriadOrdersHistory,
   useMyriadUserMarketsModal,
   useMyriadUserTradeEvents,
 } from "@/hooks/useMyriadOpenOrdersModal";
-import { MYRIAD_ORDER_BOOK_CHAIN_ID } from "@/lib/myriad/orderBookEip712";
-import { MYRIAD_PREDICTION_MARKET_BSC } from "@/lib/myriad/predictionMarket";
+import { useMyriadCancelOrder } from "@/hooks/useMyriadCancelOrder";
+import { useMyriadClaim } from "@/hooks/useMyriadClaim";
+import type { MyriadOrderStruct } from "@/lib/myriad/orderBookEip712";
 import {
+  isMyriadOrderOpen,
   myriadPriceWeiToDecimal,
   myriadShareWeiToNumber,
+  type MyriadUserMarketPositionRow,
 } from "@/lib/myriad/parseMyriadModalApi";
 import { formatCurrency, formatShares, formatPercentage } from "@/utils/format";
 import { DUST_THRESHOLD } from "@/utils/validation";
@@ -113,14 +117,15 @@ const SOLANA_RPC =
   process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
   "https://api.mainnet-beta.solana.com";
 
-/** View tabs. "open" (open orders) exists for Polymarket only: it is the one venue with both an
- *  open-orders feed (useActiveOrders) and a cancel call (useClobOrder.cancelOrder). "withdrawals"
- *  exists for Crypto only (the RaptorX wallet). */
+/** View tabs. "open" (open orders) exists for Polymarket and Limitless: the venues with both an
+ *  open-orders feed (useActiveOrders; Limitless: the public portfolio's live orders) and a cancel call
+ *  (useClobOrder.cancelOrder; Limitless: our partner route). "withdrawals" exists for Crypto only
+ *  (the RaptorX wallet). */
 export type OrdersView = "open" | "positions" | "trades" | "withdrawals";
 
 /** The nearest view a venue has. */
 export function viewFor(venue: OrdersVenue, view: OrdersView): OrdersView {
-  if (view === "open" && venue !== "polymarket") return "positions";
+  if (view === "open" && venue !== "polymarket" && venue !== "limitless" && venue !== "predictfun") return "positions";
   if (view === "withdrawals" && venue !== "crypto") return "trades";
   return view;
 }
@@ -254,8 +259,7 @@ function OrdersPanel({
   const relayClient = tradingContext?.relayClient || null;
   const isTradingSessionComplete = tradingContext?.isTradingSessionComplete;
   const { solanaAddress, source: solanaSource } = useSolanaWalletAddress();
-  const { authenticated: privyAuthenticated, user: privyUser } = usePrivy();
-  const { wallets: evmWallets } = usePrivyEvmWallets();
+  const { authenticated: privyAuthenticated } = usePrivy();
   const { isAuthenticated: phantomAuthenticated } = usePhantomConnect();
   const { signAndSendTransaction: privySignAndSend } =
     useSignAndSendTransaction();
@@ -737,8 +741,11 @@ function OrdersPanel({
 
   const myriadMarketMetaById = useMemo(() => {
     const m = new Map<number, { slug: string; title: string }>();
+    // titles for order-book orders: an AMM market can share the number, so order-book rows win
     for (const row of myriadUserMarkets) {
-      m.set(row.marketId, { slug: row.slug, title: row.title });
+      if (row.tradingModel === "ob" || !m.has(row.marketId)) {
+        m.set(row.marketId, { slug: row.slug, title: row.title });
+      }
     }
     return m;
   }, [myriadUserMarkets]);
@@ -800,6 +807,8 @@ function OrdersPanel({
           slugForLink: string;
           sideLabel: string;
           isBuySide: boolean;
+          /** Open on the book: what a cancel needs. */
+          cancel: { orderHash: string; order: MyriadOrderStruct | null } | null;
           priceDisplay: string;
           sizeDisplay: string;
           role: string;
@@ -919,6 +928,7 @@ function OrdersPanel({
         slugForLink,
         sideLabel,
         isBuySide: ord.side === 0,
+        cancel: isMyriadOrderOpen(ord) ? { orderHash: ord.orderHash, order: ord.order } : null,
         priceDisplay: priceStr,
         sizeDisplay: sizeStr,
         role,
@@ -997,113 +1007,52 @@ function OrdersPanel({
   const { redeem: limitlessRedeem, isRedeeming: isLimitlessRedeemLoading } =
     useLimitlessRedeem();
 
+  // Myriad claim: AMM winnings via /markets/claim, order-book winnings via /positions/redeem (lib/myriad/claimPlan),
+  // on BNB Chain through moveToChain (the old wallet.switchChain left the signer on Polygon).
+  const { claim: myriadClaim } = useMyriadClaim(ethersSigner);
   const handleMyriadClaim = useCallback(
-    async (marketId: number) => {
-      if (!eoaAddress) {
-        showErrorNotification("Claim", "Connect your EVM wallet.");
+    async (row: MyriadUserMarketPositionRow) => {
+      if (!eoaAddress || !ethersSigner) {
+        showErrorNotification("Claim", "Log in and connect your wallet to claim.");
         return;
       }
-      if (!ethersSigner) {
-        showErrorNotification("Claim", "Wallet signer not ready.");
-        return;
-      }
-      setRedeemingMyriadMarketId(marketId);
+      setRedeemingMyriadMarketId(row.marketId);
       try {
-        const wallet = evmWallets.find((w) => w.address === privyUser?.wallet?.address);
-        if (wallet) {
-          const cid = wallet.chainId;
-          const onBsc =
-            cid === `eip155:${MYRIAD_ORDER_BOOK_CHAIN_ID}` ||
-            cid === String(MYRIAD_ORDER_BOOK_CHAIN_ID);
-          if (!onBsc) {
-            await wallet.switchChain(MYRIAD_ORDER_BOOK_CHAIN_ID);
-            await new Promise((r) => setTimeout(r, 400));
-          }
+        const r = await myriadClaim(row);
+        if (!r.success) {
+          showErrorNotification("Myriad claim", r.error);
+          return;
         }
-
-        let toAddr = MYRIAD_PREDICTION_MARKET_BSC;
-        let calldata: string | undefined;
-        let value = BigInt(0);
-
-        const claimRes = await fetch("/api/myriad/markets/claim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            market_id: marketId,
-            network_id: MYRIAD_ORDER_BOOK_CHAIN_ID,
-          }),
-        });
-        const claimJson = (await claimRes.json()) as {
-          error?: string;
-          calldata?: string;
-          to?: string;
-        };
-
-        if (
-          claimRes.ok &&
-          typeof claimJson.calldata === "string" &&
-          claimJson.calldata.startsWith("0x")
-        ) {
-          calldata = claimJson.calldata;
-          if (typeof claimJson.to === "string" && claimJson.to.startsWith("0x")) {
-            toAddr = claimJson.to;
-          }
-        } else {
-          const res = await fetch("/api/myriad/positions/redeem", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              market_id: marketId,
-              network_id: MYRIAD_ORDER_BOOK_CHAIN_ID,
-            }),
-          });
-          const j = (await res.json()) as {
-            error?: string;
-            to?: string;
-            calldata?: string;
-            value?: string | number;
-          };
-          if (!res.ok) {
-            throw new Error(
-              claimJson.error || j.error || "Claim failed (resolved markets use POST /markets/claim)"
-            );
-          }
-          if (!j.to || !j.calldata || !j.to.startsWith("0x")) {
-            throw new Error("Invalid redeem calldata from API");
-          }
-          toAddr = j.to;
-          calldata = j.calldata;
-          value =
-            j.value !== undefined && j.value !== null && j.value !== ""
-              ? BigInt(String(j.value))
-              : BigInt(0);
-        }
-
-        if (!calldata?.startsWith("0x")) {
-          throw new Error("No calldata returned for claim");
-        }
-
-        const tx = await ethersSigner.sendTransaction({
-          to: toAddr,
-          data: calldata,
-          value,
-        });
-        showSuccessNotification("Myriad claim", "Transaction submitted");
-        await tx.wait(1).catch(() => {});
+        showSuccessNotification("Myriad claim", "Claimed. Your balance updates in a moment.");
         queryClient.invalidateQueries({ queryKey: ["myriad-user-markets-modal"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-orders-history"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-user-events"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-user-portfolio"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-erc20-balance"] });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Claim failed";
-        showErrorNotification("Myriad claim", msg);
       } finally {
         setRedeemingMyriadMarketId(null);
       }
     },
-    [eoaAddress, ethersSigner, evmWallets, privyUser?.wallet?.address, queryClient]
+    [eoaAddress, ethersSigner, myriadClaim, queryClient]
   );
+
+  // Myriad open orders in Trade history: Cancel → Confirm cancel (shares confirmCancelId with Polymarket's list)
+  const { cancelOrder: myriadCancel, cancelingHash: myriadCancelingHash } = useMyriadCancelOrder(ethersSigner);
+  const handleMyriadCancel = async (orderHash: string, order: MyriadOrderStruct | null) => {
+    if (confirmCancelId !== orderHash) {
+      setConfirmCancelId(orderHash);
+      return;
+    }
+    const r = await myriadCancel({ orderHash, order });
+    setConfirmCancelId(null);
+    if (r.success) {
+      setCanceledOrderIds((prev) => new Set(prev).add(orderHash));
+      showSuccessNotification("Order canceled");
+      queryClient.invalidateQueries({ queryKey: ["myriad-orders-history"] });
+    } else {
+      showErrorNotification("Cancel order", r.error);
+    }
+  };
 
   // Extract unique market IDs (condition IDs) from trades
   const marketIds = useMemo(() => {
@@ -1444,7 +1393,7 @@ function OrdersPanel({
   if (!isOpen) return null;
 
   /** Venue picker. Popup: same switching as before (every venue but Polymarket opens on Trades).
-   *  Page: keeps the view, except Open orders (Polymarket only) → Positions. */
+   *  Page: keeps the view, except Open orders (Polymarket and Limitless only) → Positions. */
   const selectVenue = (venue: OrdersVenue) => {
     setPlatformTab(venue);
     setConfirmCancelId(null);
@@ -1504,7 +1453,7 @@ function OrdersPanel({
               : null;
 
   const viewTabs: (readonly [OrdersView, ReactNode])[] = [
-    ...(platformTab === "polymarket"
+    ...(platformTab === "polymarket" || platformTab === "limitless" || platformTab === "predictfun"
       ? [
           [
             "open",
@@ -1873,6 +1822,10 @@ function OrdersPanel({
           </>
         ) : platformTab === "limitless" ? (
           <>
+            {/* Limitless open orders (every market's live orders; Cancel → Confirm cancel) */}
+            {activeTab === "open" &&
+              (!eoaAddress ? limitlessConnect : <LimitlessOpenOrders onNavigate={openMarket} />)}
+
             {/* Limitless Trades */}
             {activeTab === "trades" &&
               (!eoaAddress ? (
@@ -2070,7 +2023,19 @@ function OrdersPanel({
                 <RecordTable
                   label="Myriad trades"
                   columns={TRADE_COLUMNS_STATUS}
+                  actionLabel={
+                    myriadUnifiedTradesRows.some((r) => r.kind === "order" && r.cancel)
+                      ? "Actions"
+                      : undefined
+                  }
                   rows={myriadUnifiedTradesRows.map((row) => {
+                    // open order-book orders: Cancel → Confirm cancel (design orders page)
+                    const cancel =
+                      row.kind === "order" && row.cancel && !canceledOrderIds.has(row.cancel.orderHash)
+                        ? row.cancel
+                        : null;
+                    const cancelBusy = !!cancel && myriadCancelingHash === cancel.orderHash;
+                    const cancelConfirm = !!cancel && confirmCancelId === cancel.orderHash;
                     const tone: Tone =
                       row.kind === "order"
                         ? row.isBuySide
@@ -2119,6 +2084,23 @@ function OrdersPanel({
                         status,
                         time: row.timeStr,
                       },
+                      action: cancel ? (
+                        <button
+                          type="button"
+                          className={clsx(
+                            "rx-btn rx-btn--s",
+                            cancelConfirm ? "rx-btn--danger" : "rx-btn--secondary",
+                          )}
+                          onClick={() => void handleMyriadCancel(cancel.orderHash, cancel.order)}
+                          disabled={cancelBusy || !cancel.order}
+                          aria-busy={cancelBusy || undefined}
+                          title={cancel.order ? undefined : "Cancel this order on myriad.markets"}
+                        >
+                          <BusyLabel busy={cancelBusy} busyText="Canceling...">
+                            {cancelConfirm ? "Confirm cancel" : "Cancel"}
+                          </BusyLabel>
+                        </button>
+                      ) : undefined,
                     };
                   })}
                 />
@@ -2163,7 +2145,7 @@ function OrdersPanel({
                       </StatusBadge>
                     );
                     return {
-                      key: String(row.marketId),
+                      key: row.key,
                       market: (
                         <MarketName
                           title={row.title}
@@ -2185,13 +2167,13 @@ function OrdersPanel({
                       action: (
                         <button
                           type="button"
-                          onClick={() => void handleMyriadClaim(row.marketId)}
+                          onClick={() => void handleMyriadClaim(row)}
                           disabled={isRedeeming || !row.redeemEligible}
                           aria-busy={isRedeeming || undefined}
                           title={
                             row.redeemEligible
-                              ? "POST /markets/claim — submit calldata on BNB Smart Chain (fallback: order-book redeem)."
-                              : "Claim is only available when the market is resolved and you have winnings or voided proceeds to claim (per API)."
+                              ? "Claim your winnings to your wallet on BNB Chain."
+                              : "You can claim once the market resolves in your favor."
                           }
                           className={clsx(
                             "rx-btn rx-btn--s",
@@ -2212,7 +2194,7 @@ function OrdersPanel({
           <PredictFunMarketInfoPanel
             isOpen={isOpen}
             onClose={onClose}
-            activeTab={activeTab === "positions" || activeTab === "open" ? "positions" : "trades"}
+            activeTab={activeTab === "open" ? "open" : activeTab === "positions" ? "positions" : "trades"}
             setActiveTab={setActiveTab}
             eoaAddress={eoaAddress}
             signer={ethersSigner}

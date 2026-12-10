@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { predictFunFetchWithJwt } from "@/lib/predictfun/predictFunAuthenticatedFetch";
 import { predictFunGetJsonWithJwt } from "@/lib/predictfun/predictFunAuthenticatedFetch";
-import { parsePredictFunApiErrorText } from "@/lib/predictfun/parsePredictFunApiError";
+import {
+  parsePredictFunApiErrorCode,
+  parsePredictFunApiErrorText,
+} from "@/lib/predictfun/parsePredictFunApiError";
 import { assertPredictFunServerApiKey } from "@/lib/predictfun/serverApiKey";
-import { normalizePredictFunAddress } from "@/lib/predictfun/userAddress";
 
 function readJwt(request: NextRequest): string {
   const auth = request.headers.get("authorization")?.trim() ?? "";
@@ -14,21 +16,24 @@ function readJwt(request: NextRequest): string {
 }
 
 /**
- * GET /api/predictfun/orders?jwt=...&signer=0x...&first=...&after=...
- * Proxies GET /v1/orders (JWT = authenticated user). Optional signer echoed for client checks.
- * @see https://api.predict.fun/docs#?route=get-/orders
+ * GET /api/predictfun/orders?first=...&after=...&status=OPEN|FILLED (JWT in Authorization: Bearer)
+ * Proxies GET /v1/orders: the signed-in wallet's orders (status defaults to OPEN upstream).
+ * @see https://dev.predict.fun/api/orders/get-orders
  */
 export async function GET(request: NextRequest) {
+  const apiKeyError = assertPredictFunServerApiKey();
+  if (apiKeyError) {
+    return NextResponse.json({ error: apiKeyError }, { status: 503 });
+  }
   const jwt = readJwt(request);
   if (!jwt) {
     return NextResponse.json({ error: "Missing jwt" }, { status: 401 });
   }
-  const params = new URLSearchParams(request.nextUrl.searchParams);
-  params.delete("jwt");
-  const signer = normalizePredictFunAddress(params.get("signer") ?? params.get("address"));
-  if (signer) {
-    params.set("signer", signer);
-    params.delete("address");
+  // upstream takes first, after and status only; signer / address were for the client's own filtering
+  const params = new URLSearchParams();
+  for (const key of ["first", "after", "status"]) {
+    const v = request.nextUrl.searchParams.get(key)?.trim();
+    if (v) params.set(key, v);
   }
   try {
     const { ok, status, body, text } = await predictFunGetJsonWithJwt(
@@ -38,7 +43,11 @@ export async function GET(request: NextRequest) {
     );
     if (!ok) {
       return NextResponse.json(
-        { error: `Predict.fun API error (${status})`, detail: text.slice(0, 800) },
+        {
+          error: parsePredictFunApiErrorText(text, `Predict.fun API error (${status})`, status),
+          code: parsePredictFunApiErrorCode(text),
+          detail: text.slice(0, 800),
+        },
         { status: status >= 500 ? 502 : status }
       );
     }
@@ -93,11 +102,13 @@ export async function POST(request: NextRequest) {
     if (!res.ok) {
       const message = parsePredictFunApiErrorText(
         text,
-        `Predict.fun API error (${res.status})`
+        `Predict.fun API error (${res.status})`,
+        res.status
       );
       return NextResponse.json(
         {
           error: message,
+          code: parsePredictFunApiErrorCode(text),
           detail: String(text).slice(0, 1200),
           status: res.status,
         },

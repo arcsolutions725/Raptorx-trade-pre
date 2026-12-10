@@ -23,7 +23,7 @@ export default function LandingFooter() {
           <a href="https://www.x.com/huntonraptor" target="_blank" rel="noopener noreferrer">
             X
           </a>
-          <a href="https://t.me/huntonraptor" target="_blank" rel="noopener noreferrer">
+          <a href="https://t.me/HuntOnRaptorX" target="_blank" rel="noopener noreferrer">
             Telegram
           </a>
         </nav>

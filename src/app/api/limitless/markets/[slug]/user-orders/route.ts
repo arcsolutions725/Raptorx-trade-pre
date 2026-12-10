@@ -1,69 +1,60 @@
-import { NextRequest, NextResponse } from "next/server";
-
-const LIMITLESS_API = "https://api.limitless.exchange";
-
 /**
- * GET /api/limitless/markets/[slug]/user-orders
- * Proxies to Limitless: GET /markets/{slug}/user-orders
- * Returns all orders placed by the authenticated user for the market.
- * Query: statuses (LIVE | MATCHED), limit
- * @see https://api.limitless.exchange/api-v1#tag/trading/GET/markets/%7Bslug%7D/user-orders
+ * GET /api/limitless/markets/[slug]/user-orders?address=0x…&statuses=LIVE[,MATCHED,CANCELED,UNMATCHED]&limit=
+ *   -> Limitless's bare array of the wallet's orders in this market (newest first; LIVE when no statuses).
+ *
+ * Partner read for a sub-account: GET /markets/{slug}/user-orders with header x-on-behalf-of: <profileId>
+ * (delegated_signing scope). Signed-in user, own wallet only. A wallet without a sub-account has no orders.
+ * (The My orders list reads every market's live orders from the public portfolio instead: this endpoint is
+ * per market, and Limitless has no cross-market one.)
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  try {
-    const sessionCookie =
-      request.headers.get("X-Limitless-Session") ??
-      request.cookies.get("limitless_session")?.value;
+import { requireUser } from "@/lib/auth/requireUser";
+import { privateJson } from "@/lib/http/apiError";
+import { rateLimit } from "@/lib/http/rateLimit";
+import {
+  findSubAccount,
+  isLimitlessTradingConfigured,
+  LimitlessApiError,
+  limitlessHandle,
+  limitlessPartnerFetch,
+  notConfigured,
+  requireUserWallet,
+  upstreamError,
+} from "@/lib/limitless/partner";
 
-    if (!sessionCookie) {
-      return NextResponse.json(
-        { error: "Limitless session required. Sign in to Limitless first." },
-        { status: 401 }
-      );
-    }
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const STATUSES = new Set(["LIVE", "MATCHED", "CANCELED", "UNMATCHED"]);
+
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  return limitlessHandle(async () => {
+    const { user, privyId } = await requireUser(request);
+    rateLimit(`limitless-user-orders:${user.id}`, 60, 60_000);
+    if (!isLimitlessTradingConfigured()) throw notConfigured();
 
     const { slug } = await params;
-    if (!slug) {
-      return NextResponse.json({ error: "Market slug required" }, { status: 400 });
-    }
+    if (!slug || !SLUG.test(slug)) throw new LimitlessApiError(400, "VALIDATION_FAILED", "Invalid market.");
+    const sp = new URL(request.url).searchParams;
+    const wallet = await requireUserWallet(privyId, sp.get("address"));
+    const profileId = await findSubAccount(wallet);
+    if (!profileId) return privateJson([]);
 
-    const { searchParams } = new URL(request.url);
-    const statuses = searchParams.get("statuses");
-    const limit = searchParams.get("limit");
     const query = new URLSearchParams();
-    if (statuses) query.set("statuses", statuses);
-    if (limit) query.set("limit", limit);
+    const statuses = (sp.get("statuses") ?? "")
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => STATUSES.has(s));
+    for (const s of new Set(statuses)) query.append("statuses", s);
+    const limit = Number(sp.get("limit"));
+    if (Number.isInteger(limit) && limit >= 1 && limit <= 200) query.set("limit", String(limit));
     const qs = query.toString();
-    const url = `${LIMITLESS_API}/markets/${encodeURIComponent(slug)}/user-orders${qs ? `?${qs}` : ""}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: `limitless_session=${sessionCookie}`,
-      },
-      cache: "no-store",
+
+    const res = await limitlessPartnerFetch("GET", `/markets/${encodeURIComponent(slug)}/user-orders${qs ? `?${qs}` : ""}`, {
+      headers: { "x-on-behalf-of": String(profileId) },
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      return NextResponse.json(
-        {
-          error: `Limitless user-orders returned ${response.status}: ${errorText}`,
-        },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
-  } catch (e) {
-    console.error("Limitless user-orders error:", e);
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Failed to fetch user orders" },
-      { status: 500 }
-    );
-  }
+    if (res.status === 404) return privateJson([]);
+    if (!res.ok) throw upstreamError(res, "user orders");
+    return privateJson(Array.isArray(res.json) ? res.json : []);
+  });
 }

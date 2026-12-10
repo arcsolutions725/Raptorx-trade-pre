@@ -15,6 +15,28 @@ const MIN_ORDER_WEI = utils.parseUnits(
   18
 );
 
+/** A market's `decimalPrecision` as 2 or 3 (anything else falls back to 2, valid on every market). */
+export function predictFunPriceDecimals(decimalPrecision: unknown): 2 | 3 {
+  return Number(decimalPrecision) === 3 ? 3 : 2;
+}
+
+/**
+ * A limit price typed in cents ("47", or "47.5" on a 0.001-step market) as a 0–1 price, or null when it is outside
+ * 0–100¢ or finer than the market's step ("create_order_price_precision_too_high").
+ */
+export function predictFunLimitPrice01FromCents(input: string, decimalPrecision: unknown): number | null {
+  const t = String(input ?? "").trim();
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  const cents = Number(t);
+  if (!Number.isFinite(cents) || cents <= 0 || cents >= 100) return null;
+  const dp = predictFunPriceDecimals(decimalPrecision);
+  const denom = 10 ** dp;
+  const ticks = Math.round((cents / 100) * denom);
+  if (Math.abs((cents / 100) * denom - ticks) > 1e-6) return null;
+  if (ticks <= 0 || ticks >= denom) return null;
+  return ticks / denom;
+}
+
 /** `retainSignificantDigitsWei`, rounded up instead of down (topping a buy up to the minimum must not land under it). */
 function retainSignificantDigitsWeiUp(value: BigNumber, significantDigits: number): BigNumber {
   const down = retainSignificantDigitsWei(value, significantDigits);
@@ -69,6 +91,8 @@ export function buildPredictFunLimitOrderAmounts(args: {
   usdAmount?: number;
   /** Outcome shares to sell (sell only). */
   quantityShares?: number;
+  /** The market's `decimalPrecision` (2 = 0.01 steps, 3 = 0.001). Default 2, which every market accepts. */
+  decimalPrecision?: number;
 }): {
   makerAmount: string;
   takerAmount: string;
@@ -76,9 +100,19 @@ export function buildPredictFunLimitOrderAmounts(args: {
   priceRounded: number;
   orderValueUsd: number;
 } {
-  const { priceNum, priceRounded } = predictFunPriceFraction(args.price01);
+  const dp = predictFunPriceDecimals(args.decimalPrecision);
+  const { priceNum, priceRounded } =
+    dp === 2
+      ? predictFunPriceFraction(args.price01)
+      : (() => {
+          const denom = 10 ** dp;
+          const num = Math.max(1, Math.min(denom - 1, Math.round(Number(args.price01) * denom)));
+          return { priceNum: num, priceRounded: num / denom };
+        })();
   const priceWei = retainSignificantDigitsWei(
-    BigNumber.from(predictFunPricePerShareWei(priceNum)),
+    dp === 2
+      ? BigNumber.from(predictFunPricePerShareWei(priceNum))
+      : BigNumber.from(priceNum).mul(BigNumber.from(10).pow(18 - dp)),
     3
   );
 

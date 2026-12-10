@@ -1,4 +1,6 @@
 import { formatUnits } from "viem";
+import { normalizeMyriadOrderStruct, type MyriadOrderStruct } from "@/lib/myriad/orderBookEip712";
+import type { MyriadTradingModel } from "@/lib/myriad/claimPlan";
 
 const WAD = BigInt(10) ** BigInt(18);
 
@@ -14,6 +16,8 @@ export type MyriadOrderRowParsed = {
   createdAt?: string;
   filledAt?: string | null;
   timeInForce?: string;
+  /** The signed struct, needed to cancel (null if the API row is incomplete). */
+  order: MyriadOrderStruct | null;
 };
 
 function readUintString(v: unknown): string {
@@ -56,9 +60,16 @@ export function parseMyriadOrdersListPayload(json: unknown): MyriadOrderRowParse
       createdAt: typeof r.createdAt === "string" ? r.createdAt : undefined,
       filledAt: r.filledAt === null ? null : typeof r.filledAt === "string" ? r.filledAt : undefined,
       timeInForce: typeof r.timeInForce === "string" ? r.timeInForce : undefined,
+      order: normalizeMyriadOrderStruct(order),
     });
   }
   return out;
+}
+
+/** Still on the book (open or partly filled), so it can be cancelled. */
+export function isMyriadOrderOpen(o: Pick<MyriadOrderRowParsed, "status">): boolean {
+  const s = o.status.toLowerCase();
+  return s === "open" || s === "partially_filled" || s === "partially-filled" || s === "partial";
 }
 
 export function myriadPriceWeiToDecimal(priceWei: string): number {
@@ -80,14 +91,22 @@ export function myriadShareWeiToNumber(wei: string, decimals = 18): number {
 }
 
 export type MyriadUserMarketPositionRow = {
+  /** Unique per row: AMM and order-book markets number their ids separately. */
+  key: string;
   marketId: number;
   slug: string;
   title: string;
   state: string;
   yesShares: number;
   noShares: number;
-  /** Suggest showing Redeem (resolved/closed or API flag); on-chain tx may still revert if not ready. */
+  /** Winnings or voided proceeds to claim (API flags; or a resolved market when the flags are missing). */
   redeemEligible: boolean;
+  /** "amm" = PredictionMarket (POST /markets/claim); "ob" = order book (POST /positions/redeem). */
+  tradingModel: MyriadTradingModel;
+  networkId: number;
+  voided: boolean;
+  /** Outcomes held (voided AMM markets are claimed one outcome at a time). */
+  outcomeIdsHeld: number[];
 };
 
 /** GET /users/:address/events row (AMM + on-chain activity). */
@@ -178,51 +197,30 @@ export function parseMyriadUserMarketsPayload(json: unknown): MyriadUserMarketPo
         ? root.items
         : [];
 
-  const byId = new Map<
-    number,
-    { slug: string; title: string; state: string; yes: number; no: number; redeemEligible: boolean }
-  >();
-
-  const merge = (
-    marketId: number,
-    slug: string,
-    title: string,
-    state: string,
-    yes: number,
-    no: number,
-    redeemEligible: boolean
-  ) => {
-    if (!Number.isFinite(marketId) || marketId <= 0) return;
-    const prev = byId.get(marketId);
-    const slugF = slug || prev?.slug || "";
-    const titleF = title || prev?.title || slugF || `Market #${marketId}`;
-    const stateF = state || prev?.state || "";
-    byId.set(marketId, {
-      slug: slugF,
-      title: titleF,
-      state: stateF,
-      yes: (prev?.yes ?? 0) + yes,
-      no: (prev?.no ?? 0) + no,
-      redeemEligible: Boolean(prev?.redeemEligible || redeemEligible),
-    });
+  type Acc = {
+    slug: string;
+    title: string;
+    state: string;
+    yes: number;
+    no: number;
+    marketId: number;
+    tradingModel: MyriadTradingModel;
+    networkId: number;
+    voided: boolean;
+    /** Some position carried winningsToClaim / voidedWinningsToClaim (true or false). */
+    flagsSeen: boolean;
+    claimFlag: boolean;
+    outcomesHeld: Set<number>;
+    outcomesVoidedToClaim: Set<number>;
   };
+  const byKey = new Map<string, Acc>();
 
-  const addFromPositionRow = (
-    pr: Record<string, unknown>,
-    yesShares: { v: number },
-    noShares: { v: number },
-    redeemFlag: { v: boolean }
-  ) => {
-    const oid = pr.outcomeId ?? pr.outcome_id ?? pr.outcomeIndex;
-    const sh = numOr0(pr.shares ?? pr.balance ?? pr.amount);
-    if (oid === 1 || oid === "1") noShares.v += sh;
-    else if (oid === 0 || oid === "0") yesShares.v += sh;
-    else if (sh > 0) {
-      const title = String(pr.outcomeTitle ?? pr.outcome_title ?? "").toLowerCase();
-      if (title === "no" || title.startsWith("no ")) noShares.v += sh;
-      else yesShares.v += sh;
+  const readModel = (...vals: unknown[]): MyriadTradingModel | null => {
+    for (const v of vals) {
+      if (v === "ob" || v === 1 || v === "1") return "ob";
+      if (v === "amm" || v === 0 || v === "0") return "amm";
     }
-    if (pr.winningsToClaim === true || pr.voidedWinningsToClaim === true) redeemFlag.v = true;
+    return null;
   };
 
   for (const item of rawList) {
@@ -230,93 +228,116 @@ export function parseMyriadUserMarketsPayload(json: unknown): MyriadUserMarketPo
     const o = item as Record<string, unknown>;
     const m = o.market && typeof o.market === "object" ? (o.market as Record<string, unknown>) : o;
 
-    let marketId = readMarketId(
-      m.chainMarketId ?? m.marketId ?? m.id ?? o.marketId ?? o.chainMarketId
-    );
-    const slug = String(
-      m.slug ?? o.slug ?? o.marketSlug ?? o.market_slug ?? ""
-    ).trim();
-    const title = String(
-      m.title ?? m.question ?? o.title ?? o.marketTitle ?? o.market_title ?? ""
-    ).trim();
+    let marketId = readMarketId(m.chainMarketId ?? m.marketId ?? m.id ?? o.marketId ?? o.chainMarketId);
+    const slug = String(m.slug ?? o.slug ?? o.marketSlug ?? o.market_slug ?? "").trim();
+    const title = String(m.title ?? m.question ?? o.title ?? o.marketTitle ?? o.market_title ?? "").trim();
     const stateRaw = String(m.state ?? m.status ?? o.state ?? "").toLowerCase();
 
-    let yesShares = numOr0(o.yesShares ?? o.yes_shares ?? o.yesBalance ?? m.yesShares);
-    let noShares = numOr0(o.noShares ?? o.no_shares ?? o.noBalance ?? m.noShares);
+    let yes = numOr0(o.yesShares ?? o.yes_shares ?? o.yesBalance ?? m.yesShares);
+    let no = numOr0(o.noShares ?? o.no_shares ?? o.noBalance ?? m.noShares);
 
-    const portfolio =
-      o.portfolio && typeof o.portfolio === "object"
-        ? (o.portfolio as Record<string, unknown>)
-        : null;
-    const nestedPositions: unknown[] =
-      portfolio && Array.isArray(portfolio.positions) ? portfolio.positions : [];
+    const portfolio = o.portfolio && typeof o.portfolio === "object" ? (o.portfolio as Record<string, unknown>) : null;
+    const nestedPositions: unknown[] = portfolio && Array.isArray(portfolio.positions) ? portfolio.positions : [];
     const topPositions = Array.isArray(o.positions) ? o.positions : [];
     const outcomes = Array.isArray(o.outcomes) ? o.outcomes : [];
-
-    const positionRows: unknown[] =
-      nestedPositions.length > 0
+    // GET /users/:address/portfolio is flat: each item is one position
+    const isFlat =
+      nestedPositions.length === 0 &&
+      topPositions.length === 0 &&
+      outcomes.length === 0 &&
+      (o.outcomeId != null || o.outcome_id != null);
+    const positionRows: unknown[] = isFlat
+      ? [o]
+      : nestedPositions.length > 0
         ? nestedPositions
         : [...topPositions, ...outcomes];
 
-    const yesAcc = { v: yesShares };
-    const noAcc = { v: noShares };
-    const redeemFromPositions = { v: false };
+    let model = readModel(m.tradingModel, m.trading_model, m.executionMode, o.executionMode);
+    let networkId = readMarketId(m.networkId ?? m.network_id ?? o.networkId ?? o.network_id);
+    let flagsSeen = false;
+    let claimFlag = false;
+    let voided = m.voided === true;
+    const held = new Set<number>();
+    const voidedToClaim = new Set<number>();
 
     for (const p of positionRows) {
       if (!p || typeof p !== "object") continue;
       const pr = p as Record<string, unknown>;
       const pid = readMarketId(pr.marketId ?? pr.market_id);
-      if (Number.isFinite(pid) && pid > 0 && (!Number.isFinite(marketId) || marketId <= 0)) {
-        marketId = pid;
+      if (Number.isFinite(pid) && pid > 0 && (!Number.isFinite(marketId) || marketId <= 0)) marketId = pid;
+      model = model ?? readModel(pr.executionMode, pr.tradingModel);
+      if (!Number.isFinite(networkId) || networkId <= 0) networkId = readMarketId(pr.networkId ?? pr.network_id);
+
+      const oidRaw = pr.outcomeId ?? pr.outcome_id ?? pr.outcomeIndex;
+      const sh = numOr0(pr.shares ?? pr.balance ?? pr.amount);
+      let oid: number | null = null;
+      if (oidRaw === 1 || oidRaw === "1") oid = 1;
+      else if (oidRaw === 0 || oidRaw === "0") oid = 0;
+      else if (typeof oidRaw === "number" && Number.isInteger(oidRaw) && oidRaw >= 0) oid = oidRaw;
+      if (oid === 1) no += sh;
+      else if (oid === 0) yes += sh;
+      else if (oid == null && sh > 0) {
+        const t = String(pr.outcomeTitle ?? pr.outcome_title ?? "").toLowerCase();
+        if (t === "no" || t.startsWith("no ")) no += sh;
+        else yes += sh;
+      } else if (oid != null && sh > 0) {
+        yes += sh; // multi-outcome AMM: other outcomes count with the first column
       }
-      addFromPositionRow(pr, yesAcc, noAcc, redeemFromPositions);
+      if (oid != null && sh > 0) held.add(oid);
+
+      if (typeof pr.winningsToClaim === "boolean" || typeof pr.voidedWinningsToClaim === "boolean") flagsSeen = true;
+      // `winningsToClaim` stays true after the claim (live API: claimed: true, winningsClaimed: true), so check both
+      if (pr.winningsToClaim === true && pr.winningsClaimed !== true && pr.claimed !== true) claimFlag = true;
+      if (pr.voidedWinningsToClaim === true) {
+        voided = true;
+        if (pr.voidedWinningsClaimed !== true && pr.claimed !== true) {
+          claimFlag = true;
+          if (oid != null) voidedToClaim.add(oid);
+        }
+      }
+      if (String(pr.status ?? "").toLowerCase() === "voided") voided = true;
     }
 
-    yesShares = yesAcc.v;
-    noShares = noAcc.v;
-
-    const singleShares = numOr0(o.shares ?? o.balance);
-    const looksLikeFlatPortfolioRow =
-      positionRows.length === 0 &&
-      singleShares > 0 &&
-      (o.outcomeId != null || o.outcome_id != null) &&
-      Number.isFinite(readMarketId(o.marketId ?? o.market_id));
-
-    if (looksLikeFlatPortfolioRow) {
-      const oid = o.outcomeId ?? o.outcome_id;
-      if (oid === 1 || oid === "1") noShares = singleShares;
-      else yesShares = singleShares;
-      if (!Number.isFinite(marketId) || marketId <= 0) {
-        marketId = readMarketId(o.marketId ?? o.market_id);
-      }
-      if (o.winningsToClaim === true || o.voidedWinningsToClaim === true) {
-        redeemFromPositions.v = true;
-      }
-    }
-
-    const redeemEligible =
-      redeemFromPositions.v ||
-      o.redeemable === true ||
-      m.redeemable === true ||
-      o.canRedeem === true ||
-      stateRaw === "resolved" ||
-      stateRaw === "closed" ||
-      stateRaw === "finalized";
-
-    merge(marketId, slug, title, stateRaw, yesShares, noShares, redeemEligible);
+    if (!Number.isFinite(marketId) || marketId <= 0) continue;
+    const tradingModel: MyriadTradingModel = model ?? "amm";
+    const key = `${tradingModel}:${marketId}`;
+    const prev = byKey.get(key);
+    const flagsOrResolved = flagsSeen ? claimFlag : stateRaw === "resolved";
+    const extraFlag = o.redeemable === true || m.redeemable === true || o.canRedeem === true;
+    byKey.set(key, {
+      slug: slug || prev?.slug || "",
+      title: title || prev?.title || slug || `Market #${marketId}`,
+      state: stateRaw || prev?.state || "",
+      yes: (prev?.yes ?? 0) + yes,
+      no: (prev?.no ?? 0) + no,
+      marketId,
+      tradingModel,
+      networkId: Number.isFinite(networkId) && networkId > 0 ? networkId : (prev?.networkId ?? 56),
+      voided: voided || !!prev?.voided,
+      flagsSeen: flagsSeen || !!prev?.flagsSeen,
+      claimFlag: flagsOrResolved || extraFlag || !!prev?.claimFlag,
+      outcomesHeld: new Set([...(prev?.outcomesHeld ?? []), ...held]),
+      outcomesVoidedToClaim: new Set([...(prev?.outcomesVoidedToClaim ?? []), ...voidedToClaim]),
+    });
   }
 
   const rows: MyriadUserMarketPositionRow[] = [];
-  for (const [marketId, v] of byId) {
+  for (const [key, v] of byKey) {
     if (v.yes <= 0 && v.no <= 0) continue;
+    const ids = v.outcomesVoidedToClaim.size > 0 ? v.outcomesVoidedToClaim : v.outcomesHeld;
     rows.push({
-      marketId,
-      slug: v.slug || String(marketId),
+      key,
+      marketId: v.marketId,
+      slug: v.slug || String(v.marketId),
       title: v.title,
       state: v.state,
       yesShares: v.yes,
       noShares: v.no,
-      redeemEligible: v.redeemEligible,
+      redeemEligible: v.claimFlag,
+      tradingModel: v.tradingModel,
+      networkId: v.networkId,
+      voided: v.voided,
+      outcomeIdsHeld: [...ids].sort((a, b) => a - b),
     });
   }
   rows.sort((a, b) => b.marketId - a.marketId);

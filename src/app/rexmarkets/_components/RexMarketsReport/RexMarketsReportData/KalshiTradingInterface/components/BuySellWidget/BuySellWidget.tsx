@@ -38,6 +38,7 @@ import useKalshiGeoblock from "@/hooks/useKalshiGeoblock";
 import { useProofKyc } from "@/hooks/useProofKyc";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { showTradeCard } from "@/lib/tradeCard";
+import { KALSHI_BUYS_OPEN, KALSHI_BUYS_PAUSED_TEXT } from "@/lib/kalshi/tradingStatus";
 import { Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
@@ -510,6 +511,11 @@ export default function BuySellWidget({
       return;
     }
 
+    if (activeTab === "buy" && !KALSHI_BUYS_OPEN) {
+      showErrorNotification("Buying paused", KALSHI_BUYS_PAUSED_TEXT);
+      return;
+    }
+
     if (activeTab === "buy" && !isLoadingProof && !isProofVerified) {
       setShowProofKycModal(true);
       return;
@@ -900,8 +906,10 @@ export default function BuySellWidget({
 
   const validAmount = isValidSize(sizeNum);
 
+  const buysPaused = activeTab === "buy" && !KALSHI_BUYS_OPEN;
   const isTradeDisabled =
     isKalshiGeoblocked ||
+    buysPaused ||
     !selectedOutcome ||
     !validAmount ||
     (orderType === "limit" &&
@@ -915,6 +923,7 @@ export default function BuySellWidget({
       return kalshiGeoblockStatus?.country
         ? `Trading not available in your region (${kalshiGeoblockStatus.country})`
         : "Trading not available in your region";
+    if (buysPaused) return "Buying paused";
     if (!selectedOutcome) return "Select Yes or No";
     if (!isValidSize(sizeNum)) return `Amount must be > ${MIN_ORDER_SIZE}`;
     if (orderType === "limit") {
@@ -959,8 +968,26 @@ export default function BuySellWidget({
         />
       </div>
 
+      {/* New buys closed upstream (lib/kalshi/tradingStatus): say so, and point to Sell */}
+      {buysPaused && (
+        <div className="mk-kyc" role="status">
+          <p>{KALSHI_BUYS_PAUSED_TEXT}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("sell");
+              setSelectedOutcome(null);
+            }}
+            className="rx-btn rx-btn--secondary rx-btn--s"
+          >
+            Go to Sell
+          </button>
+        </div>
+      )}
+
       {/* KYC required banner on Buy tab (Kalshi/DFlow requirement) */}
       {activeTab === "buy" &&
+        KALSHI_BUYS_OPEN &&
         authenticated &&
         solanaAddress &&
         !isLoadingProof &&
@@ -1102,9 +1129,11 @@ export default function BuySellWidget({
         {isSubmitting
           ? "Submitting..."
           : !authenticated
-            ? activeTab === "buy"
-              ? "Place order"
-              : "Sell"
+            ? buysPaused
+              ? "Buying paused"
+              : activeTab === "buy"
+                ? "Place order"
+                : "Sell"
               : disableReason || (activeTab === "buy" ? "Place order" : "Sell")}
       </button>
 

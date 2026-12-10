@@ -1,10 +1,65 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 
+/**
+ * Sub-market fields nothing reads from this list (market pages load their own details). Gamma sends ~4 KB
+ * per sub-market and an event can have hundreds: 25 events were 7.9 MB, and phones ran out of memory on
+ * Rex Predictions (2026-12-09). The long `description` alone was a quarter of it.
+ */
+const UNUSED_SUBMARKET_FIELDS = [
+  "description",
+  "submitted_by",
+  "resolvedBy",
+  "requestId",
+  "questionID",
+  "feeSchedule",
+  "deployingTimestamp",
+  "onchainEventId",
+  "acceptingOrdersTimestamp",
+  "createdAt",
+  "updatedAt",
+  "resolutionSource",
+  "fallbackResolutionType",
+  "umaResolutionStatuses",
+  "clobRewards",
+  "umaBond",
+  "umaReward",
+  "rewardsMinSize",
+  "rewardsMaxSpread",
+  "marketMakerAddress",
+  "events",
+] as const;
+
+/** `view=list` (the Rex Predictions list) keeps an event's top outcomes only; the card shows 2 and "+ N more". */
+const LIST_SUBMARKETS = 20;
+
+function slimSubMarket(m: any): any {
+  if (!m || typeof m !== "object") return m;
+  const out = { ...m };
+  for (const k of UNUSED_SUBMARKET_FIELDS) delete out[k];
+  return out;
+}
+
+/** Implied Yes (0–1) of a sub-market, for keeping the top outcomes: price, then mid, then last trade. */
+function yesOf(m: any): number {
+  try {
+    const p = typeof m?.outcomePrices === "string" ? JSON.parse(m.outcomePrices) : m?.outcomePrices;
+    const v = Array.isArray(p) ? parseFloat(String(p[0])) : NaN;
+    if (Number.isFinite(v)) return v;
+  } catch {
+    /* fall through */
+  }
+  const bid = Number(m?.bestBid), ask = Number(m?.bestAsk);
+  if (bid > 0 && ask > 0) return (bid + ask) / 2;
+  const last = parseFloat(String(m?.lastTradePrice));
+  return Number.isFinite(last) ? last : -1;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    
+    const listView = searchParams.get("view") === "list";
+
     const limit = parseInt(searchParams.get("limit") || "25");
     const offset = parseInt(searchParams.get("offset") || "0");
     const active = searchParams.get("active") || "true";
@@ -140,6 +195,14 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      let subMarkets = marketsArray.map(slimSubMarket);
+      if (listView && subMarkets.length > LIST_SUBMARKETS) {
+        subMarkets = [...subMarkets].sort((a, b) => yesOf(b) - yesOf(a)).slice(0, LIST_SUBMARKETS);
+      }
+      // the event without its markets (they are `markets` above; sending them twice doubled the response)
+      const { markets: _markets, ...eventFields } = event ?? {};
+      void _markets;
+
       return {
         id: event.id,
         ticker: event.ticker || event.slug,
@@ -155,13 +218,15 @@ export async function GET(request: NextRequest) {
         volume: event.volume || 0,
         volume24hr: event.volume24hr || 0,
         liquidity: event.liquidity || 0,
-        markets: marketsArray,
+        markets: subMarkets,
+        /** all of the event's outcomes, also when `markets` keeps the top ones only */
+        marketsCount: marketsLength,
         yesPrice,
         noPrice,
         choiceI,
         choiceII,
-        // Store raw event data for reference
-        rawEventData: event,
+        // the event's own fields (dates, tags, series) for reports; its markets are `markets`
+        rawEventData: eventFields,
       };
     });
 

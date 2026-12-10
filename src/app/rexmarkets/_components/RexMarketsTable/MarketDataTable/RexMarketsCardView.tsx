@@ -459,7 +459,19 @@ const MarketDenseCard = memo(function MarketDenseCard({
 
   /** Outcome rows visible before the list scrolls; the rest stay reachable by scrolling or on the market page. */
   const VISIBLE_OUTCOMES = 2;
-  const hiddenOutcomes = Math.max(0, outcomeRows.length - VISIBLE_OUTCOMES);
+  // the list keeps an event's top outcomes only (api/polymarket/markets view=list); count all of them
+  const totalOutcomes = Math.max(
+    outcomeRows.length,
+    isPolymarket ? Number((market as PolymarketMarket).marketsCount) || 0 : 0,
+  );
+  const hiddenOutcomes = Math.max(0, totalOutcomes - VISIBLE_OUTCOMES);
+  /**
+   * Only the visible rows are built until a mouse comes over them (desktop scrolls the rest inside the card;
+   * touch can't). A page of cards built every row (2,700+ with Yes/No buttons) and phones ran out of memory
+   * when a search or category rebuilt the list (2026-12-09).
+   */
+  const [allRows, setAllRows] = useState(false);
+  const shownRows = allRows ? outcomeRows : outcomeRows.slice(0, VISIBLE_OUTCOMES);
 
   return (
     <>
@@ -534,8 +546,14 @@ const MarketDenseCard = memo(function MarketDenseCard({
               // not a scroll area under a finger (it caught the page's scrolling): "+ N more" opens the rest
               className="flex max-h-[82px] min-h-0 flex-col gap-1.5 overflow-y-auto scrollbar-none [@media(pointer:coarse)]:overflow-y-hidden"
               style={{ scrollbarWidth: "none" }}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse" && !allRows) setAllRows(true);
+              }}
+              onFocus={() => {
+                if (!allRows) setAllRows(true);
+              }}
             >
-              {outcomeRows.map((row, rowIdx) => {
+              {shownRows.map((row, rowIdx) => {
                 const hasPct = row.yesPct != null;
                 return (
                   <div key={`${row.key}-${rowIdx}`} className="flex shrink-0 flex-col gap-1.5">

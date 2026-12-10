@@ -21,11 +21,8 @@ import { showTradeCard } from "@/lib/tradeCard";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { AmountField, PriceWell, SideSeg, TicketHead } from "../../shared/marketUi";
 import "@/styles/pages/market-venues-b.css";
-import {
-  myriadBuyShareAmountWeiFromUsd,
-  myriadLimitPriceWeiFromCents,
-  myriadSharesToWeiString,
-} from "@/lib/myriad/orderBookEip712";
+import { myriadLimitPriceWeiFromCents, myriadSharesToWeiString } from "@/lib/myriad/orderBookEip712";
+import { myriadBuyAmountWeiForBudget, myriadMaxSellInput, myriadTakerFeeBps } from "@/lib/myriad/orderMath";
 
 /** Buy tab: user enters collateral notional (USD); shares = amount / price. */
 const MIN_BUY_USD = 0.01;
@@ -44,6 +41,8 @@ type MyriadBuySellWidgetProps = {
   collateralDecimals?: number;
   /** Collateral symbol from market details (e.g. USD1) — informational. */
   collateralSymbol?: string;
+  /** Order book: the market's `fees.taker_fee_bps_array` (taker fee per cent of price), so a buy fits the amount typed. */
+  takerFeeBpsArray?: unknown;
   outcomeOptions: OutcomeOpt[];
   selectedOutcomeIndex: number;
   onOutcomeIndexChange?: (idx: number) => void;
@@ -60,6 +59,7 @@ export default function MyriadBuySellWidget({
   collateralTokenAddress,
   collateralDecimals = 18,
   collateralSymbol,
+  takerFeeBpsArray,
   outcomeOptions,
   selectedOutcomeIndex,
   onOutcomeIndexChange,
@@ -167,14 +167,8 @@ export default function MyriadBuySellWidget({
         setSize(amount > 0 ? amount.toFixed(2) : "");
         return;
       }
-      if (percent === 100) {
-        setSize(
-          sellAvailableShares > 0 ? String(Math.round(sellAvailableShares * 100) / 100) : ""
-        );
-        return;
-      }
-      const shares = Math.max(0, (percent / 100) * sellAvailableShares);
-      setSize(shares > 0 ? String(Math.round(shares * 100) / 100) : "");
+      // rounded down: rounding up could ask for more shares than are held
+      setSize(myriadMaxSellInput((percent / 100) * sellAvailableShares));
     },
     [activeTab, collateralBalance, sellAvailableShares]
   );
@@ -259,6 +253,8 @@ export default function MyriadBuySellWidget({
 
     let shares: number;
     let amountWei: string;
+    // order book taker fee at this price: Myriad wants notional + fee in the wallet, so the amount typed covers both
+    const takerFeeBps = myriadTakerFeeBps(cents, takerFeeBpsArray);
 
     if (activeTab === "buy") {
       if (sizeInput < MIN_BUY_USD) {
@@ -268,8 +264,8 @@ export default function MyriadBuySellWidget({
         );
         return;
       }
-      amountWei = myriadBuyShareAmountWeiFromUsd(priceWei, sizeInput);
-      shares = sizeInput / price;
+      amountWei = myriadBuyAmountWeiForBudget(priceWei, sizeInput, takerFeeBps);
+      shares = sizeInput / (price * (1 + takerFeeBps / 10_000));
     } else {
       shares = sizeInput;
       if (!isValidSize(shares)) {
@@ -319,13 +315,14 @@ export default function MyriadBuySellWidget({
         amountWei,
         timeInForce: tif,
         collateralTokenAddress: collateralTokenAddress?.trim(),
+        takerFeeBps,
       });
 
       if (result.success) {
         const hashBit = result.orderHash ? `${result.orderHash.slice(0, 10)}… ` : "";
         showSuccessNotification(
           "Order submitted",
-          `${hashBit}Limit order is on the book (GTC) until it fills or you cancel it.`
+          `${hashBit}Your order is on the book until it fills. Cancel it any time under Your orders.`
         );
         tradeCard(false);
         queryClient.invalidateQueries({ queryKey: ["myriad-orderbook"] });
@@ -394,6 +391,7 @@ export default function MyriadBuySellWidget({
     sellAvailableShares,
     collateralTokenAddress,
     collateralDecimals,
+    takerFeeBpsArray,
     binaryMode,
     multiSide,
     marketTitle,

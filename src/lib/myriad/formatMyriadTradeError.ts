@@ -94,7 +94,7 @@ export function formatMyriadTradeError(err: unknown): string {
     low.includes("estimate gas") ||
     low.includes("estimategas")
   ) {
-    return "The trade could not be simulated. Buys: approve collateral (ERC20) for the Prediction Market. Sells: approve outcome shares (ERC1155 setApprovalForAll on Conditional Tokens for the same contract). Try a slightly smaller size if balance is tight.";
+    return "The trade could not be simulated. Check your balance and that you have a little BNB for gas, then try a slightly smaller size.";
   }
 
   if (oneLine.length > 240) {

@@ -544,7 +544,7 @@ export async function GET(request: NextRequest) {
                     display: "flex",
                   }}
                 >
-                  @huntonraptor
+                  @HuntOnRaptorX
                 </div>
               </div>
 

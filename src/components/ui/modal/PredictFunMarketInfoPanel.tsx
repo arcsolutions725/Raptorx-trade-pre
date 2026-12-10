@@ -10,10 +10,17 @@ import {
   buildPredictFunPositionRows,
   buildPredictFunUnifiedTradeRows,
 } from "@/lib/predictfun/parsePredictFunModalApi";
+import { usePredictFunOrderMatches } from "@/hooks/usePredictFunOpenOrdersModal";
 import {
-  usePredictFunOrderMatches,
-  usePredictFunOrdersHistory,
-} from "@/hooks/usePredictFunOpenOrdersModal";
+  usePredictFunCancelOrders,
+  usePredictFunMarketMetaByIds,
+  usePredictFunOpenOrders,
+} from "@/hooks/usePredictFunOpenOrders";
+import {
+  predictFunOrderOutcomeName,
+  type PredictFunOpenOrder,
+} from "@/lib/predictfun/predictFunOpenOrders";
+import { friendlyPredictFunError, PredictFunTxPendingError } from "@/lib/predictfun/predictFunTx";
 import { usePredictFunPositions } from "@/hooks/usePredictFunPositions";
 import { usePredictFunPositionsMarketMeta } from "@/hooks/usePredictFunPositionsMarketMeta";
 import { usePredictFunAuthJwt } from "@/hooks/usePredictFunAuthJwt";
@@ -22,6 +29,7 @@ import type { PredictFunModalPositionRow } from "@/lib/predictfun/parsePredictFu
 import { predictFunPositionsAddressCandidates } from "@/lib/predictfun/positionsAddress";
 import {
   showErrorNotification,
+  showInfoNotification,
   showSuccessNotification,
 } from "@/components/ui/notification";
 import {
@@ -33,25 +41,36 @@ import {
 import clsx from "clsx";
 import {
   BusyLabel,
+  CancelOrderButton,
+  FillBar,
   MarketName,
   OrdersLoading,
   OrdersState,
   RecordTable,
   SideTag,
   StatusBadge,
+  type RecordColumn,
   type Tone,
 } from "@/components/ui/modal/ordersUi";
 
 type PredictFunMarketInfoPanelProps = {
   isOpen: boolean;
   onClose: () => void;
-  activeTab: "trades" | "positions";
+  /** "open": open orders with Cancel (they need a Predict.fun sign-in to read). */
+  activeTab: "open" | "trades" | "positions";
   setActiveTab: (tab: "trades" | "positions") => void;
   eoaAddress: string | undefined;
   signer: ProvidersType.JsonRpcSigner | null;
 };
 
 const REDEEM_LOCK_TTL_MS = 5 * 60 * 1000;
+
+/** Same columns as the Polymarket open orders list. */
+const OPEN_ORDER_COLUMNS: RecordColumn[] = [
+  { key: "side", label: "Side", card: false },
+  { key: "price", label: "Price", num: true },
+  { key: "filled", label: "Filled", hint: "Shares filled / ordered" },
+];
 
 export default function PredictFunMarketInfoPanel({
   isOpen,
@@ -119,14 +138,48 @@ export default function PredictFunMarketInfoPanel({
 
   const effectiveSigner = signer ?? fallbackSigner;
 
+  // the saved sign-in only: opening the popup never asks the wallet to sign
   const {
     jwt,
     tradingAddress,
     chainId,
-    isLoading: jwtLoading,
-    refresh: refreshPredictAuth,
+    signIn: signInPredictFun,
   } = usePredictFunAuthJwt(effectiveSigner, eoaAddress, panelEnabled);
   const activityAddress = tradingAddress ?? eoaAddress ?? null;
+
+  const {
+    orders: openOrdersAll,
+    isLoading: openOrdersLoading,
+    error: openOrdersError,
+    sessionExpired,
+  } = usePredictFunOpenOrders({ jwt, owner: activityAddress, enabled: panelEnabled });
+  const { cancel: cancelOrders, cancelingIds } = usePredictFunCancelOrders(effectiveSigner);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [cancelledIds, setCancelledIds] = useState<ReadonlySet<string>>(() => new Set());
+  const openOrders = useMemo(
+    () => openOrdersAll.filter((o) => !cancelledIds.has(o.id)),
+    [openOrdersAll, cancelledIds]
+  );
+  const openOrderMarkets = usePredictFunMarketMetaByIds(
+    openOrders.map((o) => o.marketId),
+    panelEnabled && activeTab === "open"
+  );
+
+  const handleCancelOrder = async (order: PredictFunOpenOrder) => {
+    if (confirmCancelId !== order.id) {
+      setConfirmCancelId(order.id);
+      return;
+    }
+    try {
+      const result = await cancelOrders([order.id]);
+      setConfirmCancelId(null);
+      if (result.done) setCancelledIds((prev) => new Set(prev).add(order.id));
+      if (result.message) showInfoNotification("Cancel order", result.message);
+      else showSuccessNotification("Order cancelled", "It's off the book.");
+    } catch (e) {
+      showErrorNotification("Cancel failed", friendlyPredictFunError(e));
+    }
+  };
 
   const buildRedeemKey = useCallback((row: PredictFunModalPositionRow): string => {
     if (!row.redeemParams) return row.key;
@@ -178,26 +231,16 @@ export default function PredictFunMarketInfoPanel({
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await refreshPredictAuth();
-      showSuccessNotification("Signed in", "Predict.fun session ready.");
-      void queryClient.invalidateQueries({ queryKey: ["predictfun-orders-history"] });
-      void queryClient.invalidateQueries({ queryKey: ["predictfun-order-matches"] });
-      void queryClient.invalidateQueries({ queryKey: ["predictfun-positions"] });
+      // a saved token that the API refused (sessionExpired) needs a new signature
+      await signInPredictFun(sessionExpired ? { force: true } : undefined);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = friendlyPredictFunError(e);
       setAuthError(msg);
-      showErrorNotification("Predict.fun sign-in failed", msg);
+      showErrorNotification("Couldn't sign in", msg);
     } finally {
       setAuthLoading(false);
     }
-  }, [eoaAddress, effectiveSigner, refreshPredictAuth, queryClient]);
-
-  const {
-    data: ordersBody,
-    isLoading: ordersLoading,
-    error: ordersError,
-    refetch: refetchOrders,
-  } = usePredictFunOrdersHistory(jwt, activityAddress, panelEnabled && !!jwt);
+  }, [eoaAddress, effectiveSigner, signInPredictFun, sessionExpired]);
 
   const {
     data: matchesBody,
@@ -238,23 +281,23 @@ export default function PredictFunMarketInfoPanel({
     if (!panelEnabled) return;
     void refetchMatches();
     void refetchPositions();
-    if (jwt) void refetchOrders();
-  }, [panelEnabled, jwt, activeTab, refetchOrders, refetchMatches, refetchPositions]);
+  }, [panelEnabled, activeTab, refetchMatches, refetchPositions]);
 
   const redeemHistoryRows = useMemo(() => {
     if (!eoaAddress) return [];
     return redeemHistoryToTradeRows(readPredictFunRedeemHistory(eoaAddress, chainId));
   }, [eoaAddress, chainId, redeemedKeys.size]);
 
+  // history = fills (public GET /orders/matches by address) + redeems; resting orders live in the Open orders view
   const tradeRows = useMemo(() => {
     if (!activityAddress) return redeemHistoryRows;
     return buildPredictFunUnifiedTradeRows(
-      ordersBody,
+      null,
       matchesBody,
       activityAddress,
       redeemHistoryRows
     );
-  }, [ordersBody, matchesBody, activityAddress, redeemHistoryRows]);
+  }, [matchesBody, activityAddress, redeemHistoryRows]);
 
   const positionRows = useMemo(() => {
     if (!eoaAddress || !positions) return [];
@@ -294,9 +337,8 @@ export default function PredictFunMarketInfoPanel({
     });
   }, [positionRows, redeemedKeys.size, buildRedeemKey, persistRedeemLocks]);
 
-  const tradesLoading =
-    matchesLoading || (!!jwt && ordersLoading);
-  const tradesError = matchesError ?? (jwt ? ordersError : null);
+  const tradesLoading = matchesLoading;
+  const tradesError = matchesError;
 
   const handleRedeemPosition = useCallback(
     async (row: PredictFunModalPositionRow) => {
@@ -339,15 +381,17 @@ export default function PredictFunMarketInfoPanel({
         });
         setActiveTab("trades");
         void queryClient.invalidateQueries({ queryKey: ["predictfun-positions"] });
-        void queryClient.invalidateQueries({ queryKey: ["predictfun-orders-history"] });
         void queryClient.invalidateQueries({ queryKey: ["predictfun-order-matches"] });
         void refetchPositions();
-        void refetchOrders();
         void refetchMatches();
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        if (e instanceof PredictFunTxPendingError) {
+          showInfoNotification("Still confirming", e.message);
+          return;
+        }
+        const msg = friendlyPredictFunError(e);
         const friendly = /result.*not received|not resolved/i.test(msg)
-          ? "Market is not resolved on-chain yet. Try again after settlement."
+          ? "This market isn't settled on-chain yet. Try again after it resolves."
           : msg;
         showErrorNotification("Redeem failed", friendly);
       }
@@ -360,12 +404,14 @@ export default function PredictFunMarketInfoPanel({
       wallet,
       queryClient,
       refetchPositions,
-      refetchOrders,
       refetchMatches,
       buildRedeemKey,
+      persistRedeemLocks,
+      setActiveTab,
     ]
   );
 
+  /** Reading open orders needs a Predict.fun sign-in (one free signature, saved 24 h). */
   const signInActions =
     eoaAddress && effectiveSigner ? (
       <>
@@ -376,8 +422,8 @@ export default function PredictFunMarketInfoPanel({
           aria-busy={authLoading || undefined}
           className="rx-btn rx-btn--primary"
         >
-          <BusyLabel busy={authLoading} busyText="Signing in…">
-            Sign in to Predict.fun
+          <BusyLabel busy={authLoading} busyText="Check your wallet…">
+            Show open orders
           </BusyLabel>
         </button>
         {authError && <p className="rx-help rx-help--error">{authError}</p>}
@@ -405,9 +451,77 @@ export default function PredictFunMarketInfoPanel({
     />
   );
 
-  /* View tabs (Positions / Trade history) live in the dialog's bar (MarketInfoModal). */
+  /* View tabs (Open orders / Positions / Trade history) live in the dialog's bar (MarketInfoModal). */
   return (
     <>
+      {activeTab === "open" &&
+        (!eoaAddress ? (
+          <OrdersState icon="wallet" title="Connect your wallet">
+            <p>Connect your wallet to view Predict.fun orders.</p>
+          </OrdersState>
+        ) : !jwt || sessionExpired ? (
+          <OrdersState icon="trades" title="Your open orders" actions={signInActions}>
+            <p>
+              Limit orders you place on Predict.fun wait here until they fill or you cancel them. Your wallet
+              signs a message to show them. It&apos;s free.
+            </p>
+            {signInHint}
+          </OrdersState>
+        ) : openOrdersLoading ? (
+          <OrdersLoading label="Loading open orders" />
+        ) : openOrdersError ? (
+          <OrdersState icon="error" title="Couldn't load this list">
+            <p className="rx-help rx-help--error">{openOrdersError.message}</p>
+          </OrdersState>
+        ) : openOrders.length === 0 ? (
+          <OrdersState icon="trades" title="No open orders">
+            <p>Limit orders you place on Predict.fun show here until they fill or you cancel them.</p>
+          </OrdersState>
+        ) : (
+          <RecordTable
+            label="Predict.fun open orders"
+            actionLabel="Actions"
+            columns={OPEN_ORDER_COLUMNS}
+            rows={openOrders.map((order) => {
+              const meta = openOrderMarkets.get(order.marketId) as
+                | { title?: unknown; question?: unknown; categorySlug?: unknown; outcomes?: { onChainId?: unknown; name?: unknown }[] }
+                | undefined;
+              const title =
+                String(meta?.title ?? meta?.question ?? "").trim() || `Market #${order.marketId}`;
+              const slug = String(meta?.categorySlug ?? order.marketId).trim();
+              const outcome = predictFunOrderOutcomeName(order.tokenId, meta) ?? "";
+              const isBuy = order.side === "buy";
+              const o = outcome.toLowerCase();
+              const tone: Tone =
+                o === "yes" || o === "up" ? "up" : o === "no" || o === "down" ? "down" : isBuy ? "up" : "down";
+              const side = (
+                <SideTag tone={tone}>
+                  {isBuy ? "Buy" : "Sell"}
+                  {outcome ? ` ${outcome}` : ""}
+                </SideTag>
+              );
+              return {
+                key: order.id,
+                market: marketName(title, slug),
+                tag: side,
+                cells: {
+                  side,
+                  price: `${Number((order.price01 * 100).toFixed(1))}¢`,
+                  filled: <FillBar filled={order.filledShares} total={order.shares} />,
+                },
+                action: (
+                  <CancelOrderButton
+                    confirming={confirmCancelId === order.id}
+                    busy={cancelingIds.has(order.id)}
+                    onClick={() => void handleCancelOrder(order)}
+                    marketLabel={title}
+                  />
+                ),
+              };
+            })}
+          />
+        ))}
+
       {activeTab === "trades" &&
         (!eoaAddress ? (
           <OrdersState icon="wallet" title="Connect your wallet">
@@ -424,31 +538,11 @@ export default function PredictFunMarketInfoPanel({
             </p>
           </OrdersState>
         ) : tradeRows.length === 0 ? (
-          <OrdersState
-            icon="trades"
-            title="No trades found"
-            actions={!jwt ? signInActions : null}
-          >
-            {!jwt ? (
-              <>
-                <p>
-                  Sign in to Predict.fun to view orders and trade history (BNB
-                  Chain). Signing in also loads your open orders from GET
-                  /orders.
-                </p>
-                {signInHint}
-              </>
-            ) : (
-              <p>Orders you fill on this venue show here, newest first.</p>
-            )}
+          <OrdersState icon="trades" title="No trades found">
+            <p>Orders you fill on this venue show here, newest first.</p>
           </OrdersState>
         ) : (
           <>
-            {!jwt && (
-              <p className="o-note m-0 text-center">
-                Showing fills for your wallet. Sign in to include open orders.
-              </p>
-            )}
             <RecordTable
               label="Predict.fun trades"
               columns={[
@@ -505,7 +599,7 @@ export default function PredictFunMarketInfoPanel({
           <OrdersState icon="wallet" title="Connect your wallet">
             <p>Connect your wallet to view Predict.fun positions.</p>
           </OrdersState>
-        ) : jwtLoading || positionsLoading || positionMarketMetaLoading ? (
+        ) : positionsLoading || positionMarketMetaLoading ? (
           <OrdersLoading label="Loading Predict.fun positions" />
         ) : positionsError ? (
           <OrdersState icon="error" title="Couldn't load this list">

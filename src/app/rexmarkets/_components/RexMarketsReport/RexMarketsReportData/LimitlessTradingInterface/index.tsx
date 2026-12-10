@@ -24,7 +24,7 @@ type LimitlessMarketDetails = {
   liquidity?: number;
   markets?: unknown[];
   /** Set by /api/limitless/market-details from API venue + tokens.yes/no */
-  venue?: { exchange: string; adapter?: string } | null;
+  venue?: LimitlessVenue | null;
   positionIds?: string[] | null;
   /** Category id for chart interval options (Crypto/Finance: 1H, ALL; Other: 1H, 6H, 1D, 1W, 1M, ALL) */
   categoryId?: string | null;
@@ -47,6 +47,8 @@ import { useBaseBalance } from "@/hooks/useBaseBalance";
 import { useLimitlessHistoricalPrice } from "@/hooks/useLimitlessHistoricalPrice";
 import { useLimitlessOrderBook } from "@/hooks/useLimitlessOrderBook";
 import { useLimitlessPortfolioPositions } from "@/hooks/useLimitlessPortfolio";
+import type { LimitlessVenue } from "@/lib/limitless/order";
+import { sharesInMarket } from "@/lib/limitless/positions";
 import { useGenerateMarketReport } from "@/hooks/useGenerateMarketReport";
 
 import { useReportGenStatus } from "@/lib/storage/reportGenStore";
@@ -62,9 +64,24 @@ type LimitlessMarketOption = {
   title: string;
   yesPrice: number;
   noPrice: number;
-  venue: { exchange: string; adapter?: string } | null;
+  /** exchange, NegRisk adapter, and on new venues the fee module (all from the market's own venue) */
+  venue: LimitlessVenue | null;
   positionIds: string[] | null;
+  /** metadata.fee */
+  feeEnabled: boolean;
 };
+
+type RawVenue = { exchange?: string; adapter?: string | null; feeModule?: string | null; feeModuleType?: string | null };
+/** A market's venue as the order code needs it (feeModule / feeModuleType only on new trading venues). */
+function toVenue(v: RawVenue | null | undefined): LimitlessVenue | null {
+  if (!v?.exchange) return null;
+  return {
+    exchange: v.exchange,
+    ...(v.adapter ? { adapter: v.adapter } : {}),
+    ...(v.feeModule ? { feeModule: v.feeModule } : {}),
+    ...(v.feeModuleType ? { feeModuleType: v.feeModuleType } : {}),
+  };
+}
 
 type LimitlessTradingInterfaceProps = {
   eventTicker?: string | null;
@@ -246,22 +263,33 @@ export default function LimitlessTradingInterface({
   const [isBuySellModalOpen, setIsBuySellModalOpen] = useState(false);
   const [modalInitialOutcome, setModalInitialOutcome] = useState<"Yes" | "No">("Yes");
 
-  // Live orderbook-derived prices (follow Limitless: best ask = buy YES price, 1 - best bid ≈ buy NO price)
-  const selectedMarketSlug = useMemo(
-    () => (marketDetails ? (marketDetails as LimitlessMarketDetails).slug ?? eventTicker : eventTicker) as string | null,
-    [marketDetails, eventTicker],
-  );
+  // Live orderbook-derived prices (follow Limitless: best ask = buy YES price, 1 - best bid ≈ buy NO price;
+  // selling: best bid = sell YES price, 1 - best ask = sell NO price). The selected market's own book: a group's
+  // slug has none, each of its markets does (same slug rule as marketsForTrading below).
+  const selectedMarketSlug = useMemo(() => {
+    if (!marketDetails) return eventTicker ?? null;
+    const d = marketDetails as LimitlessMarketDetails;
+    const subs = (d.rawEventData as { markets?: { slug?: string; title?: string }[] } | undefined)?.markets;
+    if (Array.isArray(subs) && subs.length > 0) {
+      const m = subs[Math.max(0, Math.min(selectedMarketIndex, subs.length - 1))];
+      return (m?.slug ?? String(m?.title ?? "")) || null;
+    }
+    return ((d.slug as string | undefined) ?? eventTicker ?? null) as string | null;
+  }, [marketDetails, eventTicker, selectedMarketIndex]);
   const { data: orderBookData } = useLimitlessOrderBook(selectedMarketSlug);
-  const { yesFromOrderBook, noFromOrderBook } = useMemo(() => {
+  const { yesFromOrderBook, noFromOrderBook, yesSellFromOrderBook, noSellFromOrderBook } = useMemo(() => {
     if (!orderBookData || !orderBookData.asks?.length || !orderBookData.bids?.length) {
-      return { yesFromOrderBook: undefined, noFromOrderBook: undefined };
+      return { yesFromOrderBook: undefined, noFromOrderBook: undefined, yesSellFromOrderBook: undefined, noSellFromOrderBook: undefined };
     }
     const bestAsk = [...orderBookData.asks].sort((a, b) => a.price - b.price)[0]?.price ?? 0;
     const bestBid = [...orderBookData.bids].sort((a, b) => b.price - a.price)[0]?.price ?? 0;
-    const yesP = bestAsk && Number.isFinite(bestAsk) ? bestAsk : undefined;
-    const noPRaw = 1 - bestBid;
-    const noP = bestBid && Number.isFinite(noPRaw) ? Math.max(0, Math.min(1, noPRaw)) : undefined;
-    return { yesFromOrderBook: yesP, noFromOrderBook: noP };
+    const clamp = (p: number) => (Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : undefined);
+    return {
+      yesFromOrderBook: bestAsk ? clamp(bestAsk) : undefined,
+      noFromOrderBook: bestBid ? clamp(1 - bestBid) : undefined,
+      yesSellFromOrderBook: bestBid ? clamp(bestBid) : undefined,
+      noSellFromOrderBook: bestAsk ? clamp(1 - bestAsk) : undefined,
+    };
   }, [orderBookData]);
 
   const handleOrderBookBuyClick = useCallback((outcome: "Yes" | "No") => {
@@ -351,16 +379,14 @@ export default function LimitlessTradingInterface({
         title?: string;
         prices?: number[];
         tokens?: { yes?: string; no?: string };
-        venue?: { exchange?: string; adapter?: string };
+        venue?: RawVenue;
+        metadata?: { fee?: boolean };
       }>;
-      venue?: { exchange?: string; adapter?: string };
+      venue?: RawVenue;
+      metadata?: { fee?: boolean };
     } | undefined;
-    const eventVenue =
-      d.venue?.exchange != null
-        ? { exchange: d.venue.exchange, adapter: d.venue.adapter }
-        : raw?.venue?.exchange != null
-          ? { exchange: raw.venue.exchange, adapter: raw.venue.adapter }
-          : null;
+    const eventVenue = toVenue(d.venue) ?? toVenue(raw?.venue);
+    const eventFee = raw?.metadata?.fee === true;
     const eventPositionIds =
       Array.isArray(d.positionIds) && d.positionIds.length >= 2
         ? d.positionIds
@@ -382,10 +408,7 @@ export default function LimitlessTradingInterface({
       return subMarkets.map((m) => {
         const yes = Array.isArray(m.prices) && typeof m.prices[0] === "number" ? (m.prices[0] > 1 ? m.prices[0] / 100 : m.prices[0]) : 0.5;
         const no = Array.isArray(m.prices) && typeof m.prices[1] === "number" ? (m.prices[1] > 1 ? m.prices[1] / 100 : m.prices[1]) : 0.5;
-        const venue =
-          m.venue?.exchange != null
-            ? { exchange: m.venue.exchange, adapter: m.venue.adapter }
-            : eventVenue;
+        const venue = toVenue(m.venue) ?? eventVenue;
         const positionIds =
           m.tokens?.yes != null && m.tokens?.no != null
             ? [String(m.tokens.yes), String(m.tokens.no)]
@@ -397,6 +420,7 @@ export default function LimitlessTradingInterface({
           noPrice: no,
           venue,
           positionIds,
+          feeEnabled: m.metadata?.fee === true || (m.metadata?.fee === undefined && eventFee),
         };
       });
     }
@@ -408,6 +432,7 @@ export default function LimitlessTradingInterface({
         noPrice: eventNo,
         venue: eventVenue,
         positionIds: eventPositionIds,
+        feeEnabled: eventFee,
       },
     ];
   }, [marketDetails, eventTicker, marketTitle]);
@@ -423,17 +448,9 @@ export default function LimitlessTradingInterface({
 
   const { data: portfolioPositions = [] } = useLimitlessPortfolioPositions();
   const marketSlugForPositions = selectedMarket?.slug ?? eventTicker ?? "";
+  // shares held come from the positions' tokensBalance (lib/limitless/positions), not their USDC cost
   const { availableYesShares, availableNoShares } = useMemo(() => {
-    let yes = 0;
-    let no = 0;
-    for (const p of portfolioPositions) {
-      const slug = p.marketSlug ?? p.market ?? "";
-      if (slug !== marketSlugForPositions) continue;
-      const size = Number(p.size ?? p.balance ?? 0);
-      if (!Number.isFinite(size) || size <= 0) continue;
-      if (p.outcome === "Yes") yes += size;
-      else if (p.outcome === "No") no += size;
-    }
+    const { yes, no } = sharesInMarket(portfolioPositions, marketSlugForPositions);
     return { availableYesShares: yes, availableNoShares: no };
   }, [portfolioPositions, marketSlugForPositions]);
 
@@ -489,14 +506,9 @@ export default function LimitlessTradingInterface({
   const details = marketDetails as LimitlessMarketDetails;
   // Prefer top-level venue/positionIds from API; fallback to rawEventData (tokens.yes/no)
   const rawEventData = details.rawEventData as
-    | { venue?: { exchange?: string; adapter?: string }; positionIds?: string[]; tokens?: { yes?: string; no?: string } }
+    | { venue?: RawVenue; positionIds?: string[]; tokens?: { yes?: string; no?: string } }
     | undefined;
-  const venue =
-    details.venue?.exchange != null
-      ? { exchange: details.venue.exchange, adapter: details.venue.adapter }
-      : rawEventData?.venue?.exchange != null
-        ? { exchange: rawEventData.venue.exchange, adapter: rawEventData.venue.adapter }
-        : null;
+  const venue = toVenue(details.venue) ?? toVenue(rawEventData?.venue);
   const positionIds =
     Array.isArray(details.positionIds) && details.positionIds.length >= 2
       ? details.positionIds
@@ -598,6 +610,9 @@ export default function LimitlessTradingInterface({
               <BuySellWidget
                 currentYesPrice={effectiveYesPrice}
                 currentNoPrice={effectiveNoPrice}
+                sellYesPrice={yesSellFromOrderBook}
+                sellNoPrice={noSellFromOrderBook}
+                feeEnabled={selectedMarket?.feeEnabled ?? false}
                 availableYesShares={availableYesShares}
                 availableNoShares={availableNoShares}
                 symbolImageUrl={symbolImageUrl}
@@ -673,6 +688,9 @@ export default function LimitlessTradingInterface({
         onClose={() => setIsBuySellModalOpen(false)}
         currentYesPrice={effectiveYesPrice}
         currentNoPrice={effectiveNoPrice}
+        sellYesPrice={yesSellFromOrderBook}
+        sellNoPrice={noSellFromOrderBook}
+        feeEnabled={selectedMarket?.feeEnabled ?? false}
         availableYesShares={availableYesShares}
         availableNoShares={availableNoShares}
         onBuyClick={() => setIsBuySellModalOpen(false)}

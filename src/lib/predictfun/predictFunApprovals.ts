@@ -7,6 +7,12 @@ import {
   type PredictFunChainId,
   type PredictFunMarketFlags,
 } from "@/lib/predictfun/orderEip712";
+import {
+  encodePredictFunKernelExecution,
+  PREDICT_FUN_KERNEL_EXEC_MODE,
+  PREDICT_FUN_KERNEL_EXECUTE_ABI,
+} from "@/lib/predictfun/predictFunKernel";
+import { assertNoPendingPredictFunTx, waitForPredictFunTx } from "@/lib/predictfun/predictFunTx";
 
 const ERC20_ABI = [
   "function allowance(address owner, address spender) view returns (uint256)",
@@ -18,22 +24,28 @@ const ERC1155_ABI = [
   "function setApprovalForAll(address operator, bool approved)",
 ];
 
-const KERNEL_EXECUTE_ABI = [
-  "function execute(bytes32 execMode, bytes executionCalldata) payable",
-];
-
-const EXECUTION_MODE = `0x${"0".repeat(64)}` as const;
-
-function encodeKernelExecutePayload(
-  target: string,
-  innerCalldata: string,
-  value = 0
-): string {
-  return utils.hexConcat([
-    utils.hexZeroPad(target, 32),
-    utils.hexZeroPad(BigNumber.from(value).toHexString(), 32),
-    innerCalldata,
-  ]);
+/**
+ * Sends `inner` to `token` from the owner: directly from the wallet, or through the Predict account (Kernel execute)
+ * when the owner is that account. Waits a bounded time; a slow approval is remembered so the next click checks it
+ * instead of sending a second one.
+ */
+async function sendApproval(args: {
+  signer: providers.JsonRpcSigner;
+  owner: string;
+  token: string;
+  inner: string;
+  predictAccount: string | null;
+  direct: () => Promise<{ hash: string; wait: (n?: number) => Promise<providers.TransactionReceipt> }>;
+  pendingKey: string;
+}): Promise<void> {
+  const viaAccount = !!args.predictAccount && args.owner.toLowerCase() === args.predictAccount.toLowerCase();
+  const tx = viaAccount
+    ? await new Contract(args.predictAccount!, PREDICT_FUN_KERNEL_EXECUTE_ABI, args.signer).execute(
+        PREDICT_FUN_KERNEL_EXEC_MODE,
+        encodePredictFunKernelExecution(args.token, args.inner)
+      )
+    : await args.direct();
+  await waitForPredictFunTx(tx, { what: "approval", pendingKey: args.pendingKey });
 }
 
 async function ensureErc20Allowance(
@@ -44,23 +56,20 @@ async function ensureErc20Allowance(
   needed: BigNumber,
   predictAccount: string | null
 ): Promise<void> {
+  const pendingKey = `erc20:${owner}:${token}:${spender}`.toLowerCase();
+  await assertNoPendingPredictFunTx(pendingKey, "USDT approval", (h) => signer.provider.getTransactionReceipt(h));
   const tokenC = new Contract(token, ERC20_ABI, signer);
   const allowance: BigNumber = await tokenC.allowance(owner, spender);
   if (allowance.gte(needed)) return;
-
-  const iface = new utils.Interface(ERC20_ABI);
-  const inner = iface.encodeFunctionData("approve", [spender, constants.MaxUint256]);
-
-  if (predictAccount && owner.toLowerCase() === predictAccount.toLowerCase()) {
-    const kernel = new Contract(predictAccount, KERNEL_EXECUTE_ABI, signer);
-    const payload = encodeKernelExecutePayload(token, inner);
-    const tx = await kernel.execute(EXECUTION_MODE, payload);
-    await tx.wait(1);
-    return;
-  }
-
-  const tx = await tokenC.approve(spender, constants.MaxUint256);
-  await tx.wait(1);
+  await sendApproval({
+    signer,
+    owner,
+    token,
+    inner: new utils.Interface(ERC20_ABI).encodeFunctionData("approve", [spender, constants.MaxUint256]),
+    predictAccount,
+    direct: () => tokenC.approve(spender, constants.MaxUint256),
+    pendingKey,
+  });
 }
 
 async function ensureErc1155Approval(
@@ -70,23 +79,20 @@ async function ensureErc1155Approval(
   operator: string,
   predictAccount: string | null
 ): Promise<void> {
+  const pendingKey = `erc1155:${owner}:${token}:${operator}`.toLowerCase();
+  await assertNoPendingPredictFunTx(pendingKey, "share approval", (h) => signer.provider.getTransactionReceipt(h));
   const tokenC = new Contract(token, ERC1155_ABI, signer);
   const approved: boolean = await tokenC.isApprovedForAll(owner, operator);
   if (approved) return;
-
-  const iface = new utils.Interface(ERC1155_ABI);
-  const inner = iface.encodeFunctionData("setApprovalForAll", [operator, true]);
-
-  if (predictAccount && owner.toLowerCase() === predictAccount.toLowerCase()) {
-    const kernel = new Contract(predictAccount, KERNEL_EXECUTE_ABI, signer);
-    const payload = encodeKernelExecutePayload(token, inner);
-    const tx = await kernel.execute(EXECUTION_MODE, payload);
-    await tx.wait(1);
-    return;
-  }
-
-  const tx = await tokenC.setApprovalForAll(operator, true);
-  await tx.wait(1);
+  await sendApproval({
+    signer,
+    owner,
+    token,
+    inner: new utils.Interface(ERC1155_ABI).encodeFunctionData("setApprovalForAll", [operator, true]),
+    predictAccount,
+    direct: () => tokenC.setApprovalForAll(operator, true),
+    pendingKey,
+  });
 }
 
 /**

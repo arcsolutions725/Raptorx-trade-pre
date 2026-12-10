@@ -232,8 +232,12 @@ export function useGenerateMarketReport(
       if (isPolymarket) {
         // Handle Polymarket market
         const pmMarket = market as PolymarketMarket;
-        // Use rawEventData if available, otherwise use the market object
-        marketData = pmMarket.rawEventData || pmMarket;
+        // Use rawEventData if available, otherwise use the market object. The list's rawEventData no
+        // longer repeats the outcomes (api/polymarket/markets): take them from `markets`.
+        const raw = pmMarket.rawEventData as Record<string, unknown> | undefined;
+        marketData = raw
+          ? { ...raw, markets: (raw.markets as unknown[] | undefined) ?? pmMarket.markets }
+          : pmMarket;
         
         // Add image URL if available
         if (pmMarket.image || pmMarket.icon) {

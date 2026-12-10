@@ -3,9 +3,8 @@
 import { useState, useCallback, useMemo, useEffect, useId } from "react";
 import { showTradeCard } from "@/lib/tradeCard";
 import { formatPrice } from "@/utils/polymarketTrading";
-import { usePrivy, useWallets } from "@privy-io/react-auth";
 import { moveToChain } from "@/lib/wallet/evmChain";
-import { utils, BigNumber, providers } from "ethers";
+import { BigNumber } from "ethers";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import DepositWithdrawModal from "@/components/ui/modal/DepositWithdrawModal";
 import {
@@ -13,11 +12,11 @@ import {
   showSuccessNotification,
   showInfoNotification,
 } from "@/components/ui/notification/index";
-import { useWallet } from "@/contexts/WalletContext";
 import { useMyriadBscBalances } from "@/hooks/useMyriadBscBalances";
 import { usePredictFunPositions } from "@/hooks/usePredictFunPositions";
 import { usePredictFunAuthJwt } from "@/hooks/usePredictFunAuthJwt";
 import { usePredictFunOrderBook } from "@/hooks/usePredictFunOrderBook";
+import { usePredictFunSigner } from "@/hooks/usePredictFunSigner";
 import { resolvePredictFunSellableShares } from "@/lib/predictfun/resolvePredictFunSellShares";
 import { findPredictFunMarketPosition } from "@/lib/predictfun/resolvePredictFunMarketPosition";
 import {
@@ -46,9 +45,26 @@ import {
 import { resolvePredictFunTradePrice01 } from "@/lib/predictfun/predictFunOutcomePrices";
 import {
   buildPredictFunLimitOrderAmounts,
+  predictFunLimitPrice01FromCents,
+  predictFunPriceDecimals,
   PREDICT_FUN_MIN_ORDER_USD,
 } from "@/lib/predictfun/predictFunLimitOrderAmounts";
+import {
+  buildPredictFunMarketOrderAmounts,
+  predictFunBookForOutcome,
+  predictFunUsdToWei,
+  PREDICT_FUN_MARKET_ORDER_TTL_SEC,
+  PREDICT_FUN_MARKET_SLIPPAGE_BPS,
+} from "@/lib/predictfun/predictFunMarketOrder";
 import { ensurePredictFunTradeApprovals } from "@/lib/predictfun/predictFunApprovals";
+import { predictFunSmartAccountOrNull } from "@/lib/predictfun/predictFunKernel";
+import { friendlyPredictFunError, PredictFunTxPendingError } from "@/lib/predictfun/predictFunTx";
+import {
+  pollPredictFunOrderState,
+  readPredictFunOrderState,
+} from "@/lib/predictfun/predictFunOpenOrders";
+import { authenticatePredictFun } from "@/lib/predictfun/predictFunClientAuth";
+import { signPredictFunAccountOrderHash } from "@/lib/predictfun/predictAccountSigning";
 
 type OutcomeOpt = { index: number; title: string; price: number };
 
@@ -74,13 +90,6 @@ type PredictFunBuySellWidgetProps = {
   onSubMarketIdChange?: (id: string) => void;
 };
 
-import { authenticatePredictFun } from "@/lib/predictfun/predictFunClientAuth";
-import { parsePredictFunApiErrorText } from "@/lib/predictfun/parsePredictFunApiError";
-import {
-  isPredictFunPredictAccount,
-  signPredictFunAccountOrderHash,
-} from "@/lib/predictfun/predictAccountSigning";
-
 function parseUsdInput(s: string): number {
   const t = (s ?? "").trim();
   if (!t) return 0;
@@ -98,22 +107,15 @@ function getOutcomeRawForSelected(
   return match ?? outs[0] ?? null;
 }
 
-function parseMaybeWeiToFloat(v: unknown): number {
-  if (v == null) return 0;
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  if (typeof v !== "string") return 0;
-  const t = v.trim();
-  if (!t) return 0;
-  try {
-    if (/^\d+$/.test(t)) return Number(utils.formatUnits(t, 18));
-    const n = Number(t);
-    return Number.isFinite(n) ? n : 0;
-  } catch {
-    return 0;
-  }
-}
+/** Order fields that only MARKET orders carry (dev.predict.fun/trading/place-orders). */
+type MarketOrderFields = { slippageBps: string; isMinAmountOut: boolean };
 
-/** Fully wired buy/sell panel for Predict.fun (EOA JWT auth + signed limit orders). */
+/**
+ * Fully wired buy/sell panel for Predict.fun. One click does everything the order needs: switch to BNB Chain, sign
+ * in (one free signature, saved 24 h), approve USDT or shares when missing (bounded waits), sign the order, send it,
+ * then read back whether it filled. Market orders walk the book with 2% slippage and never rest; limit orders rest
+ * until filled or cancelled (Open orders).
+ */
 export default function PredictFunBuySellWidget({
   marketId,
   marketRaw,
@@ -129,14 +131,15 @@ export default function PredictFunBuySellWidget({
   onSubMarketIdChange,
 }: PredictFunBuySellWidgetProps) {
   const [activeTab, setActiveTab] = useState<"buy" | "sell">("buy");
+  const [orderType, setOrderType] = useState<"market" | "limit">("market");
+  const [limitPrice, setLimitPrice] = useState("");
   const [size, setSize] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [redeemedLockKeys, setRedeemedLockKeys] = useState<Set<string>>(new Set());
-  const [fallbackSigner, setFallbackSigner] =
-    useState<providers.JsonRpcSigner | null>(null);
   const amountId = `predictfun-amount-${useId().replace(/:/g, "")}`;
+  const limitId = `predictfun-limit-${useId().replace(/:/g, "")}`;
 
   const { redeem, isRedeeming: isRedeemingPosition } = usePredictFunRedeem();
 
@@ -175,67 +178,13 @@ export default function PredictFunBuySellWidget({
     [subMarketOptions]
   );
 
-  const { authenticated, ready: privyReady, user: privyUser } = usePrivy();
-  const { wallets, ready: walletsReady } = useWallets();
-  const { ethersSigner } = useWallet();
-
-  // Privy 3's `user.wallet` is the first verified wallet, which can be a Solana one: only an Ethereum address here
-  const privyEvmAddress =
-    authenticated && privyUser?.wallet?.address && privyUser.wallet.chainType !== "solana"
-      ? (privyUser.wallet.address as `0x${string}`)
-      : undefined;
-
-  // Prefer the wallet matching Privy's EVM address; otherwise fall back to the first EVM wallet once loaded.
-  const wallet =
-    (privyEvmAddress
-      ? wallets.find((w) => (w.address ?? "").toLowerCase() === privyEvmAddress.toLowerCase())
-      : null) ??
-    (walletsReady && wallets.length > 0 ? wallets[0] : null);
-
-  const eoaAddress = privyEvmAddress ?? (wallet?.address as `0x${string}` | undefined);
-
-  // Privy can be authenticated before WalletProvider initializes `ethersSigner`.
-  // Create a local signer directly from the Privy wallet provider as a fallback.
-  useEffect(() => {
-    let cancelled = false;
-    async function initFallback() {
-      if (!wallet || !authenticated || !walletsReady) {
-        if (!cancelled) setFallbackSigner(null);
-        return;
-      }
-      if (ethersSigner) {
-        if (!cancelled) setFallbackSigner(null);
-        return;
-      }
-      try {
-        const provider = await wallet.getEthereumProvider();
-        const ethersProvider = new providers.Web3Provider(
-          provider as providers.ExternalProvider,
-          "any"
-        );
-        const signer = ethersProvider.getSigner();
-        // Touch address to ensure signer is usable.
-        await signer.getAddress();
-        if (!cancelled) setFallbackSigner(signer);
-      } catch {
-        if (!cancelled) setFallbackSigner(null);
-      }
-    }
-    initFallback();
-    return () => {
-      cancelled = true;
-    };
-  }, [wallet, authenticated, walletsReady, ethersSigner]);
-
-  const signer = ethersSigner ?? fallbackSigner;
+  const { authenticated, privyReady, walletsReady, wallet, eoaAddress, signer } = usePredictFunSigner();
 
   const positionsEnabled = Boolean(authenticated && eoaAddress);
   const {
     jwt: predictJwt,
     tradingAddress: predictTradingAddress,
     chainId: predictChainId,
-    isLoading: predictJwtLoading,
-    refresh: refreshPredictAuth,
   } = usePredictFunAuthJwt(signer, eoaAddress, positionsEnabled);
 
   const positionAddressCandidates = useMemo(() => {
@@ -304,10 +253,9 @@ export default function PredictFunBuySellWidget({
   ]);
 
   const isBuy = activeTab === "buy";
+  const isLimit = orderType === "limit";
   const availableAmount = isBuy ? walletUsdtBalance : Math.max(0, availableSellShares);
-  const balancesLoading = isBuy
-    ? bscBalancesLoading
-    : positionsLoading || predictJwtLoading;
+  const balancesLoading = isBuy ? bscBalancesLoading : positionsLoading;
 
   const handleQuickPercent = useCallback(
     (pct: 25 | 50 | 75 | 100) => {
@@ -317,9 +265,10 @@ export default function PredictFunBuySellWidget({
         return;
       }
       if (isBuy) {
-        setSize(value.toFixed(2));
+        // round down: "Max" must not ask for a cent more than the balance
+        setSize((Math.floor(value * 100) / 100).toFixed(2));
       } else {
-        const rounded = Math.round(value * 10000) / 10000;
+        const rounded = Math.floor(value * 10000) / 10000;
         setSize(String(rounded));
       }
     },
@@ -334,6 +283,8 @@ export default function PredictFunBuySellWidget({
   }, [marketRaw]);
 
   const feeRateBps = Number((marketRaw as any)?.feeRateBps ?? 0) || 0;
+  /** 2 = prices in 1¢ steps, 3 = 0.1¢ steps (the market's `decimalPrecision`). */
+  const priceDecimals = predictFunPriceDecimals((marketRaw as { decimalPrecision?: unknown } | null | undefined)?.decimalPrecision);
 
   const marketTradable = useMemo(() => isPredictFunMarketTradable(marketRaw), [marketRaw]);
   const marketResolved = useMemo(() => isPredictFunMarketResolved(marketRaw), [marketRaw]);
@@ -412,12 +363,17 @@ export default function PredictFunBuySellWidget({
       ? tradePrice01
       : currentNoPrice;
 
+  const limitPrice01 = useMemo(
+    () => (isLimit ? predictFunLimitPrice01FromCents(limitPrice, priceDecimals) : null),
+    [isLimit, limitPrice, priceDecimals]
+  );
+
   const ensureChainAndConfig = useCallback(async (): Promise<{
     chainId: PredictFunChainId;
     isTestnet: boolean;
   }> => {
     const cfgRes = await fetch("/api/predictfun/config", { cache: "no-store" });
-    if (!cfgRes.ok) throw new Error("Predict.fun config unavailable");
+    if (!cfgRes.ok) throw new Error("Predict.fun is unavailable right now. Try again in a minute.");
     const cfg = (await cfgRes.json()) as { chainId: number; isTestnet: boolean };
     const chainId = (cfg.chainId === 97 ? 97 : 56) as PredictFunChainId;
     const isTestnet = Boolean(cfg.isTestnet);
@@ -483,9 +439,13 @@ export default function PredictFunBuySellWidget({
       void refetchPositions();
       void refetchBscBalances();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+      if (e instanceof PredictFunTxPendingError) {
+        showInfoNotification("Still confirming", e.message);
+        return;
+      }
+      const msg = friendlyPredictFunError(e);
       const friendly = /result.*not received|not resolved/i.test(msg)
-        ? "Market is not resolved on-chain yet. Try again after settlement."
+        ? "This market isn't settled on-chain yet. Try again after it resolves."
         : msg;
       showErrorNotification("Redeem failed", friendly);
     } finally {
@@ -541,13 +501,12 @@ export default function PredictFunBuySellWidget({
       showErrorNotification("Unsupported market", "Missing outcome token id for this market.");
       return;
     }
-    const px = tradePrice01 > 0 ? tradePrice01 : Number(selected?.price ?? 0);
-    if (!Number.isFinite(px) || px <= 0) {
+    if (isLimit && limitPrice01 == null) {
       showErrorNotification(
         "Invalid price",
-        activeTab === "sell"
-          ? "No buyers in the order book for this outcome. Try again later or lower your price."
-          : "Cannot trade without a valid outcome price."
+        priceDecimals === 3
+          ? "Enter a limit price from 0.1¢ to 99.9¢."
+          : "Enter a limit price from 1¢ to 99¢ (whole cents)."
       );
       return;
     }
@@ -593,36 +552,78 @@ export default function PredictFunBuySellWidget({
 
     setIsSubmitting(true);
     try {
-      const { chainId } = await ensureChainAndConfig();
-      if (!signer) throw new Error("Connect a wallet to trade");
-
-      let auth = await authenticatePredictFun(signer);
-      const tradingAddress = auth.tradingAddress;
-      const usePredictAccountSignature = Boolean(
-        auth.predictAccount &&
-          isPredictFunPredictAccount(auth.walletAddress, auth.predictAccount)
-      );
-
-      const { makerAmount, takerAmount, pricePerShareWei } =
-        buildPredictFunLimitOrderAmounts(
+      // limit amounts don't depend on the book: check them before any wallet prompt
+      const limitAmounts =
+        isLimit && limitPrice01 != null
+          ? buildPredictFunLimitOrderAmounts(
+              activeTab === "buy"
+                ? { side: "buy", price01: limitPrice01, usdAmount: n, decimalPrecision: priceDecimals }
+                : { side: "sell", price01: limitPrice01, quantityShares: n, decimalPrecision: priceDecimals }
+            )
+          : null;
+      // market: an empty book or a too-small size shows up now, not after the wallet prompts (re-priced below)
+      if (!limitAmounts && orderbook) {
+        const cachedBook = predictFunBookForOutcome(orderbook, selectedOutcomeIndex, priceDecimals);
+        buildPredictFunMarketOrderAmounts(
           activeTab === "buy"
-            ? { side: "buy", price01: px, usdAmount: n }
-            : { side: "sell", price01: px, quantityShares: n }
+            ? { side: "buy", book: cachedBook, valueUsd: n }
+            : { side: "sell", book: cachedBook, shares: n }
         );
+      }
 
-      const neededUsdtWei = BigNumber.from(
-        activeTab === "buy" ? makerAmount : takerAmount
-      );
+      // 1. BNB Chain, 2. sign-in (saved 24 h), 3. approvals when missing: all inside this click
+      const { chainId } = await ensureChainAndConfig();
+      let auth = await authenticatePredictFun(signer);
+      const smartAccount = predictFunSmartAccountOrNull(auth.walletAddress, auth.predictAccount);
+      const tradingAddress = smartAccount ?? auth.walletAddress;
+
       await ensurePredictFunTradeApprovals({
         signer,
         chainId,
         maker: tradingAddress,
         marketFlags,
         side: activeTab,
-        neededUsdtWei,
-        predictAccount: usePredictAccountSignature ? auth.predictAccount : null,
+        neededUsdtWei: BigNumber.from(
+          limitAmounts ? limitAmounts.makerAmount : predictFunUsdToWei(activeTab === "buy" ? n : 0).toString()
+        ),
+        predictAccount: smartAccount,
       });
 
+      // 4. amounts: limit as typed; market from a fresh book ("fetch the book immediately before ordering")
+      let makerAmount: string;
+      let takerAmount: string;
+      let pricePerShareWei: string;
+      let marketFields: MarketOrderFields | null = null;
+      let expectedUsd: number;
+      let bookNote = "";
+      if (limitAmounts) {
+        ({ makerAmount, takerAmount, pricePerShareWei } = limitAmounts);
+        expectedUsd = limitAmounts.orderValueUsd;
+      } else {
+        const bookRes = await fetch(`/api/predictfun/orderbook?id=${encodeURIComponent(marketId)}`, {
+          cache: "no-store",
+        });
+        if (!bookRes.ok) throw new Error("Couldn't load the order book. Try again.");
+        const bookJson = await bookRes.json();
+        const book = predictFunBookForOutcome(bookJson?.data ?? bookJson, selectedOutcomeIndex, priceDecimals);
+        const m = buildPredictFunMarketOrderAmounts(
+          activeTab === "buy"
+            ? { side: "buy", book, valueUsd: n, slippageBps: PREDICT_FUN_MARKET_SLIPPAGE_BPS }
+            : { side: "sell", book, shares: n, slippageBps: PREDICT_FUN_MARKET_SLIPPAGE_BPS }
+        );
+        ({ makerAmount, takerAmount, pricePerShareWei } = m);
+        marketFields = { slippageBps: m.slippageBps, isMinAmountOut: m.isMinAmountOut };
+        expectedUsd = m.expectedUsd;
+        // a market order is sized to what the book holds
+        const sharesSized = Number(m.sharesWei) / 1e18;
+        if (activeTab === "buy" && m.expectedUsd < n - 0.01) {
+          bookNote = ` Only $${m.expectedUsd.toFixed(2)} was for sale on the book.`;
+        } else if (activeTab === "sell" && sharesSized < n - 0.0001) {
+          bookNote = ` Only ${sharesSized.toFixed(2)} shares had buyers on the book.`;
+        }
+      }
+
+      // 5. sign the order (market orders expire 5 minutes after they are built, as the SDK does)
       const order = buildPredictFunLimitOrder({
         maker: tradingAddress,
         signer: tradingAddress,
@@ -631,6 +632,9 @@ export default function PredictFunBuySellWidget({
         makerAmount,
         takerAmount,
         feeRateBps,
+        expirationSec: marketFields
+          ? Math.floor(Date.now() / 1000) + PREDICT_FUN_MARKET_ORDER_TTL_SEC
+          : undefined,
       });
 
       const verifyingContract = predictFunExchangeAddress(chainId, marketFlags);
@@ -641,13 +645,8 @@ export default function PredictFunBuySellWidget({
       });
 
       const hash = hashPredictFunTypedData(typedData);
-      const signature = usePredictAccountSignature && auth.predictAccount
-        ? await signPredictFunAccountOrderHash(
-            signer,
-            auth.predictAccount,
-            chainId,
-            hash
-          )
+      const signature = smartAccount
+        ? await signPredictFunAccountOrderHash(signer, smartAccount, chainId, hash)
         : await (signer as any)._signTypedData(
             typedData.domain,
             (() => {
@@ -663,8 +662,9 @@ export default function PredictFunBuySellWidget({
         hash,
       };
 
-      const submitOrder = async (jwt: string) => {
-        const res = await fetch("/api/predictfun/orders", {
+      // 6. send it
+      const submitOrder = async (jwt: string) =>
+        fetch("/api/predictfun/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -672,12 +672,11 @@ export default function PredictFunBuySellWidget({
             data: {
               order: signedOrder,
               pricePerShare: pricePerShareWei,
-              strategy: "LIMIT",
+              strategy: marketFields ? "MARKET" : "LIMIT",
+              ...(marketFields ?? {}),
             },
           }),
         });
-        return res;
-      };
 
       let res = await submitOrder(auth.jwt);
       if (res.status === 401) {
@@ -687,31 +686,66 @@ export default function PredictFunBuySellWidget({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
-        const detail = String(err.detail ?? "");
-        const message = parsePredictFunApiErrorText(
-          detail,
-          String(err.error ?? "Order rejected")
-        );
-        throw new Error(message);
+        throw new Error(String(err.error ?? "Predict.fun refused the order. Try again."));
       }
+      const placed = (await res.json().catch(() => ({}))) as { data?: { orderHash?: string } };
+      const orderHash = String(placed?.data?.orderHash ?? hash);
 
-      showSuccessNotification("Order submitted", `${activeTab === "buy" ? "Bought" : "Sold"} ${selected?.title ?? ""}`);
-      // the trade card (designer PR #7): a limit order at the best price, so "placed" (it can rest on the book)
-      showTradeCard({
-        side: activeTab === "buy" ? "buy" : "sell",
-        usd: activeTab === "buy" ? n : n * px,
-        market: marketTitle ?? marketRaw?.title ?? marketRaw?.question ?? "Predict.fun market",
-        outcome: selected?.title || "Yes",
-        venue: "predictfun",
-        filled: false,
-      });
+      // 7. 201 means accepted, not filled: read the order back for a few seconds
+      const jwtForRead = auth.jwt;
+      const state = await pollPredictFunOrderState(
+        async () => {
+          const r = await fetch(`/api/predictfun/orders/${orderHash}`, {
+            cache: "no-store",
+            headers: { Authorization: `Bearer ${jwtForRead}` },
+          });
+          return r.ok ? readPredictFunOrderState(await r.json()) : null;
+        },
+        { tries: marketFields ? 6 : 2 }
+      );
+
+      const side = activeTab === "buy" ? "buy" : "sell";
+      const title = marketTitle ?? marketRaw?.title ?? marketRaw?.question ?? "Predict.fun market";
+      const outcome = selected?.title || "Yes";
+      const filledPart = state.filledFraction ?? 0;
+      if (!marketFields && state.status === "OPEN" && filledPart > 0) {
+        showSuccessNotification(
+          "Order partly filled",
+          `${Math.round(filledPart * 100)}% filled. The rest waits on the book under Open orders.`
+        );
+        showTradeCard({ side, usd: expectedUsd, market: title, outcome, venue: "predictfun", filled: false });
+      } else if (state.status === "FILLED" || (marketFields && filledPart > 0)) {
+        const fraction = state.filledFraction ?? 1;
+        showSuccessNotification(
+          "Order filled",
+          `${side === "buy" ? "Bought" : "Sold"} ${outcome}${fraction < 0.999 ? ` (${Math.round(fraction * 100)}% filled)` : ""}.${bookNote}`
+        );
+        showTradeCard({ side, usd: expectedUsd * fraction, market: title, outcome, venue: "predictfun", filled: true });
+      } else if (state.status && state.status !== "OPEN") {
+        throw new Error(
+          marketFields
+            ? "Your order didn't fill: the price moved more than 2%. Try again."
+            : "Predict.fun cancelled the order. Check your balance, then try again."
+        );
+      } else {
+        showSuccessNotification(
+          "Order placed",
+          marketFields
+            ? `${side === "buy" ? "Buying" : "Selling"} ${outcome}. It can take a few seconds to fill.${bookNote}`
+            : `Your limit order for ${outcome} is on the book. Find it under Open orders.`
+        );
+        // the trade card (designer PR #7): "placed" while it can still rest on the book
+        showTradeCard({ side, usd: expectedUsd, market: title, outcome, venue: "predictfun", filled: false });
+      }
       setSize("");
-      void refreshPredictAuth();
       void refetchPositions();
       void refetchBscBalances();
-    } catch (e: any) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showErrorNotification("Trade failed", msg);
+    } catch (e: unknown) {
+      if (e instanceof PredictFunTxPendingError) {
+        showInfoNotification("Still confirming", e.message);
+      } else {
+        showErrorNotification("Trade failed", friendlyPredictFunError(e));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -723,11 +757,15 @@ export default function PredictFunBuySellWidget({
     eoaAddress,
     signer,
     selectedTokenId,
-    selected?.price,
+    selectedOutcomeIndex,
     selected?.title,
-    tradePrice01,
     size,
     activeTab,
+    isLimit,
+    limitPrice01,
+    priceDecimals,
+    orderbook,
+    marketId,
     marketTradable,
     marketResolved,
     ensureChainAndConfig,
@@ -736,7 +774,6 @@ export default function PredictFunBuySellWidget({
     availableAmount,
     positionsEnabled,
     balancesLoading,
-    refreshPredictAuth,
     refetchPositions,
     refetchBscBalances,
     marketTitle,
@@ -772,6 +809,7 @@ export default function PredictFunBuySellWidget({
         !marketTradable ||
         !Number.isFinite(sizeNumber) ||
         sizeNumber <= 0 ||
+        (isLimit && limitPrice01 == null) ||
         (positionsEnabled && !balancesReady) ||
         (positionsEnabled && balancesReady && !hasSpendableBalance) ||
         (positionsEnabled && balancesReady && exceedsAvailable);
@@ -801,6 +839,8 @@ export default function PredictFunBuySellWidget({
     }
     void handleTrade();
   };
+
+  const limitInputMaxDecimals = priceDecimals - 2;
 
   return (
     <div className="mk-ticket">
@@ -883,6 +923,31 @@ export default function PredictFunBuySellWidget({
         onSelect={handleOutcomeSelect}
       />
 
+      {/* Order type (same control as the Limitless / Polymarket tickets) */}
+      {!redeemMode && marketTradable ? (
+        <div className="mk-otype">
+          <span className="rx-label">Order type</span>
+          <div className="rx-seg" role="group" aria-label="Order type">
+            <button
+              type="button"
+              onClick={() => setOrderType("market")}
+              className={`rx-seg__item${orderType === "market" ? " is-active" : ""}`}
+              aria-pressed={orderType === "market"}
+            >
+              Market
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderType("limit")}
+              className={`rx-seg__item${orderType === "limit" ? " is-active" : ""}`}
+              aria-pressed={orderType === "limit"}
+            >
+              Limit
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {redeemMode ? (
         <div className="rx-well mk-win">
           <span className="mk-win__label">
@@ -922,6 +987,37 @@ export default function PredictFunBuySellWidget({
         />
       )}
 
+      {!redeemMode && isLimit && marketTradable ? (
+        <div className="rx-field mk-amount">
+          <div className="mk-amount__top">
+            <label className="rx-label" htmlFor={limitId}>
+              Limit price (¢)
+            </label>
+          </div>
+          <div className="rx-input">
+            <input
+              id={limitId}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={limitPrice}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^0-9.]/g, "");
+                const [whole = "", ...rest] = raw.split(".");
+                const frac = rest.join("").slice(0, limitInputMaxDecimals);
+                setLimitPrice(
+                  limitInputMaxDecimals > 0 && raw.includes(".")
+                    ? `${whole.slice(0, 2)}.${frac}`
+                    : whole.slice(0, 2)
+                );
+              }}
+              placeholder={priceDecimals === 3 ? "0.1-99.9" : "1-99"}
+            />
+            <span className="rx-num mk-amount__suf" aria-hidden="true">¢</span>
+          </div>
+        </div>
+      ) : null}
+
       <button
         type="button"
         disabled={primaryButtonDisabled}
@@ -936,10 +1032,14 @@ export default function PredictFunBuySellWidget({
       </button>
       <p className="mkb-foot">
         {redeemMode
-          ? "Redeem is an on-chain transaction (BNB Chain)."
-          : isBuy
-            ? `Trades are signed with your wallet. Minimum buy size is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
-            : "Trades are signed with your connected wallet and submitted to the exchange."}
+          ? "Redeem is an on-chain transaction (BNB Chain). It needs a little BNB for the fee."
+          : isLimit
+            ? isBuy
+              ? `Limit orders wait on the book until they fill or you cancel them. Minimum buy is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
+              : "Limit orders wait on the book until they fill or you cancel them. Minimum sell is 1 share."
+            : isBuy
+              ? `Market orders fill now, up to 2% from the shown price. Minimum buy is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
+              : "Market orders fill now, up to 2% from the shown price. Anything unfilled is cancelled."}
       </p>
     </div>
   );

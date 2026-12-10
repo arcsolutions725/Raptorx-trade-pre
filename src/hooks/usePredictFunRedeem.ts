@@ -6,31 +6,19 @@ import type { PredictFunChainId } from "@/lib/predictfun/orderEip712";
 import type { PredictFunPositionRedeemParams } from "@/lib/predictfun/parsePredictFunRedeem";
 import { redeemPredictFunPositions } from "@/lib/predictfun/predictFunRedeem";
 import { readPredictFunPredictAccount } from "@/lib/predictfun/predictFunAccountStorage";
+import { predictFunSmartAccountOrNull } from "@/lib/predictfun/predictFunKernel";
+import { moveToChain } from "@/lib/wallet/evmChain";
 
 type PrivyWalletLike = {
-  chainId?: string | number;
-  switchChain?: (chainId: number) => Promise<void>;
+  chainId?: string;
+  switchChain: (chainId: number) => Promise<void>;
 };
-
-async function ensureBnbChain(
-  wallet: PrivyWalletLike | null | undefined,
-  chainId: PredictFunChainId
-): Promise<void> {
-  if (!wallet?.switchChain) return;
-  const current = wallet.chainId;
-  const onBnb =
-    current === chainId ||
-    current === `eip155:${chainId}` ||
-    current === String(chainId);
-  if (!onBnb) {
-    await wallet.switchChain(chainId);
-    await new Promise((r) => setTimeout(r, 400));
-  }
-}
 
 /**
  * Redeem resolved Predict.fun positions on BNB Chain (ethers v5, SDK-compatible calldata).
- * @see https://github.com/PredictDotFun/sdk#how-to-redeem-positions
+ * The chain switch is `moveToChain` (Privy 3's `wallet.switchChain` alone left the signer's provider on Polygon,
+ * so the redeem went to the wrong chain). The wait is bounded (lib/predictfun/predictFunTx).
+ * @see https://dev.predict.fun/trading/manage-positions
  */
 export function usePredictFunRedeem() {
   const [redeemingKey, setRedeemingKey] = useState<string | null>(null);
@@ -47,14 +35,13 @@ export function usePredictFunRedeem() {
       const { rowKey, signer, walletAddress, chainId, params, wallet } = args;
       setRedeemingKey(rowKey);
       try {
-        await ensureBnbChain(wallet, chainId);
-        const predictAccount = readPredictFunPredictAccount(chainId, walletAddress);
-        return await redeemPredictFunPositions(
-          signer,
-          chainId,
-          params,
-          predictAccount
+        const moved = await moveToChain(chainId, { wallet, signer, chainName: "BNB Smart Chain" });
+        if (!moved.ok) throw new Error(moved.error);
+        const predictAccount = predictFunSmartAccountOrNull(
+          walletAddress,
+          readPredictFunPredictAccount(chainId, walletAddress)
         );
+        return await redeemPredictFunPositions(signer, chainId, params, predictAccount);
       } finally {
         setRedeemingKey(null);
       }

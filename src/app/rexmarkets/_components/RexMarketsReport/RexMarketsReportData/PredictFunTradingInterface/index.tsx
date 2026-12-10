@@ -21,6 +21,7 @@ import MarketLineChart from "../MyriadTradingInterface/components/MarketLineChar
 import PredictFunOrderBook from "./components/PredictFunOrderBook";
 import PredictFunBuySellWidget from "./components/PredictFunBuySellWidget";
 import PredictFunActivity from "./components/PredictFunActivity";
+import PredictFunOpenOrders from "./components/PredictFunOpenOrders";
 import { usePredictFunTimeseries } from "@/hooks/usePredictFunTimeseries";
 import { usePredictFunMultiTimeseries } from "@/hooks/usePredictFunMultiTimeseries";
 import { usePredictFunSubMarketDetails } from "@/hooks/usePredictFunSubMarketDetails";
@@ -91,6 +92,7 @@ export default function PredictFunTradingInterface({
   const [selectedSubMarketId, setSelectedSubMarketId] = useState<string | null>(null);
   const [selectedOutcomeIndex, setSelectedOutcomeIndex] = useState(1);
   const [mobileOrderBookDepthExpanded, setMobileOrderBookDepthExpanded] = useState(true);
+  const [feedTab, setFeedTab] = useState<"activity" | "orders">("activity");
   const rawAny = marketDetails?.rawEventData as
     | (PredictFunApiMarket & { childMarkets?: PredictFunApiMarket[]; parentCategory?: any })
     | undefined;
@@ -527,15 +529,31 @@ export default function PredictFunTradingInterface({
           <div className="mk-lower">
             <section className="mk-feed" aria-label="Activity">
               <FeedTabs
-                tabs={[{ key: "activity" as const, label: "Activity" }]}
-                active="activity"
-                onChange={() => {}}
+                tabs={[
+                  { key: "activity" as const, label: "Activity" },
+                  // the signed-in user's resting orders here, with Cancel (logged-in only)
+                  ...(authenticated ? [{ key: "orders" as const, label: "Open orders" }] : []),
+                ]}
+                active={authenticated ? feedTab : "activity"}
+                onChange={setFeedTab}
               />
               <div className="mk-feed__body" role="tabpanel">
-                <PredictFunActivity
-                  marketId={String(activeMarketRaw?.id ?? "") || null}
-                  categorySlug={childMarkets.length > 0 ? categorySlug || null : null}
-                />
+                {authenticated && feedTab === "orders" ? (
+                  <PredictFunOpenOrders
+                    markets={
+                      childMarkets.length > 0
+                        ? childMarkets
+                        : activeMarketRaw
+                          ? [activeMarketRaw]
+                          : []
+                    }
+                  />
+                ) : (
+                  <PredictFunActivity
+                    marketId={String(activeMarketRaw?.id ?? "") || null}
+                    categorySlug={childMarkets.length > 0 ? categorySlug || null : null}
+                  />
+                )}
               </div>
             </section>
 

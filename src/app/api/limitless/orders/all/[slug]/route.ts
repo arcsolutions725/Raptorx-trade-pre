@@ -1,61 +1,42 @@
-import { NextRequest, NextResponse } from "next/server";
-
-const LIMITLESS_API = "https://api.limitless.exchange";
-
 /**
- * DELETE /api/limitless/orders/all/[slug]
- * Proxies to Limitless: DELETE /orders/all/{slug}
- * Cancel all of the authenticated user's orders in the given market.
- * @see https://api.limitless.exchange/api-v1#tag/trading/DELETE/orders/all/%7Bslug%7D
+ * DELETE /api/limitless/orders/all/[slug]?address=0x…
+ *   -> Limitless's answer { message, canceled?: string[], failed?: [...] }
+ *
+ * Cancels all of the wallet's orders in one market through our partner token:
+ * DELETE /orders/all/{slug}?onBehalfOf=<profileId> (delegated_signing scope). Signed-in user, own wallet only.
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  try {
-    const sessionCookie =
-      request.headers.get("X-Limitless-Session") ??
-      request.cookies.get("limitless_session")?.value;
+import { requireUser } from "@/lib/auth/requireUser";
+import { privateJson } from "@/lib/http/apiError";
+import { rateLimit } from "@/lib/http/rateLimit";
+import {
+  isLimitlessTradingConfigured,
+  LimitlessApiError,
+  limitlessHandle,
+  limitlessPartnerFetch,
+  notConfigured,
+  requireSubAccount,
+  requireUserWallet,
+  upstreamError,
+} from "@/lib/limitless/partner";
 
-    if (!sessionCookie) {
-      return NextResponse.json(
-        { error: "Limitless session required. Sign in to Limitless first." },
-        { status: 401 }
-      );
-    }
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  return limitlessHandle(async () => {
+    const { user, privyId } = await requireUser(request);
+    rateLimit(`limitless-cancel:${user.id}`, 30, 60_000);
+    if (!isLimitlessTradingConfigured()) throw notConfigured();
 
     const { slug } = await params;
-    if (!slug) {
-      return NextResponse.json({ error: "Market slug required" }, { status: 400 });
-    }
+    if (!slug || !SLUG.test(slug)) throw new LimitlessApiError(400, "VALIDATION_FAILED", "Invalid market.");
+    const wallet = await requireUserWallet(privyId, new URL(request.url).searchParams.get("address"));
+    const profileId = await requireSubAccount(wallet);
 
-    const url = `${LIMITLESS_API}/orders/all/${encodeURIComponent(slug)}`;
-    const response = await fetch(url, {
-      method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: `limitless_session=${sessionCookie}`,
-      },
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      return NextResponse.json(
-        {
-          error: `Limitless orders/all returned ${response.status}: ${errorText}`,
-        },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
-  } catch (e) {
-    console.error("Limitless orders/all error:", e);
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Failed to cancel orders" },
-      { status: 500 }
-    );
-  }
+    const res = await limitlessPartnerFetch("DELETE", `/orders/all/${encodeURIComponent(slug)}?onBehalfOf=${profileId}`);
+    if (!res.ok && res.status !== 207) throw upstreamError(res, "cancel market orders");
+    return privateJson(res.json ?? { message: "Orders canceled successfully" });
+  });
 }

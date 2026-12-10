@@ -257,7 +257,7 @@ export default function Footer({
             </svg>
           </a>
           <a
-            href="https://t.me/huntonraptor"
+            href="https://t.me/HuntOnRaptorX"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="RaptorX on Telegram"

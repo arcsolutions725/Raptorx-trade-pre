@@ -1,21 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveMyriadMarketsListNetworkId } from "@/lib/myriad/myriadProtocolNetwork";
-
-const DEFAULT_BASE = "https://api-v2.myriadprotocol.com";
+import { myriadFetchText } from "@/lib/myriad/serverFetch";
 
 /**
  * GET /api/myriad/markets
- * Proxies Myriad Protocol GET /markets with server-side x-api-key.
+ * Proxies Myriad Protocol GET /markets with the server's API key (HMAC-signed when MYRIAD_API_SECRET is set).
  * When `network_id` is omitted, restricts to BNB Smart Chain (default **56**; override with
  * `MYRIAD_MARKETS_NETWORK_ID` if Myriad expects a protocol id such as **2741**).
  * @see https://docs.myriad.markets/builders/myriad-api-reference
  */
 export async function GET(request: NextRequest) {
-  const key = process.env.MYRIAD_API_KEY?.trim();
-  const baseRaw =
-    process.env.MYRIAD_API_BASE_URL?.trim() || DEFAULT_BASE;
-  const base = baseRaw.replace(/\/+$/, "");
-
   const incoming = request.nextUrl.searchParams;
   const params = new URLSearchParams(incoming.toString());
   if (!params.has("state")) {
@@ -29,21 +23,8 @@ export async function GET(request: NextRequest) {
     params.set("network_id", resolveMyriadMarketsListNetworkId());
   }
 
-  const url = `${base}/markets?${params.toString()}`;
-
-  const headers: HeadersInit = {
-    Accept: "application/json",
-  };
-  if (key) {
-    (headers as Record<string, string>)["x-api-key"] = key;
-  }
-
   try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers,
-      cache: "no-store",
-    });
+    const res = await myriadFetchText("/markets", params);
 
     const text = await res.text();
     if (!res.ok) {

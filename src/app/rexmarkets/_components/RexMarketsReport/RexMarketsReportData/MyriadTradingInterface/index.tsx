@@ -21,6 +21,7 @@ import MyriadOrderBook from "./components/MyriadOrderBook";
 import MyriadBuySellWidget from "./components/MyriadBuySellWidget";
 import MyriadTopHolders from "./components/MyriadTopHolders";
 import MyriadActivity from "./components/MyriadActivity";
+import MyriadOpenOrders from "./components/MyriadOpenOrders";
 import {
   buildMyriadMultiChart,
   MYRIAD_CHART_INTERVALS,
@@ -87,7 +88,7 @@ export default function MyriadTradingInterface({
   const [chartTf, setChartTf] = useState<ChartTimeframeKey>("7d");
   const [selectedOutcomeIndex, setSelectedOutcomeIndex] = useState(0);
   const [mobileOrderBookDepthExpanded, setMobileOrderBookDepthExpanded] = useState(true);
-  const [bottomTab, setBottomTab] = useState<"holders" | "activity">("holders");
+  const [bottomTab, setBottomTab] = useState<"holders" | "activity" | "orders">("holders");
 
   useEffect(() => {
     if (!sessionSavedReportId) setHasGenerated(false);
@@ -207,6 +208,16 @@ export default function MyriadTradingInterface({
     const s = raw?.token?.symbol;
     return typeof s === "string" && s.trim() ? s.trim() : undefined;
   }, [raw?.token?.symbol]);
+
+  /** Order book: taker fee per cent of price (GET /markets `fees.taker_fee_bps_array`). */
+  const takerFeeBpsArray = useMemo(() => {
+    const fees = raw?.fees as { taker_fee_bps_array?: unknown } | undefined;
+    return Array.isArray(fees?.taker_fee_bps_array) ? fees.taker_fee_bps_array : undefined;
+  }, [raw?.fees]);
+
+  /** "Your orders" tab: order-book markets, logged in. */
+  const showOrdersTab = isOrderBookMarket && authenticated;
+  const feedTab = bottomTab === "orders" && !showOrdersTab ? "holders" : bottomTab;
 
   const marketForGeneration = useMemo(() => {
     if (!marketDetails || !marketSlug) return null;
@@ -353,6 +364,7 @@ export default function MyriadTradingInterface({
                 collateralTokenAddress={collateralTokenAddress}
                 collateralDecimals={collateralDecimals}
                 collateralSymbol={collateralSymbol}
+                takerFeeBpsArray={takerFeeBpsArray}
                 outcomeOptions={outcomeOptions}
                 selectedOutcomeIndex={selectedOutcomeIndex}
                 onOutcomeIndexChange={setSelectedOutcomeIndex}
@@ -389,13 +401,26 @@ export default function MyriadTradingInterface({
                 tabs={[
                   { key: "holders" as const, label: "Top holders" },
                   { key: "activity" as const, label: "Activity" },
+                  ...(showOrdersTab ? [{ key: "orders" as const, label: "Your orders" }] : []),
                 ]}
-                active={bottomTab}
+                active={feedTab}
                 onChange={setBottomTab}
               />
               <div className="mk-feed__body" role="tabpanel">
-                {bottomTab === "holders" ? (
+                {feedTab === "holders" ? (
                   <MyriadTopHolders slug={marketSlug} />
+                ) : feedTab === "orders" ? (
+                  <MyriadOpenOrders
+                    marketId={resolvedTradeMarketId}
+                    outcomeTitles={
+                      outcomeOptions.length === 2
+                        ? [outcomeOptions[0].title, outcomeOptions[1].title]
+                        : [
+                            `${selectedOutcomeMeta?.title ?? ""} Yes`.trim(),
+                            `${selectedOutcomeMeta?.title ?? ""} No`.trim(),
+                          ]
+                    }
+                  />
                 ) : (
                   <MyriadActivity slug={marketSlug} />
                 )}

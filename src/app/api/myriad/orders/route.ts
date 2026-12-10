@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { myriadFetchText, myriadPostJson } from "@/lib/myriad/serverFetch";
+import { bearerFromRequest, myriadUpstreamError, myriadUserFetch } from "@/lib/myriad/serverFetch";
 import { MYRIAD_ORDER_BOOK_CHAIN_ID } from "@/lib/myriad/orderBookEip712";
 
 /** Server default for Myriad `network_id`; override with MYRIAD_ORDER_NETWORK_ID. */
@@ -23,45 +23,40 @@ function networkIdFromRequestBody(o: Record<string, unknown>): number {
   return defaultMyriadOrdersNetworkId();
 }
 
+const TIF = new Set(["GTC", "GTD", "FOK", "FAK", "PO"]);
+
 /**
- * GET /api/myriad/orders?trader=0x...&network_id=56&status=&limit=&offset=
- * Proxies Myriad GET /orders (order history / open orders).
+ * GET /api/myriad/orders?trader=0x...&network_id=56&status=&limit=&page=
+ * Proxies Myriad GET /orders. With the user's Myriad session (Authorization: Bearer) Myriad returns that wallet's
+ * orders and `trader` is left off (deprecated). Without one, the legacy `?trader=` read (Deprecation: true).
  */
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
+  const bearer = bearerFromRequest(request);
   const trader = sp.get("trader")?.trim();
-  if (!trader || !trader.startsWith("0x")) {
+  if (!bearer && (!trader || !/^0x[0-9a-fA-F]{40}$/.test(trader))) {
     return NextResponse.json({ error: "Missing or invalid trader address" }, { status: 400 });
   }
 
   const q = new URLSearchParams();
-  q.set("trader", trader);
-  const nid = sp.get("network_id")?.trim() ?? String(MYRIAD_ORDER_BOOK_CHAIN_ID);
-  q.set("network_id", nid);
+  if (!bearer && trader) q.set("trader", trader);
+  q.set("network_id", sp.get("network_id")?.trim() || String(MYRIAD_ORDER_BOOK_CHAIN_ID));
   const status = sp.get("status")?.trim();
   if (status) q.set("status", status);
-  const limit = sp.get("limit")?.trim() ?? "100";
-  q.set("limit", limit);
-  const offset = sp.get("offset")?.trim() ?? "0";
-  q.set("offset", offset);
+  const marketId = sp.get("market_id")?.trim();
+  if (marketId && /^\d+$/.test(marketId)) q.set("market_id", marketId);
+  q.set("limit", sp.get("limit")?.trim() || "100");
+  q.set("page", sp.get("page")?.trim() || "1");
 
   try {
-    const res = await myriadFetchText("/orders", q);
+    const res = await myriadUserFetch("GET", "/orders", { bearer, search: q });
     const text = await res.text();
     if (!res.ok) {
-      let detail = text.slice(0, 500);
-      try {
-        const j = JSON.parse(text);
-        detail = j.detail || j.message || j.error || detail;
-      } catch {
-        /* */
-      }
-      return NextResponse.json(
-        { error: `Myriad orders ${res.status}: ${detail}` },
-        { status: res.status >= 500 ? 502 : res.status }
-      );
+      return NextResponse.json(myriadUpstreamError(text, "Myriad orders", res.status), {
+        status: res.status >= 500 ? 502 : res.status,
+      });
     }
-    return NextResponse.json(JSON.parse(text));
+    return NextResponse.json(JSON.parse(text), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ error: `Myriad orders GET failed: ${msg}` }, { status: 502 });
@@ -69,9 +64,8 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * POST /api/myriad/orders
- * Proxies signed CLOB orders to Myriad POST /orders with server x-api-key.
- * Forwards `network_id` to Myriad from body `networkId` / `network_id`, else default **56** (BSC).
+ * POST /api/myriad/orders { order, signature, networkId?, time_in_force? }
+ * Proxies a signed order to Myriad POST /orders, with the user's Myriad session when the browser sends one.
  * @see https://docs.myriad.markets/builders/myriad-order-book/order-book-api
  */
 export async function POST(request: NextRequest) {
@@ -89,11 +83,8 @@ export async function POST(request: NextRequest) {
   const o = body as Record<string, unknown>;
   const order = o.order;
   const signature = o.signature;
-  if (!order || typeof order !== "object" || typeof signature !== "string" || !signature.startsWith("0x")) {
-    return NextResponse.json(
-      { error: "Missing or invalid order / signature" },
-      { status: 400 }
-    );
+  if (!order || typeof order !== "object" || typeof signature !== "string" || !/^0x[0-9a-fA-F]{130,}$/.test(signature)) {
+    return NextResponse.json({ error: "Missing or invalid order / signature" }, { status: 400 });
   }
 
   const ord = order as Record<string, unknown>;
@@ -119,36 +110,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const orderForUpstream = { ...ord, marketId: marketIdStr };
-
   const payload: Record<string, unknown> = {
-    order: orderForUpstream,
+    order: { ...ord, marketId: marketIdStr },
     signature,
     network_id: networkIdFromRequestBody(o),
   };
-  if (typeof o.time_in_force === "string") payload.time_in_force = o.time_in_force;
+  if (typeof o.time_in_force === "string" && TIF.has(o.time_in_force)) payload.time_in_force = o.time_in_force;
 
   try {
-    const res = await myriadPostJson("/orders", payload);
+    const res = await myriadUserFetch("POST", "/orders", { bearer: bearerFromRequest(request), body: payload });
     const text = await res.text();
+    if (!res.ok) {
+      return NextResponse.json(myriadUpstreamError(text, "Myriad orders", res.status), {
+        status: res.status >= 500 ? 502 : res.status,
+      });
+    }
     let data: unknown;
     try {
       data = JSON.parse(text);
     } catch {
       data = { raw: text };
-    }
-    if (!res.ok) {
-      let detail = text.slice(0, 500);
-      if (typeof data === "object" && data !== null) {
-        const d = data as { detail?: unknown; message?: unknown; error?: unknown };
-        if (typeof d.error === "string") detail = d.error;
-        else if (typeof d.detail === "string") detail = d.detail;
-        else if (typeof d.message === "string") detail = d.message;
-      }
-      return NextResponse.json(
-        { error: `Myriad orders ${res.status}: ${detail}` },
-        { status: res.status >= 500 ? 502 : res.status }
-      );
     }
     return NextResponse.json(data);
   } catch (e) {

@@ -1,109 +1,61 @@
-import { NextRequest, NextResponse } from "next/server";
-
-const LIMITLESS_API = "https://api.limitless.exchange";
-
 /**
- * POST /api/limitless/orders
- * Proxies order submission to Limitless using the **user's session** only (no app API key).
- * Each user must sign in to Limitless first (wallet + signing message); their session cookie
- * authenticates the order as that user, so any user can trade with their own Privy/wallet.
- * Body: { order, ownerId, orderType, marketSlug, sessionCookie }.
- * @see https://api.limitless.exchange/api-v1#tag/trading/POST/orders
+ * POST /api/limitless/orders  { order (EIP-712 signed by the user's wallet), orderType, marketSlug, postOnly? }
+ *   -> LimitlessPlacedOrder
+ *
+ * Programmatic API, EOA partner flow (developers/programmatic-api): the browser builds and signs the order
+ * with the user's own wallet; here we check the caller is our signed-in user and the order's maker/signer is
+ * one of their wallets, resolve that wallet's Limitless sub-account, and submit with our HMAC token and
+ * `ownerId` = `onBehalfOf` = the sub-account's profile id. The secret never leaves the server.
+ *
+ * Errors: { error, code } with code NOT_CONFIGURED (no partner token yet), NEEDS_ACCOUNT (first trade: create
+ * the sub-account, then resend), ACCOUNT_TAKEN, FEE_RATE_MISMATCH (+ expectedFeeRateBps: sign again with it),
+ * TRADING_PAUSED (maintenance), REJECTED (Limitless refused it; message says why), and the shared codes.
  */
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json().catch(() => ({}));
-    const order = body?.order;
-    const ownerIdRaw = body?.ownerId;
-    const orderType = body?.orderType ?? "GTC";
-    const marketSlugRaw = body?.marketSlug;
-    const sessionCookie =
-      typeof body?.sessionCookie === "string" && body.sessionCookie.trim()
-        ? body.sessionCookie.trim()
-        : null;
+import { requireUser } from "@/lib/auth/requireUser";
+import { readJson, privateJson } from "@/lib/http/apiError";
+import { rateLimit } from "@/lib/http/rateLimit";
+import { executionTotals, type LimitlessPlacedOrder } from "@/lib/limitless/contract";
+import { parseLimitlessOrderRequest, partnerOrderBody } from "@/lib/limitless/order";
+import {
+  isLimitlessTradingConfigured,
+  LimitlessApiError,
+  limitlessHandle,
+  limitlessPartnerFetch,
+  notConfigured,
+  requireSubAccount,
+  requireUserWallet,
+  upstreamError,
+} from "@/lib/limitless/partner";
 
-    const ownerId =
-      ownerIdRaw != null && ownerIdRaw !== ""
-        ? String(ownerIdRaw)
-        : null;
-    const marketSlug =
-      typeof marketSlugRaw === "string" ? marketSlugRaw.trim() : "";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-    if (
-      !order ||
-      typeof order !== "object" ||
-      Array.isArray(order) ||
-      !ownerId ||
-      !marketSlug
-    ) {
-      return NextResponse.json(
-        { error: "order, ownerId, and marketSlug are required" },
-        { status: 400 }
-      );
-    }
+export async function POST(request: Request) {
+  return limitlessHandle(async () => {
+    const { user, privyId } = await requireUser(request);
+    rateLimit(`limitless-order:${user.id}`, 30, 60_000);
+    if (!isLimitlessTradingConfigured()) throw notConfigured();
 
-    if (!sessionCookie) {
-      return NextResponse.json(
-        {
-          error:
-            "Limitless session required. Please sign in to Limitless (Initialize Trading) before placing an order.",
-        },
-        { status: 401 }
-      );
-    }
+    const parsed = parseLimitlessOrderRequest(await readJson(request));
+    if (!parsed.ok) throw new LimitlessApiError(400, "VALIDATION_FAILED", parsed.error);
+    const req = parsed.value;
 
-    const ownerIdNum = Number(ownerId);
-    if (Number.isNaN(ownerIdNum)) {
-      return NextResponse.json(
-        { error: "ownerId must be a valid number" },
-        { status: 400 }
-      );
-    }
-    const orderForApi = {
-      ...order,
-      expiration: String(order.expiration ?? 0),
+    // the maker (= signer) must be the signed-in user's wallet; then its sub-account
+    const wallet = await requireUserWallet(privyId, req.order.maker);
+    const profileId = await requireSubAccount(wallet);
+
+    const res = await limitlessPartnerFetch("POST", "/orders", { body: partnerOrderBody(req, profileId) });
+    if (!res.ok) throw upstreamError(res, "create order");
+
+    const execution = res.json?.execution ?? {};
+    const totals = executionTotals(execution);
+    const body: LimitlessPlacedOrder = {
+      orderId: typeof res.json?.order?.id === "string" ? res.json.order.id : null,
+      matched: execution.matched === true,
+      settlementStatus: typeof execution.settlementStatus === "string" ? execution.settlementStatus : null,
+      eligibleAt: typeof execution.eligibleAt === "string" ? execution.eligibleAt : null,
+      ...totals,
     };
-
-    const makerAddress =
-      typeof order.maker === "string" && order.maker.trim()
-        ? order.maker.trim()
-        : typeof order.signer === "string" && order.signer.trim()
-          ? order.signer.trim()
-          : null;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      Cookie: `limitless_session=${sessionCookie}`,
-    };
-    if (makerAddress) headers["x-account"] = makerAddress;
-
-    const res = await fetch(`${LIMITLESS_API}/orders`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        order: orderForApi,
-        ownerId: ownerIdNum,
-        orderType,
-        marketSlug,
-      }),
-      cache: "no-store",
-    });
-
-    const text = await res.text();
-    if (!res.ok) {
-      return NextResponse.json(
-        { error: `Limitless orders ${res.status}: ${text}` },
-        { status: res.status }
-      );
-    }
-
-    const data = text ? JSON.parse(text) : {};
-    return NextResponse.json(data, { status: res.status });
-  } catch (e) {
-    console.error("Limitless orders error:", e);
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Order submission failed" },
-      { status: 500 }
-    );
-  }
+    return privateJson(body);
+  });
 }

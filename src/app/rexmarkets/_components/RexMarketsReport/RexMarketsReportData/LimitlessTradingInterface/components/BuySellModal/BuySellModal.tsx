@@ -10,6 +10,10 @@ type BuySellModalProps = {
   onClose: () => void;
   currentYesPrice: number;
   currentNoPrice: number;
+  sellYesPrice?: number;
+  sellNoPrice?: number;
+  /** market.metadata.fee */
+  feeEnabled?: boolean;
   onBuyClick?: (outcome: "Yes" | "No") => void;
   onSellClick?: (outcome: "Yes" | "No") => void;
   symbolImageUrl?: string;
@@ -32,6 +36,9 @@ export default function BuySellModal({
   onClose,
   currentYesPrice,
   currentNoPrice,
+  sellYesPrice,
+  sellNoPrice,
+  feeEnabled,
   onBuyClick,
   onSellClick,
   symbolImageUrl,
@@ -107,6 +114,9 @@ export default function BuySellModal({
         <BuySellWidget
           currentYesPrice={currentYesPrice}
           currentNoPrice={currentNoPrice}
+          sellYesPrice={sellYesPrice}
+          sellNoPrice={sellNoPrice}
+          feeEnabled={feeEnabled}
           onBuyClick={onBuyClick}
           onSellClick={onSellClick}
           symbolImageUrl={symbolImageUrl}

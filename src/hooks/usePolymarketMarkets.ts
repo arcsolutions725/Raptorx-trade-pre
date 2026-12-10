@@ -19,7 +19,9 @@ export type PolymarketMarket = {
   volume: number;
   volume24hr: number;
   liquidity: number;
+  /** The list (`view=list`) keeps the event's top 20 outcomes; `marketsCount` is how many it has. */
   markets: any[];
+  marketsCount?: number;
   yesPrice: string | number;
   noPrice: string | number;
   choiceI: string | number;
@@ -50,6 +52,8 @@ export function usePolymarketMarkets(
     enabled,
     queryFn: async () => {
       const params = new URLSearchParams({
+        // the light list shape: phones ran out of memory on the full events (api/polymarket/markets)
+        view: "list",
         limit: pageSize.toString(),
         active: "true",
         archived: "false",

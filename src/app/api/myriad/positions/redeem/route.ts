@@ -3,8 +3,9 @@ import { myriadPostJson } from "@/lib/myriad/serverFetch";
 import { MYRIAD_ORDER_BOOK_CHAIN_ID } from "@/lib/myriad/orderBookEip712";
 
 /**
- * POST /api/myriad/positions/redeem
- * Proxies Myriad POST /positions/redeem — returns { to, calldata, value } for the wallet to submit on-chain.
+ * POST /api/myriad/positions/redeem { market_id, network_id, voided? }
+ * Proxies Myriad POST /positions/redeem (or /positions/redeem-voided when `voided` is true) for order-book
+ * markets — returns { to, calldata, value } for the wallet to submit on-chain.
  * @see https://docs.myriad.markets/builders/myriad-order-book/order-book-api
  */
 export async function POST(request: NextRequest) {
@@ -37,9 +38,10 @@ export async function POST(request: NextRequest) {
   }
 
   const payload = { market_id: marketId, network_id: networkId };
+  const path = o.voided === true ? "/positions/redeem-voided" : "/positions/redeem";
 
   try {
-    const res = await myriadPostJson("/positions/redeem", payload);
+    const res = await myriadPostJson(path, payload);
     const text = await res.text();
     let data: unknown;
     try {

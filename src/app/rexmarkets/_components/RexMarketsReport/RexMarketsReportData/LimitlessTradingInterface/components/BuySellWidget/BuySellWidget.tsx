@@ -8,9 +8,12 @@ import { formatShares, formatCurrency } from "@/utils/format";
 import { isValidSize, MIN_ORDER_SIZE, LIMITLESS_MIN_ORDER_USD } from "@/utils/validation";
 import { isValidPriceCents } from "@/utils/validation";
 import { useWallet } from "@/contexts/WalletContext";
-import { useLimitlessAuth } from "@/hooks/useLimitlessAuth";
-import { useLimitlessOrder } from "@/hooks/useLimitlessOrder";
-import { useLimitlessUsdcApproval } from "@/hooks/useLimitlessUsdcApproval";
+import {
+  useLimitlessOrder,
+  useLimitlessTradingStatus,
+  type LimitlessTradeStep,
+} from "@/hooks/useLimitlessOrder";
+import { buyCashNeededRaw, maxBuySpend, toRaw, type LimitlessVenue } from "@/lib/limitless/order";
 import {
   showSuccessNotification,
   showErrorNotification,
@@ -25,7 +28,7 @@ import {
   YesNoPair,
 } from "../../../shared/marketUi";
 
-export type LimitlessVenue = { exchange: string; adapter?: string };
+export type { LimitlessVenue };
 
 /** One market option when event has multiple markets (for dropdown) */
 export type LimitlessMarketOption = {
@@ -35,11 +38,15 @@ export type LimitlessMarketOption = {
   noPrice: number;
   venue: LimitlessVenue | null;
   positionIds: string[] | null;
+  feeEnabled?: boolean;
 };
 
 type BuySellWidgetProps = {
   currentYesPrice: number;
   currentNoPrice: number;
+  /** What a Yes / No share sells for now (best bid side of the book). Defaults to the buy prices. */
+  sellYesPrice?: number;
+  sellNoPrice?: number;
   onBuyClick?: (outcome: "Yes" | "No") => void;
   onSellClick?: (outcome: "Yes" | "No") => void;
   symbolImageUrl?: string;
@@ -47,6 +54,8 @@ type BuySellWidgetProps = {
   marketSlug?: string;
   venue?: LimitlessVenue | null;
   positionIds?: string[] | null;
+  /** market.metadata.fee: taker fee on (new venues: up to 5% reserve on buys). */
+  feeEnabled?: boolean;
   /** List of markets for dropdown (when event has multiple markets). When length > 1, market Select is shown. */
   marketsForTrading?: LimitlessMarketOption[];
   /** Index of selected market in marketsForTrading. */
@@ -55,9 +64,9 @@ type BuySellWidgetProps = {
   onMarketIndexChange?: (index: number) => void;
   /** Available shares for sell (per selected outcome). When Sell is selected, shown as "Available shares: X.XX" */
   availableShares?: number;
-  /** Available Yes shares for this market (from positions). When provided, Sell tab shows Yes price only if > 0. */
+  /** Yes shares held in this market (positions' tokensBalance). Sell tab shows Yes price only if > 0. */
   availableYesShares?: number;
-  /** Available No shares for this market (from positions). When provided, Sell tab shows No price only if > 0. */
+  /** No shares held in this market (positions' tokensBalance). Sell tab shows No price only if > 0. */
   availableNoShares?: number;
   /** USDC balance (numeric) for 25%/50%/75%/Max on Buy. Optional. */
   usdcBalance?: number;
@@ -71,9 +80,22 @@ type BuySellWidgetProps = {
   initialOutcome?: "Yes" | "No";
 };
 
+const STEP_LABEL: Record<Exclude<LimitlessTradeStep, "idle">, string> = {
+  network: "Switching to Base…",
+  account: "Confirm in your wallet…",
+  approve: "Approving…",
+  sign: "Sign in your wallet…",
+  submit: "Placing order…",
+};
+
+/** Shares as an input string (up to 6 decimals, no trailing zeros). */
+const sharesInput = (n: number) => (n > 0 ? String(Math.floor(n * 1e6) / 1e6) : "0");
+
 export default function BuySellWidget({
   currentYesPrice,
   currentNoPrice,
+  sellYesPrice: sellYesBook,
+  sellNoPrice: sellNoBook,
   onBuyClick,
   onSellClick,
   symbolImageUrl,
@@ -81,6 +103,7 @@ export default function BuySellWidget({
   marketSlug,
   venue,
   positionIds,
+  feeEnabled = false,
   marketsForTrading = [],
   selectedMarketIndex = 0,
   onMarketIndexChange,
@@ -135,33 +158,24 @@ export default function BuySellWidget({
   );
 
   const queryClient = useQueryClient();
-  const { ethersSigner, authenticated, eoaAddress } = useWallet();
-  const { ownerId, user, login, isLoading: isAuthLoading, error: authError } = useLimitlessAuth(ethersSigner);
-  const orderCostUsd = activeTab === "buy" && selectedOutcome
-    ? (parseFloat(size) || 0)
-    : 0;
-  const { hasEnoughAllowance, approve: ensureUsdcApproval, isApproving: isUsdcApproving } = useLimitlessUsdcApproval(
-    eoaAddress ?? undefined,
-    venue?.exchange ?? null,
-    orderCostUsd
-  );
-  const { submitOrder, isSubmitting } = useLimitlessOrder(
-    ethersSigner,
-    venue ?? null,
-    positionIds ?? null,
-    ownerId,
-    user?.rank?.feeRateBps ?? 0
-  );
+  const { authenticated } = useWallet();
+  const { placeOrder, step, isSubmitting } = useLimitlessOrder();
+  // Partner access (server token) and Limitless's maintenance mode. Reads (prices, book, positions) work either way.
+  const { data: tradingStatus } = useLimitlessTradingStatus();
+  const tradingConfigured = tradingStatus?.configured === true;
+  const tradingMode = tradingStatus?.mode ?? "normal";
+  const tradingPaused = tradingMode === "disabled" || tradingMode === "cancel_only";
+  const postOnlyMode = tradingMode === "post_only";
 
-  const canTrade = !!marketSlug && !!venue?.exchange && !!positionIds?.length;
+  const canTrade = !!marketSlug && !!venue?.exchange && (positionIds?.length ?? 0) >= 2;
 
-  // Sell tab: show Yes/No prices only for outcomes with available contracts; otherwise 0 (Limitless-style). Buy tab: use market prices.
-  const sellYesPrice = (availableYesShares ?? 0) > 0 ? currentYesPrice : 0;
-  const sellNoPrice = (availableNoShares ?? 0) > 0 ? currentNoPrice : 0;
+  // Sell tab: what a share sells for now (bid side), only for outcomes held; Buy tab: what a share costs (ask side).
+  const sellYesPrice = (availableYesShares ?? 0) > 0 ? (sellYesBook ?? currentYesPrice) : 0;
+  const sellNoPrice = (availableNoShares ?? 0) > 0 ? (sellNoBook ?? currentNoPrice) : 0;
   const displayYesPrice = activeTab === "sell" ? sellYesPrice : currentYesPrice;
   const displayNoPrice = activeTab === "sell" ? sellNoPrice : currentNoPrice;
 
-  const currentPrice = selectedOutcome === "Yes" ? (activeTab === "sell" ? sellYesPrice : currentYesPrice) : (activeTab === "sell" ? sellNoPrice : currentNoPrice);
+  const currentPrice = selectedOutcome === "Yes" ? displayYesPrice : selectedOutcome === "No" ? displayNoPrice : 0;
   const priceDisplay = typeof currentPrice === "number" ? formatPrice(currentPrice) : "—";
 
   // For sell tab, available shares = selected outcome's shares (or 0 if none selected)
@@ -174,23 +188,26 @@ export default function BuySellWidget({
           : 0
       : availableSharesProp;
 
+  /** The most a buy can spend: new fee-enabled venues keep up to 5% of the order for the fee. */
+  const maxBuy = maxBuySpend(usdcBalance, venue, feeEnabled);
+
   const handleOutcomeSelect = useCallback((outcome: "Yes" | "No") => {
     setSelectedOutcome(outcome);
   }, []);
 
-  // 25%, 50%, 75%, Max: for buy use % of USDC balance ($), for sell use % of available shares
+  // 25%, 50%, 75%, Max: for buy use % of what can be spent ($), for sell use % of available shares
   const handlePercentClick = useCallback(
     (percent: 25 | 50 | 75 | 100) => {
       const pct = percent / 100;
       if (activeTab === "buy") {
-        const amount = Math.max(0, pct * usdcBalance);
+        const amount = Math.max(0, Math.floor(pct * maxBuy * 100) / 100);
         setSize(amount.toFixed(2));
       } else {
-        const shares = Math.max(0, pct * availableShares);
-        setSize(shares >= 0 ? String(Math.round(shares * 100) / 100) : "0");
+        // Max sells every share held (no rounding up past the balance)
+        setSize(sharesInput(Math.max(0, percent === 100 ? availableShares : pct * availableShares)));
       }
     },
-    [activeTab, usdcBalance, availableShares],
+    [activeTab, maxBuy, availableShares],
   );
 
   const handleTradeClick = useCallback(async () => {
@@ -200,37 +217,31 @@ export default function BuySellWidget({
       setShowLoginModal(true);
       return;
     }
+    if (!tradingConfigured || tradingPaused) return;
 
-    if (!canTrade) {
+    if (!canTrade || !venue || !positionIds) {
       showErrorNotification("Trading unavailable", "Market data not ready for trading.");
       return;
     }
+    const slug = (marketSlug ?? "").trim();
 
     const sizeNum = parseFloat(size) || 0;
-    const price =
-      orderType === "market"
-        ? currentPrice
-        : (parseInt(limitPrice, 10) || 0) / 100;
-
-    if (orderType === "limit") {
+    const isLimit = orderType === "limit";
+    if (postOnlyMode && !isLimit) {
+      showErrorNotification("Limit orders only", "Limitless takes only limit orders right now.");
+      return;
+    }
+    let limit: number | undefined;
+    if (isLimit) {
       const cents = parseInt(limitPrice, 10);
       if (!limitPrice || !isValidPriceCents(cents)) {
         showErrorNotification("Invalid price", "Limit price must be 1–99¢");
         return;
       }
+      limit = cents / 100;
     }
 
-    if (activeTab === "sell" && price <= 0) {
-      showErrorNotification("No shares to sell", "You have no contracts for this outcome.");
-      return;
-    }
-
-    let amountShares: number;
     if (activeTab === "buy") {
-      if (price <= 0) {
-        showErrorNotification("Invalid price", "Price must be greater than 0");
-        return;
-      }
       if (sizeNum < LIMITLESS_MIN_ORDER_USD) {
         showErrorNotification(
           "Minimum order",
@@ -238,101 +249,82 @@ export default function BuySellWidget({
         );
         return;
       }
-      if (usdcBalance < sizeNum) {
+      if (buyCashNeededRaw(Number(toRaw(sizeNum)), venue, feeEnabled) > toRaw(usdcBalance)) {
         showErrorNotification(
           "Insufficient balance",
-          "Add funds to buy. Deposit USDC on Base to place this order."
+          sizeNum <= usdcBalance
+            ? "Keep about 5% extra USDC for the trading fee, or lower the amount."
+            : "Add funds to buy. Deposit USDC on Base to place this order."
         );
         return;
       }
-      amountShares = sizeNum / price;
     } else {
-      amountShares = sizeNum;
-    }
-
-    if (!isValidSize(amountShares)) {
-      showErrorNotification("Invalid size", `Size must be greater than ${MIN_ORDER_SIZE}`);
-      return;
-    }
-
-    let effectiveOwnerId: string | null = ownerId != null ? String(ownerId) : null;
-    let effectiveAccount: string | undefined = typeof user?.account === "string" ? user.account : undefined;
-    let effectiveSessionCookie: string | undefined = typeof user?.sessionCookie === "string" ? user.sessionCookie : undefined;
-    if (!effectiveOwnerId || !effectiveSessionCookie) {
-      const loggedIn = await login();
-      if (!loggedIn) {
-        showErrorNotification("Sign in failed", authError?.message ?? "Please sign in to trade this market.");
+      if (availableShares <= 0) {
+        showErrorNotification("No shares to sell", "You have no contracts for this outcome.");
         return;
       }
-      effectiveOwnerId = loggedIn.id != null ? String(loggedIn.id) : null;
-      if (typeof loggedIn.account === "string") effectiveAccount = loggedIn.account;
-      if (typeof loggedIn.sessionCookie === "string") effectiveSessionCookie = loggedIn.sessionCookie;
-    }
-    if (!effectiveSessionCookie) {
-      showErrorNotification(
-        "Session required",
-        "Couldn't sign in to Limitless. Please try again."
-      );
-      return;
-    }
-
-    const slug = (marketSlug ?? "").trim();
-    if (!slug) {
-      showErrorNotification("Invalid market", "Market slug is required.");
-      return;
-    }
-
-    const result = await submitOrder(
-      {
-        side: activeTab === "buy" ? "BUY" : "SELL",
-        outcome: selectedOutcome,
-        price,
-        amountShares,
-        feeRateBps: user?.rank?.feeRateBps,
-      },
-      slug,
-      orderType === "market" ? "GTC" : "GTC",
-      effectiveOwnerId,
-      effectiveAccount,
-      effectiveSessionCookie
-    );
-
-    if (result.success) {
-      const matched = result.matched === true;
-      const title = matched ? "Order filled" : "Order placed on book";
-      const detail = matched
-        ? result.orderId
-          ? `Order ID: ${result.orderId}. Your trade is complete.`
-          : "Your order was matched. Check Trades and Positions for updates."
-        : result.orderId
-          ? `Order ID: ${result.orderId}. It will fill when someone matches it. Check Trades when filled.`
-          : "Your order is on the book. It will fill when matched. Check Trades and Positions for updates.";
-      showSuccessNotification(title, detail);
-      // the trade card (designer PR #7): "filled" only when Limitless matched it
-      showTradeCard({
-        side: activeTab === "buy" ? "buy" : "sell",
-        usd: activeTab === "buy" ? sizeNum : amountShares * price,
-        market: marketTitle || "Limitless market",
-        outcome: selectedOutcome ?? "Yes",
-        venue: "limitless",
-        filled: matched,
-      });
-      setSize("");
-      setLimitPrice("");
-      if (activeTab === "buy" && onBuyClick) onBuyClick(selectedOutcome);
-      if (activeTab === "sell" && onSellClick) onSellClick(selectedOutcome);
-      queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-trades"] });
-      queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-positions"] });
-      if (slug) {
-        queryClient.invalidateQueries({ queryKey: ["limitless-orderbook", slug] });
+      if (!isValidSize(sizeNum)) {
+        showErrorNotification("Invalid size", `Size must be greater than ${MIN_ORDER_SIZE}`);
+        return;
       }
-    } else {
-      const errMsg = result.error ?? "Your order could not be placed. Please try again.";
-      const isResolved = /already been resolved/i.test(errMsg);
-      showErrorNotification(
-        isResolved ? "Market closed" : "Order failed",
-        errMsg
-      );
+    }
+
+    const tokenId = selectedOutcome === "Yes" ? positionIds[0] : positionIds[1];
+    const result = await placeOrder({
+      marketSlug: slug,
+      venue,
+      tokenId,
+      feeEnabled,
+      side: activeTab === "buy" ? "BUY" : "SELL",
+      orderType: isLimit ? "GTC" : "FOK",
+      usd: activeTab === "buy" ? sizeNum : undefined,
+      shares: activeTab === "sell" ? Math.min(sizeNum, availableShares) : undefined,
+      sharesBalance: activeTab === "sell" ? availableShares : undefined,
+      price: limit,
+      postOnly: isLimit && postOnlyMode ? true : undefined,
+    });
+
+    if (!result.ok) {
+      if (result.code === "CANCELLED") return;
+      const isResolved = /closed|resolved/i.test(result.error);
+      showErrorNotification(isResolved ? "Market closed" : "Order failed", result.error);
+      return;
+    }
+    if (result.state === "not_filled") {
+      showErrorNotification("Not filled", "There weren't enough offers to fill it. Nothing was spent.");
+      queryClient.invalidateQueries({ queryKey: ["limitless-orderbook", slug] });
+      return;
+    }
+
+    const filled = result.state === "filled";
+    const sellShares = result.amounts.makerAmount / 1e6;
+    const estimateUsd = activeTab === "buy" ? sizeNum : sellShares * (limit ?? currentPrice);
+    showSuccessNotification(
+      filled ? "Order filled" : result.state === "resting" ? "Order placed" : "Order sent",
+      filled
+        ? "Your Limitless trade is done."
+        : result.state === "resting"
+          ? "Your limit order is on the book. It fills when someone matches it."
+          : "Limitless is filling your order. Check My orders in a moment."
+    );
+    // the trade card (designer PR #7): "filled" only when Limitless matched it
+    showTradeCard({
+      side: activeTab === "buy" ? "buy" : "sell",
+      usd: filled && result.filledUsd ? result.filledUsd : estimateUsd,
+      market: marketTitle || "Limitless market",
+      outcome: selectedOutcome ?? "Yes",
+      venue: "limitless",
+      filled,
+    });
+    setSize("");
+    setLimitPrice("");
+    if (activeTab === "buy" && onBuyClick) onBuyClick(selectedOutcome);
+    if (activeTab === "sell" && onSellClick) onSellClick(selectedOutcome);
+    queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-trades"] });
+    queryClient.invalidateQueries({ queryKey: ["limitless-portfolio-positions"] });
+    queryClient.invalidateQueries({ queryKey: ["baseBalance"] });
+    if (slug) {
+      queryClient.invalidateQueries({ queryKey: ["limitless-orderbook", slug] });
     }
   }, [
     marketTitle,
@@ -343,39 +335,39 @@ export default function BuySellWidget({
     limitPrice,
     currentPrice,
     authenticated,
+    tradingConfigured,
+    tradingPaused,
+    postOnlyMode,
     canTrade,
     marketSlug,
-    venue?.exchange,
-    hasEnoughAllowance,
-    ensureUsdcApproval,
+    venue,
+    positionIds,
+    feeEnabled,
     usdcBalance,
-    ownerId,
-    login,
-    user,
-    submitOrder,
+    availableShares,
+    placeOrder,
     queryClient,
-    eoaAddress,
     onBuyClick,
     onSellClick,
-    authError,
   ]);
 
-  // No separate "Initialize trading" step (owner, 2026-12-08): Buy / Sell signs in to Limitless when needed and
-  // places the order in the same click (handleTradeClick).
-  const needsLimitlessSignIn = !!ethersSigner && !user;
+  // No separate "Initialize trading" step (owner, 2026-12-08): Buy / Sell sets up the wallet's Limitless account
+  // and approvals when needed and places the order in the same click (useLimitlessOrder).
   const buyAmount = parseFloat(size) || 0;
   const isBelowMinBuy = activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD;
-  const isTradeDisabled = isSubmitting || isUsdcApproving
+  const tradingOpen = tradingConfigured && !tradingPaused;
+  const isTradeDisabled = isSubmitting || (!!tradingStatus && !tradingOpen)
     ? true
     : !authenticated
       ? false
-      : isAuthLoading
+      : !tradingStatus
         ? true
         : isBelowMinBuy
           ? true
           : !selectedOutcome ||
             !size ||
             !canTrade ||
+            (postOnlyMode && orderType === "market") ||
             (activeTab === "buy" && usdcBalance < buyAmount) ||
             (activeTab === "sell" && availableShares <= 0) ||
             (orderType === "limit" && (!limitPrice || !isValidPriceCents(parseInt(limitPrice, 10))));
@@ -393,20 +385,29 @@ export default function BuySellWidget({
   const limitId = `ll-limit-${fieldUid}`;
 
   const primaryButtonLabel = isSubmitting
-    ? "Submitting…"
-    : isUsdcApproving
-      ? "Approve USDC…"
-      : isAuthLoading
-      ? "Signing in…"
-      : activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD
-        ? `Minimum: $${LIMITLESS_MIN_ORDER_USD} USDC`
-        : !authenticated
-          ? activeTab === "buy"
-            ? "Place order"
-            : "Sell"
-          : activeTab === "buy"
-              ? `Buy ${selectedOutcome || ""}`
-              : `Sell ${selectedOutcome || ""}`;
+    ? step !== "idle"
+      ? STEP_LABEL[step]
+      : "Submitting…"
+    : activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD
+      ? `Minimum: $${LIMITLESS_MIN_ORDER_USD} USDC`
+      : !authenticated
+        ? activeTab === "buy"
+          ? "Place order"
+          : "Sell"
+        : activeTab === "buy"
+            ? `Buy ${selectedOutcome || ""}`
+            : `Sell ${selectedOutcome || ""}`;
+
+  /** Calm notice in place of trading when it isn't open (prices, the book and positions still load). */
+  const tradingNotice = !tradingStatus
+    ? null
+    : !tradingConfigured
+      ? "Limitless trading opens soon. Prices, the order book and your positions are live."
+      : tradingPaused
+        ? "Limitless trading is paused for maintenance. Try again soon."
+        : postOnlyMode && orderType === "market"
+          ? "Limitless takes only limit orders right now."
+          : null;
 
   return (
     <div className="mk-ticket">
@@ -531,9 +532,9 @@ export default function BuySellWidget({
         </div>
       )}
 
-      {needsLimitlessSignIn && authError && (
-        <p className="mk-note mk-note--error" role="alert">
-          {authError.message}
+      {tradingNotice && (
+        <p className="mk-note" role="status">
+          {tradingNotice}
         </p>
       )}
 

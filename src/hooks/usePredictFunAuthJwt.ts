@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { providers } from "ethers";
-import { authenticatePredictFun } from "@/lib/predictfun/predictFunClientAuth";
-import { readPredictFunJwt } from "@/lib/predictfun/jwtStorage";
-import {
-  readPredictFunPredictAccount,
-  writePredictFunPredictAccount,
-} from "@/lib/predictfun/predictFunAccountStorage";
+import { authenticatePredictFun, type PredictFunAuthContext } from "@/lib/predictfun/predictFunClientAuth";
+import { PREDICT_FUN_JWT_EVENT, readPredictFunJwt } from "@/lib/predictfun/jwtStorage";
+import { readPredictFunPredictAccount } from "@/lib/predictfun/predictFunAccountStorage";
+import { predictFunSmartAccountOrNull } from "@/lib/predictfun/predictFunKernel";
 import type { PredictFunChainId } from "@/lib/predictfun/orderEip712";
 
 /**
- * Cached Predict.fun JWT for positions/orders (uses localStorage; refreshes via authenticatePredictFun).
+ * The saved Predict.fun JWT (24 h) for reads that need one (open orders), and `signIn` for a click.
+ *
+ * It never asks the wallet to sign by itself: it used to sign in as soon as a page or the orders popup opened, a
+ * wallet prompt nobody asked for. Sign-in now happens inside the user's Buy / Sell / Cancel (or "Show open orders")
+ * click, and every hook instance picks the new token up (PREDICT_FUN_JWT_EVENT).
  */
 export function usePredictFunAuthJwt(
   signer: providers.JsonRpcSigner | null,
@@ -22,77 +24,70 @@ export function usePredictFunAuthJwt(
   const [tradingAddress, setTradingAddress] = useState<string | null>(null);
   const [chainId, setChainId] = useState<PredictFunChainId>(56);
   const [apiBase, setApiBase] = useState("mainnet");
+  const [configReady, setConfigReady] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    if (!enabled || !walletAddress) {
+    if (!enabled) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/predictfun/config", { cache: "no-store" });
+        const cfg = res.ok ? ((await res.json()) as { chainId?: number; base?: string }) : {};
+        if (cancelled) return;
+        setChainId((cfg.chainId === 97 ? 97 : 56) as PredictFunChainId);
+        setApiBase(String(cfg.base ?? "mainnet"));
+      } catch {
+        /* mainnet defaults */
+      } finally {
+        if (!cancelled) setConfigReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled || !walletAddress || !configReady) {
       setJwt(null);
       setTradingAddress(null);
       return;
     }
-
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const cfgRes = await fetch("/api/predictfun/config", { cache: "no-store" });
-        const cfg = cfgRes.ok
-          ? ((await cfgRes.json()) as { chainId?: number; base?: string })
-          : {};
-        const cid = (cfg.chainId === 97 ? 97 : 56) as PredictFunChainId;
-        const base = String(cfg.base ?? "mainnet");
-        if (cancelled) return;
-        setChainId(cid);
-        setApiBase(base);
-
-        const predictAccount = readPredictFunPredictAccount(cid, walletAddress);
-        const authSigner = predictAccount ?? walletAddress;
-        const cached = readPredictFunJwt(cid, authSigner, base);
-        if (cached && !cancelled) {
-          setJwt(cached);
-          let trading = predictAccount ?? walletAddress;
-          if (!predictAccount) {
-            try {
-              const accRes = await fetch("/api/predictfun/account", {
-                cache: "no-store",
-                headers: { Authorization: `Bearer ${cached}` },
-              });
-              if (accRes.ok) {
-                const json = (await accRes.json()) as { data?: { address?: string } };
-                const addr = String(json?.data?.address ?? "").trim();
-                if (/^0x[a-fA-F0-9]{40}$/.test(addr)) {
-                  writePredictFunPredictAccount(cid, walletAddress, addr);
-                  trading = addr;
-                }
-              }
-            } catch {
-              /* use EOA */
-            }
-          }
-          setTradingAddress(trading);
-        }
-
-        if (!signer) return;
-
-        setIsLoading(true);
-        const auth = await authenticatePredictFun(signer);
-        if (!cancelled) {
-          setJwt(auth.jwt);
-          setTradingAddress(auth.tradingAddress);
-          setChainId(auth.chainId);
-          setApiBase(auth.apiBase);
-        }
-      } catch {
-        if (!cancelled) setJwt(null);
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
+    const read = () => {
+      const smart = predictFunSmartAccountOrNull(walletAddress, readPredictFunPredictAccount(chainId, walletAddress));
+      setJwt(readPredictFunJwt(chainId, smart ?? walletAddress, apiBase));
+      setTradingAddress(smart ?? walletAddress);
     };
-  }, [enabled, walletAddress, signer]);
+    read();
+    window.addEventListener(PREDICT_FUN_JWT_EVENT, read);
+    window.addEventListener("storage", read);
+    return () => {
+      window.removeEventListener(PREDICT_FUN_JWT_EVENT, read);
+      window.removeEventListener("storage", read);
+    };
+  }, [enabled, walletAddress, configReady, chainId, apiBase]);
+
+  /** Saved token if still valid, else one wallet signature (free, no transaction). Call it from a click. */
+  const signIn = useCallback(
+    async (opts?: { force?: boolean }): Promise<PredictFunAuthContext> => {
+      if (!signer) throw new Error("Your wallet is still loading. Try again in a moment.");
+      setIsLoading(true);
+      try {
+        const auth = await authenticatePredictFun(signer, opts?.force ? { forceRefresh: true } : undefined);
+        setJwt(auth.jwt);
+        setTradingAddress(auth.tradingAddress);
+        setChainId(auth.chainId);
+        setApiBase(auth.apiBase);
+        return auth;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [signer]
+  );
+
+  const refresh = useCallback(() => signIn({ force: true }), [signIn]);
 
   return {
     jwt,
@@ -100,12 +95,7 @@ export function usePredictFunAuthJwt(
     chainId,
     apiBase,
     isLoading,
-    refresh: async () => {
-      if (!signer) return null;
-      const auth = await authenticatePredictFun(signer, { forceRefresh: true });
-      setJwt(auth.jwt);
-      setTradingAddress(auth.tradingAddress);
-      return auth;
-    },
+    signIn,
+    refresh,
   };
 }

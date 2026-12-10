@@ -12,8 +12,6 @@ import {
   ensureErc20AllowanceForSpender,
   myriadHumanCollateralToWei,
 } from "@/lib/myriad/ensureErc20Allowance";
-import { ensureErc1155OperatorForMarket } from "@/lib/myriad/ensureOutcomeTokenApproval";
-import { resolveMyriadConditionalTokensForMarket } from "@/lib/myriad/resolveConditionalTokensAddress";
 import {
   preflightEthCallOnBsc,
   sendBscTransactionWithViemWallet,
@@ -181,10 +179,9 @@ export function useMyriadAmmTrade(ethersSigner: providers.JsonRpcSigner | null) 
           );
         }
 
-        if (params.action === "sell") {
-          const ctf = await resolveMyriadConditionalTokensForMarket(to);
-          await ensureErc1155OperatorForMarket(ethersSigner, ctf, to);
-        }
+        // AMM sells need no approval: the PredictionMarket keeps outcome shares in its own books (no ERC1155
+        // transfer; checked 2026-12-08 with an eth_call sell from a holder with zero approvals). The old
+        // setApprovalForAll on the order-book ConditionalTokens was an extra wallet window and gas for nothing.
 
         const fromAddr = (await ethersSigner.getAddress()) as Address;
         const pre = await preflightEthCallOnBsc({
@@ -224,7 +221,7 @@ export function useMyriadAmmTrade(ethersSigner: providers.JsonRpcSigner | null) 
             msg.toLowerCase().includes("estimate gas") ||
             msg.toLowerCase().includes("unpredictable_gas_limit"))
         ) {
-          msg = `${msg} If you are selling, confirm ERC1155 approval (setApprovalForAll) on Conditional Tokens for the Prediction Market, that you hold enough outcome shares on BSC, and that you have BNB for gas.`;
+          msg = "The sell could not be simulated. Check that you still hold these shares and have a little BNB for gas, then try a smaller size.";
         }
         return { success: false, error: msg };
       } finally {

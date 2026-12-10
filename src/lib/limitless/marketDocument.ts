@@ -197,6 +197,26 @@ function outcomeRowFromChild(child: any): any | null {
   };
 }
 
+/**
+ * The market's trading venue (GET /markets/:slug `venue`): exchange (EIP-712 verifyingContract), adapter
+ * (NegRisk), and on new trading venues feeModule + feeModuleType "COLLATERAL" (developers/venue-system).
+ */
+export function limitlessVenueOf(m: any): {
+  exchange: string;
+  adapter?: string;
+  feeModule?: string;
+  feeModuleType?: string;
+} | null {
+  const v = m?.venue;
+  if (!v || typeof v.exchange !== "string" || !v.exchange) return null;
+  return {
+    exchange: v.exchange,
+    ...(typeof v.adapter === "string" && v.adapter ? { adapter: v.adapter } : {}),
+    ...(typeof v.feeModule === "string" && v.feeModule ? { feeModule: v.feeModule } : {}),
+    ...(typeof v.feeModuleType === "string" && v.feeModuleType ? { feeModuleType: v.feeModuleType } : {}),
+  };
+}
+
 function isLimitlessExpired(m: any): boolean {
   if (m?.expired === true) return true;
   const s = (m?.status ?? "").toString().toUpperCase();
@@ -216,9 +236,7 @@ export function limitlessApiDocumentToRexMarketDetails(data: any): any {
   const conditionId =
     data.conditionId ?? data.condition_id ?? data.condition ?? null;
 
-  const venue = data.venue?.exchange
-    ? { exchange: data.venue.exchange, adapter: data.venue.adapter ?? undefined }
-    : null;
+  const venue = limitlessVenueOf(data);
   const positionIds =
     data.tokens?.yes != null && data.tokens?.no != null
       ? [String(data.tokens.yes), String(data.tokens.no)]

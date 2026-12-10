@@ -67,6 +67,18 @@ export function readPredictFunWinningIndexSet(market: any): 1 | 2 | null {
   );
   if (direct === 1 || direct === 2) return direct;
 
+  // the API's own answer: `resolution` (the winning outcome) and each outcome's `status` WON / LOST
+  // (dev.predict.fun/concepts/resolution); after resolution the book is gone, so prices can't tell
+  const resolutionIdx = Number(market?.resolution?.indexSet);
+  if (resolutionIdx === 1 || resolutionIdx === 2) return resolutionIdx;
+  const wonOutcomes = (Array.isArray(market?.outcomes) ? market.outcomes : []).filter(
+    (o: any) => String(o?.status ?? "").toUpperCase() === "WON"
+  );
+  if (wonOutcomes.length === 1) {
+    const idx = Number(wonOutcomes[0]?.indexSet);
+    if (idx === 1 || idx === 2) return idx;
+  }
+
   const winningName = String(
     market?.winningOutcome ??
       market?.winning_outcome ??
@@ -197,6 +209,11 @@ export function predictFunPositionRedeemEligible(
 
   const shares = predictFunPositionShares(raw);
   if (shares <= 0) return false;
+
+  // GET /positions: the held outcome's status is WON once the market resolved its way
+  if (String(raw?.outcome?.status ?? "").toUpperCase() === "WON") {
+    return parsePredictFunPositionRedeemParams(raw) != null;
+  }
 
   const winning = readPredictFunWinningIndexSet(market);
   const posIdx = readPredictFunPositionIndexSet(raw);

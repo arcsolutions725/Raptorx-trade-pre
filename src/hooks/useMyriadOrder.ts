@@ -3,22 +3,26 @@
 import { useState, useCallback } from "react";
 import { BigNumber } from "ethers";
 import type { providers } from "ethers";
-import { useWallets, usePrivy } from "@privy-io/react-auth";
-import { moveToChain } from "@/lib/wallet/evmChain";
+import { parseAbi } from "viem";
 import {
   getMyriadOrderDomain,
   getMyriadOrderEip712Types,
+  myriadObTokenId,
   myriadPriceToWeiString,
   myriadRandomNonceString,
   myriadSharesToWeiString,
   MYRIAD_OB_EXCHANGE_BSC,
   MYRIAD_ORDER_BOOK_CHAIN_ID,
+  type MyriadOrderStruct,
 } from "@/lib/myriad/orderBookEip712";
+import { myriadBuyCostWei, myriadClampSellAmountWei } from "@/lib/myriad/orderMath";
 import { ensureErc20AllowanceForSpender } from "@/lib/myriad/ensureErc20Allowance";
 import { ensureErc1155OperatorForMarket } from "@/lib/myriad/ensureOutcomeTokenApproval";
-import { MYRIAD_PREDICTION_MARKET_BSC } from "@/lib/myriad/predictionMarket";
-import { resolveMyriadConditionalTokensForMarket } from "@/lib/myriad/resolveConditionalTokensAddress";
+import { MYRIAD_CONDITIONAL_TOKENS_BSC } from "@/lib/myriad/myriadBscConditionalTokens";
+import { myriadBscPublicClient } from "@/lib/myriad/bscPublicClient";
 import { formatMyriadTradeError } from "@/lib/myriad/formatMyriadTradeError";
+import { myriadSessions } from "@/lib/myriad/session";
+import { useMyriadBscWallet } from "@/hooks/useMyriadBscWallet";
 
 export type MyriadTimeInForce = "GTC" | "GTD" | "FOK" | "FAK";
 
@@ -51,19 +55,20 @@ export type MyriadPlaceOrderParams = {
    * `approve(MYRIAD_OB_EXCHANGE_BSC)` before POST /orders — API rejects with insufficient allowance otherwise.
    */
   collateralTokenAddress?: string;
-  /**
-   * Sell orders: optional PredictionMarket / factory used to resolve the ERC1155 Conditional Tokens registry.
-   * Defaults to `MYRIAD_PREDICTION_MARKET_BSC` so `setApprovalForAll(MYRIAD_OB_EXCHANGE_BSC)` runs on the correct CTF contract.
-   */
-  predictionMarketForCtfResolution?: string;
+  /** Buy orders: taker fee (bps) at this price, so the allowance covers notional + fee. */
+  takerFeeBps?: number;
 };
 
 export type MyriadPlaceOrderResult = {
   success: boolean;
   orderHash?: string;
   status?: string;
+  /** Shares actually sent (a sell is capped at the wallet's on-chain balance). */
+  amountWei?: string;
   error?: string;
 };
+
+const erc1155BalanceAbi = parseAbi(["function balanceOf(address account, uint256 id) view returns (uint256)"]);
 
 function parseMyriadOrderError(errorStr: string): string {
   if (!errorStr || typeof errorStr !== "string") return errorStr;
@@ -84,19 +89,18 @@ function parseMyriadOrderError(errorStr: string): string {
 }
 
 /**
- * Sign Myriad CLOB order (EIP-712) and POST via /api/myriad/orders.
- * Switches the Privy wallet to BSC (56) before signing when needed.
+ * Sign a Myriad order-book order (EIP-712) and POST it via /api/myriad/orders, all inside one click:
+ * BNB Chain switch → Myriad sign-in (first time on this device) → approval (first time) → order signature → submit.
  */
 export function useMyriadOrder(ethersSigner: providers.JsonRpcSigner | null) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const { wallets } = useWallets();
-  const { user } = usePrivy();
+  const { toBsc, signIn } = useMyriadBscWallet(ethersSigner);
 
   const placeOrder = useCallback(
     async (params: MyriadPlaceOrderParams): Promise<MyriadPlaceOrderResult> => {
       if (!ethersSigner) {
-        return { success: false, error: "Connect a wallet to trade" };
+        return { success: false, error: "Log in and connect a wallet to trade." };
       }
       const mid = params.marketId;
       if (!Number.isFinite(mid) || mid <= 0) {
@@ -115,136 +119,117 @@ export function useMyriadOrder(ethersSigner: providers.JsonRpcSigner | null) {
         return { success: false, error: "Invalid size or price" };
       }
 
-      const wallet =
-        wallets.find((w) => w.address === user?.wallet?.address) ??
-        wallets.find((w) => w.walletClientType === "privy");
-      // the wallet and the provider this signer uses, both on BNB Chain (lib/wallet/evmChain: Privy 3 left the
-      // provider on Polygon, so the first click stalled 12 s and failed)
-      const moved = await moveToChain(MYRIAD_ORDER_BOOK_CHAIN_ID, {
-        wallet,
-        signer: ethersSigner,
-        chainName: "BNB Smart Chain",
-      });
-      if (!moved.ok) return { success: false, error: moved.error };
-
-      const traderAddress = await ethersSigner.getAddress();
-      const priceWei = params.priceWei ?? myriadPriceToWeiString(price);
-      const amountWei = params.amountWei ?? myriadSharesToWeiString(shares);
-      if (amountWei === "0" || priceWei === "0") {
-        return { success: false, error: "Amount too small after rounding" };
-      }
-
-      /** Buys lock collateral via the OB exchange; Myriad checks ERC20 allowance (see API error: insufficient collateral allowance). */
-      if (params.side === 0) {
-        const token = params.collateralTokenAddress?.trim();
-        if (!token || !token.startsWith("0x")) {
-          return {
-            success: false,
-            error:
-              "This market has no collateral token on file — cannot approve for the order book. Reload the market page and try again.",
-          };
-        }
-        const minAllowance = BigNumber.from(amountWei);
-        try {
-          await ensureErc20AllowanceForSpender(
-            ethersSigner,
-            token,
-            MYRIAD_OB_EXCHANGE_BSC,
-            minAllowance
-          );
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          return {
-            success: false,
-            error: formatMyriadTradeError(
-              `Collateral approval failed: ${msg}. Approve the Myriad order book contract to spend your market collateral on BNB Smart Chain.`
-            ),
-          };
-        }
-      }
-
-      /** Sells move ERC1155 outcome shares via the OB exchange — needs `setApprovalForAll(exchange, true)` on Conditional Tokens. */
-      if (params.side === 1) {
-        const pm =
-          params.predictionMarketForCtfResolution?.trim() &&
-          params.predictionMarketForCtfResolution.startsWith("0x")
-            ? params.predictionMarketForCtfResolution.trim()
-            : MYRIAD_PREDICTION_MARKET_BSC;
-        try {
-          const ctf = await resolveMyriadConditionalTokensForMarket(pm);
-          await ensureErc1155OperatorForMarket(
-            ethersSigner,
-            ctf,
-            MYRIAD_OB_EXCHANGE_BSC
-          );
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          return {
-            success: false,
-            error: formatMyriadTradeError(
-              `Outcome token approval failed: ${msg}. Approve the Myriad order book to transfer your position tokens (ERC1155) on BNB Smart Chain.`
-            ),
-          };
-        }
-      }
-
-      const nonce = myriadRandomNonceString();
-      const tif = params.timeInForce ?? "GTC";
-      const expiration =
-        tif === "GTD" && params.expiration && params.expiration > 0
-          ? String(params.expiration)
-          : "0";
-
-      const orderForApi = {
-        trader: traderAddress,
-        marketId: String(mid),
-        outcomeId: params.outcomeId,
-        side: params.side,
-        amount: amountWei,
-        price: priceWei,
-        minFillAmount: "0",
-        nonce,
-        expiration,
-      };
-
-      const domain = getMyriadOrderDomain();
-      const types = getMyriadOrderEip712Types();
-      const message = {
-        trader: traderAddress,
-        marketId: BigNumber.from(mid),
-        outcomeId: params.outcomeId,
-        side: params.side,
-        amount: BigNumber.from(amountWei),
-        price: BigNumber.from(priceWei),
-        minFillAmount: BigNumber.from(0),
-        nonce: BigNumber.from(nonce),
-        expiration: BigNumber.from(expiration),
-      };
-
       setIsSubmitting(true);
       setError(null);
-
       try {
+        const ready = await toBsc();
+        if (!ready.ok) return { success: false, error: ready.error };
+        const traderAddress = ready.address;
+
+        const priceWei = params.priceWei ?? myriadPriceToWeiString(price);
+        let amountWei = params.amountWei ?? myriadSharesToWeiString(shares);
+        if (amountWei === "0" || priceWei === "0") {
+          return { success: false, error: "Amount too small after rounding" };
+        }
+
+        // a sell can't ask for more shares than the wallet holds (the portfolio API rounds)
+        if (params.side === 1) {
+          let balance: bigint | null = null;
+          try {
+            balance = await myriadBscPublicClient.readContract({
+              address: MYRIAD_CONDITIONAL_TOKENS_BSC,
+              abi: erc1155BalanceAbi,
+              functionName: "balanceOf",
+              args: [traderAddress as `0x${string}`, myriadObTokenId(mid, params.outcomeId)],
+            });
+          } catch {
+            balance = null; // RPC trouble: let Myriad check the balance
+          }
+          if (balance !== null) {
+            amountWei = myriadClampSellAmountWei(amountWei, balance);
+            if (amountWei === "0") {
+              return { success: false, error: "You have no shares of this outcome to sell. Refresh the page and check your position." };
+            }
+          }
+        }
+
+        // Myriad sign-in before any approval, so a refused sign-in sends nothing on-chain
+        const auth = await signIn(traderAddress, ready.sign);
+        if ("error" in auth) return { success: false, error: auth.error };
+
+        /** Buys lock collateral via the OB exchange; Myriad checks the ERC20 allowance for notional + fee. */
+        if (params.side === 0) {
+          const token = params.collateralTokenAddress?.trim();
+          if (!token || !token.startsWith("0x")) {
+            return {
+              success: false,
+              error: "This market has no collateral token on file. Reload the market page and try again.",
+            };
+          }
+          const minAllowance = BigNumber.from(
+            myriadBuyCostWei(amountWei, priceWei, params.takerFeeBps ?? 0).toString(),
+          );
+          try {
+            await ensureErc20AllowanceForSpender(ethersSigner, token, MYRIAD_OB_EXCHANGE_BSC, minAllowance);
+          } catch (e) {
+            return {
+              success: false,
+              error: `Approval didn't go through: ${formatMyriadTradeError(e)} Press Buy again to retry.`,
+            };
+          }
+        }
+
+        /** Sells move ERC1155 outcome shares via the OB exchange — `setApprovalForAll(exchange, true)` on its Conditional Tokens. */
+        if (params.side === 1) {
+          try {
+            await ensureErc1155OperatorForMarket(ethersSigner, MYRIAD_CONDITIONAL_TOKENS_BSC, MYRIAD_OB_EXCHANGE_BSC);
+          } catch (e) {
+            return {
+              success: false,
+              error: `Approval didn't go through: ${formatMyriadTradeError(e)} Press Sell again to retry.`,
+            };
+          }
+        }
+
+        const nonce = myriadRandomNonceString();
+        const tif = params.timeInForce ?? "GTC";
+        const expiration =
+          tif === "GTD" && params.expiration && params.expiration > 0 ? String(params.expiration) : "0";
+
+        const orderForApi: MyriadOrderStruct = {
+          trader: traderAddress,
+          marketId: String(mid),
+          outcomeId: params.outcomeId,
+          side: params.side,
+          amount: amountWei,
+          price: priceWei,
+          minFillAmount: "0",
+          nonce,
+          expiration,
+        };
+
         const signature = await (
           ethersSigner as providers.JsonRpcSigner & {
-            _signTypedData: (
-              domain: unknown,
-              types: unknown,
-              value: unknown
-            ) => Promise<string>;
+            _signTypedData: (domain: unknown, types: unknown, value: unknown) => Promise<string>;
           }
-        )._signTypedData(domain, types, message);
+        )._signTypedData(getMyriadOrderDomain(), getMyriadOrderEip712Types(), orderForApi);
 
-        const res = await fetch("/api/myriad/orders", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            order: orderForApi,
-            signature,
-            networkId: MYRIAD_ORDER_BOOK_CHAIN_ID,
-            time_in_force: tif,
-          }),
-        });
+        const res = await myriadSessions().authedFetch(
+          traderAddress,
+          "/api/myriad/orders",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              order: orderForApi,
+              signature,
+              networkId: MYRIAD_ORDER_BOOK_CHAIN_ID,
+              time_in_force: tif,
+            }),
+          },
+          // only offer a second sign-in when the first one worked (no double prompts when Myriad's sign-in is down)
+          { sign: auth.session ? ready.sign : undefined },
+        );
 
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
@@ -252,24 +237,29 @@ export function useMyriadOrder(ethersSigner: providers.JsonRpcSigner | null) {
           status?: string;
         };
         if (!res.ok) {
-          const raw = data?.error || `Order failed (${res.status})`;
-          throw new Error(raw);
+          throw new Error(data?.error || `Order failed (${res.status})`);
         }
         return {
           success: true,
           orderHash: data.orderHash,
           status: data.status,
+          amountWei,
         };
       } catch (e) {
         const err = e instanceof Error ? e : new Error("Order failed");
-        const message = formatMyriadTradeError(parseMyriadOrderError(err.message));
+        const raw = parseMyriadOrderError(err.message);
+        // Myriad counts shares already in open sell orders as used (docs: "Reserved funds")
+        const message =
+          params.side === 1 && /insufficient|exceeds|not enough/i.test(raw) && !/allowance|approv/i.test(raw)
+            ? "Not enough free shares: some may be in your open sell orders. Cancel them under Your orders or sell less."
+            : formatMyriadTradeError(raw);
         setError(new Error(message));
         return { success: false, error: message };
       } finally {
         setIsSubmitting(false);
       }
     },
-    [ethersSigner, wallets, user?.wallet?.address]
+    [ethersSigner, toBsc, signIn]
   );
 
   return { placeOrder, isSubmitting, error };

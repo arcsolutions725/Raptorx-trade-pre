@@ -1,3 +1,5 @@
+import { hashTypedData } from "viem";
+
 /** BNB Smart Chain — OB exchange (mainnet). @see https://docs.myriad.markets/builders/contract-addresses */
 export const MYRIAD_OB_EXCHANGE_BSC = "0xa0b6f8ef8EdB64f395018D1933f2273Ce9f0f16A" as const;
 
@@ -79,4 +81,86 @@ export function myriadRandomNonceString(): string {
   const part = BigInt(Math.floor(Math.random() * 1e9));
   const t = BigInt(Date.now());
   return ((t << BigInt(20)) + part).toString();
+}
+
+/** The signed order, as POST /orders and DELETE /orders/:hash take it (uints as decimal strings). */
+export type MyriadOrderStruct = {
+  trader: string;
+  marketId: string;
+  outcomeId: 0 | 1;
+  side: 0 | 1;
+  amount: string;
+  price: string;
+  minFillAmount: string;
+  nonce: string;
+  expiration: string;
+};
+
+function uintString(v: unknown): string | null {
+  if (typeof v === "string" && /^\d+$/.test(v.trim())) return v.trim();
+  if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) return String(v);
+  return null;
+}
+
+/** GET /orders `data[].order` (marketId comes back as a number) → the exact struct that was signed, or null. */
+export function normalizeMyriadOrderStruct(raw: unknown): MyriadOrderStruct | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const trader = typeof o.trader === "string" && /^0x[0-9a-fA-F]{40}$/.test(o.trader) ? o.trader : null;
+  const outcomeId = Number(o.outcomeId);
+  const side = Number(o.side);
+  const marketId = uintString(o.marketId);
+  const amount = uintString(o.amount);
+  const price = uintString(o.price);
+  const minFillAmount = uintString(o.minFillAmount ?? "0");
+  const nonce = uintString(o.nonce);
+  const expiration = uintString(o.expiration ?? "0");
+  if (!trader || !marketId || !amount || !price || !minFillAmount || !nonce || !expiration) return null;
+  if ((outcomeId !== 0 && outcomeId !== 1) || (side !== 0 && side !== 1)) return null;
+  return {
+    trader,
+    marketId,
+    outcomeId: outcomeId as 0 | 1,
+    side: side as 0 | 1,
+    amount,
+    price,
+    minFillAmount,
+    nonce,
+    expiration,
+  };
+}
+
+/** EIP-712 typed data of an order (viem shape: uints as bigint). */
+export function myriadOrderTypedData(order: MyriadOrderStruct, verifyingContract: string = MYRIAD_OB_EXCHANGE_BSC) {
+  return {
+    domain: {
+      name: "MyriadCTFExchange",
+      version: "1",
+      chainId: MYRIAD_ORDER_BOOK_CHAIN_ID,
+      verifyingContract: verifyingContract as `0x${string}`,
+    },
+    types: getMyriadOrderEip712Types(),
+    primaryType: "Order" as const,
+    message: {
+      trader: order.trader as `0x${string}`,
+      marketId: BigInt(order.marketId),
+      outcomeId: order.outcomeId,
+      side: order.side,
+      amount: BigInt(order.amount),
+      price: BigInt(order.price),
+      minFillAmount: BigInt(order.minFillAmount),
+      nonce: BigInt(order.nonce),
+      expiration: BigInt(order.expiration),
+    },
+  };
+}
+
+/** The order hash Myriad returns (`orderHash`): the EIP-712 hash of the struct. */
+export function myriadOrderHash(order: MyriadOrderStruct, verifyingContract?: string): `0x${string}` {
+  return hashTypedData(myriadOrderTypedData(order, verifyingContract));
+}
+
+/** ERC1155 id of an order-book outcome share on the OB ConditionalTokens: `(marketId << 1) | outcomeId` (SDK docs). */
+export function myriadObTokenId(marketId: number | string, outcomeId: 0 | 1): bigint {
+  return (BigInt(marketId) << BigInt(1)) | BigInt(outcomeId);
 }

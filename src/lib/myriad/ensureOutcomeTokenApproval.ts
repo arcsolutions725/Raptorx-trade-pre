@@ -22,7 +22,9 @@ const isApprovedForAllAbi = [
 ] as const;
 
 /**
- * AMM sells: PredictionMarket pulls ERC1155 outcome shares — operator must be approved on BSC.
+ * Order-book sells: the OB exchange moves ERC1155 outcome shares on its ConditionalTokens, so it must be an
+ * approved operator (`setApprovalForAll(exchange, true)`, docs "Approvals for Trading"). AMM sells need no
+ * approval (the PredictionMarket keeps shares in its own books).
  * Reads `isApprovedForAll` via BSC RPC (wallet’s ethers provider may still be pinned to Polygon).
  */
 export async function ensureErc1155OperatorForMarket(
