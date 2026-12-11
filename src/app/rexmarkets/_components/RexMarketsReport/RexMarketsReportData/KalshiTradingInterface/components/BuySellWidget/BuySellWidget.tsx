@@ -61,7 +61,7 @@ const SOLANA_RPC =
   process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
   "https://api.mainnet-beta.solana.com";
 
-type BuySellWidgetProps = {
+export type BuySellWidgetProps = {
   currentYesPrice: number;
   currentNoPrice: number;
   onBuyClick: (outcome: "Yes" | "No") => void;
@@ -89,6 +89,10 @@ type BuySellWidgetProps = {
   selectedMarketIndex?: number;
   onMarketIndexChange?: (index: number) => void;
   initialOutcome?: "Yes" | "No";
+  /** Side shown first (KalshiTicket opens on Sell for people selling shares they hold). */
+  initialSide?: "buy" | "sell";
+  /** The event on kalshi.com: the paused-buys notice links there while buys are closed. */
+  kalshiUrl?: string | null;
 };
 
 export default function BuySellWidget({
@@ -103,8 +107,10 @@ export default function BuySellWidget({
   selectedMarketIndex = 0,
   onMarketIndexChange,
   initialOutcome,
+  initialSide = "buy",
+  kalshiUrl,
 }: BuySellWidgetProps) {
-  const [activeTab, setActiveTab] = useState<"buy" | "sell">("buy");
+  const [activeTab, setActiveTab] = useState<"buy" | "sell">(initialSide);
   const amountUid = useId();
   const [selectedOutcome, setSelectedOutcome] = useState<"Yes" | "No" | null>(
     initialOutcome || null,
@@ -968,20 +974,31 @@ export default function BuySellWidget({
         />
       </div>
 
-      {/* New buys closed upstream (lib/kalshi/tradingStatus): say so, and point to Sell */}
+      {/* New buys closed upstream (lib/kalshi/tradingStatus): say so, and point to Kalshi (or Sell) */}
       {buysPaused && (
         <div className="mk-kyc" role="status">
           <p>{KALSHI_BUYS_PAUSED_TEXT}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("sell");
-              setSelectedOutcome(null);
-            }}
-            className="rx-btn rx-btn--secondary rx-btn--s"
-          >
-            Go to Sell
-          </button>
+          {kalshiUrl ? (
+            <a
+              href={kalshiUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rx-btn rx-btn--secondary rx-btn--s"
+            >
+              Trade on Kalshi
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("sell");
+                setSelectedOutcome(null);
+              }}
+              className="rx-btn rx-btn--secondary rx-btn--s"
+            >
+              Go to Sell
+            </button>
+          )}
         </div>
       )}
 

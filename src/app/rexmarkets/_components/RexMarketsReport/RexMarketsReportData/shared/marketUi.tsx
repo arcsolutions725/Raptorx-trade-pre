@@ -40,6 +40,15 @@ export function IconShare({ size = 14 }: IconProps) {
   );
 }
 
+/** Opens in a new tab (arrow out of a box): links that leave RaptorX. */
+export function IconExternal({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" {...stroke} strokeWidth="2" />
+    </svg>
+  );
+}
+
 /** Report document (the "Generate news intelligence report" button). */
 export function IconDoc({ size = 12 }: IconProps) {
   return (

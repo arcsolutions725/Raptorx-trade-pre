@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import BuySellWidget from "../BuySellWidget/BuySellWidget";
+import KalshiTicket from "../KalshiTicket/KalshiTicket";
 import { IconClose } from "../../../shared/marketUi";
 
 type BuySellModalProps = {
   isOpen: boolean;
   onClose: () => void;
+  /** The Kalshi event (for the "Trade on Kalshi" link while buys are closed). */
+  eventTicker?: string | null;
+  seriesTicker?: string | null;
   currentYesPrice: number;
   currentNoPrice: number;
   onBuyClick: (outcome: "Yes" | "No") => void;
@@ -39,6 +42,8 @@ type BuySellModalProps = {
 export default function BuySellModal({
   isOpen,
   onClose,
+  eventTicker,
+  seriesTicker,
   currentYesPrice,
   currentNoPrice,
   onBuyClick,
@@ -107,7 +112,9 @@ export default function BuySellModal({
         >
           <IconClose size={16} />
         </button>
-        <BuySellWidget
+        <KalshiTicket
+          eventTicker={eventTicker}
+          seriesTicker={seriesTicker}
           currentYesPrice={currentYesPrice}
           currentNoPrice={currentNoPrice}
           onBuyClick={onBuyClick}

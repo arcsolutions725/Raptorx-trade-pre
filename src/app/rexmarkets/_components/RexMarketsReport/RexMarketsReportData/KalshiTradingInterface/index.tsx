@@ -15,7 +15,7 @@ import PriceChart from "./components/Chart/PriceChart";
 import KalshiOrderBook from "./components/OrderBook/OrderBook";
 import KalshiComments from "./components/Comments/Comments";
 import KalshiActivityFeed from "./components/ActivityFeed/ActivityFeed";
-import BuySellWidget from "./components/BuySellWidget/BuySellWidget";
+import KalshiTicket from "./components/KalshiTicket/KalshiTicket";
 import BuySellModal from "./components/BuySellModal/BuySellModal";
 import { useGenerateMarketReport } from "@/hooks/useGenerateMarketReport";
 import { useReportGenStatus } from "@/lib/storage/reportGenStore";
@@ -322,6 +322,10 @@ export default function KalshiTradingInterface({
     typeof marketDetails?.symbol_image_url === "string"
       ? marketDetails.symbol_image_url
       : undefined;
+  const seriesTicker =
+    typeof marketDetails?.series_ticker === "string"
+      ? marketDetails.series_ticker
+      : null;
   const outcomeTabs =
     marketsForOrderBook.length > 2 ? (
       <OutcomeTabs
@@ -407,12 +411,14 @@ export default function KalshiTradingInterface({
               )}
             </section>
 
-            {/* Kalshi BuySellWidget (DFlow order logic) */}
+            {/* Kalshi ticket: "Trade on Kalshi" while buys are closed, else the DFlow BuySellWidget */}
             {/* line between chart and ticket: drag (or arrow keys) to resize the ticket */}
             <TicketGutter />
 
             <section className="mk-side" aria-label="Trade">
-              <BuySellWidget
+              <KalshiTicket
+                eventTicker={eventTicker}
+                seriesTicker={seriesTicker}
                 currentYesPrice={currentYesPrice}
                 currentNoPrice={currentNoPrice}
                 onBuyClick={handleBuyClick}
@@ -498,6 +504,8 @@ export default function KalshiTradingInterface({
       <BuySellModal
         isOpen={isBuySellModalOpen}
         onClose={() => setIsBuySellModalOpen(false)}
+        eventTicker={eventTicker}
+        seriesTicker={seriesTicker}
         currentYesPrice={currentYesPrice}
         currentNoPrice={currentNoPrice}
         onBuyClick={handleBuyClick}
