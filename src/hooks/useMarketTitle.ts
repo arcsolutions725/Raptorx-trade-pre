@@ -1,105 +1,45 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ClobClient } from "@polymarket/clob-client";
 
-// Cache for market titles to avoid repeated API calls
-const marketTitleCache = new Map<string, string>();
+export type PolymarketMarketRef = { conditionId: string; title: string; eventSlug: string };
 
-export function useMarketTitle(
-  clobClient: ClobClient | null,
-  conditionId: string | undefined
-) {
-  return useQuery({
-    queryKey: ["market-title", conditionId],
-    queryFn: async (): Promise<string | null> => {
-      if (!clobClient || !conditionId) {
-        return null;
-      }
+const cache = new Map<string, PolymarketMarketRef>();
 
-      // Check cache first
-      if (marketTitleCache.has(conditionId)) {
-        return marketTitleCache.get(conditionId) || null;
-      }
-
-      try {
-        const clobClientAny = clobClient as any;
-        
-        // Use getMarket method to fetch market details by condition ID
-        // According to Polymarket docs, getMarket accepts condition ID
-        const market = await clobClientAny.getMarket(conditionId);
-        
-        // Extract title from market response
-        // Market response may have: question, groupItemTitle, subtitle, or title field
-        const title = 
-          market?.question || 
-          market?.groupItemTitle || 
-          market?.subtitle || 
-          market?.title || 
-          null;
-        
-        // Cache the result
-        if (title) {
-          marketTitleCache.set(conditionId, title);
-        }
-        
-        return title || null;
-      } catch (err) {
-        console.warn(`Failed to fetch market title for ${conditionId}:`, err);
-        return null;
-      }
-    },
-    enabled: !!clobClient && !!conditionId,
-    staleTime: 300_000, // Cache for 5 minutes
-  });
+/** Titles and event slugs by condition id (/api/polymarket/market-lookup, Gamma), cached for the page's life. */
+export async function lookupPolymarketMarkets(conditionIds: string[]): Promise<Map<string, PolymarketMarketRef>> {
+  const out = new Map<string, PolymarketMarketRef>();
+  const missing: string[] = [];
+  for (const id of conditionIds) {
+    const hit = cache.get(id.toLowerCase());
+    if (hit) out.set(id, hit);
+    else missing.push(id);
+  }
+  for (let i = 0; i < missing.length; i += 50) {
+    const chunk = missing.slice(i, i + 50);
+    const res = await fetch(`/api/polymarket/market-lookup?ids=${chunk.join(",")}`).catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { markets?: PolymarketMarketRef[] } | null) : null;
+    for (const m of json?.markets ?? []) {
+      cache.set(m.conditionId.toLowerCase(), m);
+      const asked = chunk.find((id) => id.toLowerCase() === m.conditionId.toLowerCase());
+      if (asked) out.set(asked, m);
+    }
+  }
+  return out;
 }
 
-// Hook to fetch multiple market titles at once
-export function useMarketTitles(
-  clobClient: ClobClient | null,
-  conditionIds: string[]
-) {
+/** conditionId → market title, for lists that only carry the condition id (open orders). */
+export function useMarketTitles(conditionIds: string[]) {
+  const ids = [...new Set(conditionIds.filter(Boolean))].sort();
   return useQuery({
-    queryKey: ["market-titles", conditionIds.sort().join(",")],
+    queryKey: ["polymarket-market-titles", ids.join(",")],
     queryFn: async (): Promise<Map<string, string>> => {
-      if (!clobClient || conditionIds.length === 0) {
-        return new Map();
-      }
-
-      const titlesMap = new Map<string, string>();
-      const clobClientAny = clobClient as any;
-
-      // Fetch titles for all condition IDs
-      await Promise.allSettled(
-        conditionIds.map(async (conditionId) => {
-          // Skip if already in cache
-          if (marketTitleCache.has(conditionId)) {
-            const cached = marketTitleCache.get(conditionId);
-            if (cached) titlesMap.set(conditionId, cached);
-            return;
-          }
-
-          try {
-            const market = await clobClientAny.getMarket(conditionId);
-            const title = 
-              market?.question || 
-              market?.groupItemTitle || 
-              market?.subtitle || 
-              market?.title || 
-              null;
-            
-            if (title) {
-              marketTitleCache.set(conditionId, title);
-              titlesMap.set(conditionId, title);
-            }
-          } catch (err) {
-            console.warn(`Failed to fetch market title for ${conditionId}:`, err);
-          }
-        })
-      );
-
-      return titlesMap;
+      const refs = await lookupPolymarketMarkets(ids);
+      const titles = new Map<string, string>();
+      refs.forEach((m, id) => {
+        if (m.title) titles.set(id, m.title);
+      });
+      return titles;
     },
-    enabled: !!clobClient && conditionIds.length > 0,
-    staleTime: 300_000, // Cache for 5 minutes
+    enabled: ids.length > 0,
+    staleTime: 300_000,
   });
 }
-

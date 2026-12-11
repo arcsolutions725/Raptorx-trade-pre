@@ -417,3 +417,21 @@ Environment variables (server only unless they start with `NEXT_PUBLIC_`):
 
 The new database tables are added by `prisma db push` (part of `npm run build`); no existing table changes.
 Tests: `npm test` (unit, no network) and `scripts/e2e/README.md` (end to end, against a throwaway database).
+
+### Prediction markets
+
+Polymarket runs on `@polymarket/client` in the browser (`src/lib/polymarket/`, `src/providers/TradingProvder.tsx`,
+`src/hooks/usePolymarketTrading.ts`). The user's Privy wallet signs; trades settle in their Polymarket wallet (a
+Deposit Wallet, or the Safe the old integration made). Our builder key only signs relayer requests through
+`/api/polymarket/sign`, so it never reaches the browser.
+
+| Variable | Needed | What it is |
+|---|---|---|
+| `POLYMARKET_API_KEY`, `POLYMARKET_API_SECRET`, `POLYMARKET_API_PASSPHRASE` | yes, for Polymarket trading | Builder API key from polymarket.com → Settings → Builders. Without them every Buy/Sell says trading isn't switched on |
+| `NEXT_PUBLIC_POLYMARKET_BUILDER_CODE` | yes, for credit | The Builder Code from the same page (`0x` + 64 hex). Signed into every order so volume counts for RaptorX. Read at build time: redeploy after changing it |
+| `LIMITLESS_API_TOKEN_ID`, `LIMITLESS_API_TOKEN_SECRET` | for Limitless trading | Limitless partner API token (scopes trading, account_creation, delegated_signing) |
+| `MYRIAD_API_KEY`, `MYRIAD_API_SECRET` | key yes, secret advised | Myriad API key; with the secret the key is HMAC-signed, as Myriad requires since its auth change |
+| `NEXT_PUBLIC_KALSHI_BUYS_OPEN` | optional | `true` shows Kalshi buys again (paused while DFlow returns no buy routes) |
+
+Polymarket's unverified builder tier pays network fees for 100 relayer transactions a day across all users (a new
+user's first trade uses 2, each claim or withdrawal 1). Apply for the Verified tier at builder@polymarket.com.

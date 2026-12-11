@@ -20,15 +20,19 @@ import {
 } from "@privy-io/react-auth/solana";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import { TradingContext } from "@/providers/TradingProvder";
+import { showTradeCard } from "@/lib/tradeCard";
 import { useWalletTrades, PolymarketTrade } from "@/hooks/useTrades";
 import { useKalshiFills, type KalshiFill } from "@/hooks/useKalshiFills";
-import { useMarketTitles } from "@/hooks/useMarketTitle";
+import { lookupPolymarketMarkets, useMarketTitles } from "@/hooks/useMarketTitle";
 import { useWallet } from "@/contexts/WalletContext";
-import useSafeDeployment from "@/hooks/useSafeDeployment";
+import usePolymarketWallet from "@/hooks/usePolymarketWallet";
 import useUserPositions, { PolymarketPosition } from "@/hooks/useUserPosition";
-import useRedeemPosition from "@/hooks/useRedeemPosition";
-import useClobOrder from "@/hooks/useClobOrder";
-import useActiveOrders, { type PolymarketOrder } from "@/hooks/useActiveOrder";
+import {
+  usePolymarketOpenOrders,
+  usePolymarketOrders,
+  usePolymarketRedeem,
+  type PolymarketOpenOrder,
+} from "@/hooks/usePolymarketTrading";
 import usePolygonBalances from "@/hooks/usePolygonBalances";
 import { useUsdcBalance } from "@/hooks/useUsdcBalance";
 import { useBaseBalance } from "@/hooks/useBaseBalance";
@@ -118,8 +122,8 @@ const SOLANA_RPC =
   "https://api.mainnet-beta.solana.com";
 
 /** View tabs. "open" (open orders) exists for Polymarket and Limitless: the venues with both an
- *  open-orders feed (useActiveOrders; Limitless: the public portfolio's live orders) and a cancel call
- *  (useClobOrder.cancelOrder; Limitless: our partner route). "withdrawals" exists for Crypto only
+ *  open-orders feed (usePolymarketOpenOrders; Limitless: the public portfolio's live orders) and a cancel call
+ *  (usePolymarketOrders.cancelOrder; Limitless: our partner route). "withdrawals" exists for Crypto only
  *  (the RaptorX wallet). */
 export type OrdersView = "open" | "positions" | "trades" | "withdrawals";
 
@@ -222,7 +226,7 @@ const formatCents = (price: string): string => {
   return `${Number((n * 100).toFixed(1))}¢`;
 };
 
-/** Open order age ("2m ago", "3h ago", then the date). created_at is unix seconds. */
+/** Open order age ("2m ago", "3h ago", then the date). createdAt is unix seconds. */
 const formatOrderAge = (createdAt: number | undefined): string => {
   if (!createdAt) return "—";
   const ms = createdAt < 1e12 ? createdAt * 1000 : createdAt;
@@ -236,8 +240,8 @@ const formatOrderAge = (createdAt: number | undefined): string => {
 };
 
 /** Value still resting on the book: unfilled shares × limit price. */
-const openOrderValue = (o: PolymarketOrder): number =>
-  Math.max(0, toNum(o.original_size) - toNum(o.size_matched)) * toNum(o.price);
+const openOrderValue = (o: PolymarketOpenOrder): number =>
+  Math.max(0, toNum(o.originalSize) - toNum(o.sizeMatched)) * toNum(o.price);
 
 function OrdersPanel({
   isOpen,
@@ -253,11 +257,9 @@ function OrdersPanel({
   const router = useRouter();
   const tradingContext = useContext(TradingContext);
   const { eoaAddress, ethersSigner } = useWallet();
-  const { derivedSafeAddressFromEoa } = useSafeDeployment(eoaAddress);
-  const safeAddress = derivedSafeAddressFromEoa;
-  const clobClient = tradingContext?.clobClient || null;
-  const relayClient = tradingContext?.relayClient || null;
-  const isTradingSessionComplete = tradingContext?.isTradingSessionComplete;
+  // the Polymarket wallet (Deposit Wallet, or the user's existing Safe): positions, history and cash read
+  // from it with no session; open orders, sells, cancels and claims open the session in their own click
+  const { walletAddress: safeAddress } = usePolymarketWallet(eoaAddress);
   const { solanaAddress, source: solanaSource } = useSolanaWalletAddress();
   const { authenticated: privyAuthenticated } = usePrivy();
   const { isAuthenticated: phantomAuthenticated } = usePhantomConnect();
@@ -641,25 +643,13 @@ function OrdersPanel({
         }
       }
 
-      // Fallback: try to use condition ID directly with event_id if we can get it from getMarket
-      if (clobClient) {
-        try {
-          const clobClientAny = clobClient as any;
-          const market = await clobClientAny.getMarket(conditionId);
-          // The market response might have event information
-          if (market?.eventId || market?.event_id) {
-            // Use slug if available, otherwise use ticker
-            const routeParam =
-              market.slug || market.ticker || market.eventTicker || conditionId;
-
-            onClose();
-            router.push(`/rexmarkets/polymarket/${routeParam}`);
-            setTimeout(() => setLoadingMarketId(null), 500);
-            return;
-          }
-        } catch (error) {
-          console.warn("getMarket failed:", error);
-        }
+      // Fallback: the market's event by condition id (Gamma; also closed and lower-volume markets)
+      const ref = (await lookupPolymarketMarkets([conditionId]).catch(() => null))?.get(conditionId);
+      if (ref?.eventSlug) {
+        onClose();
+        router.push(`/rexmarkets/polymarket/${ref.eventSlug}`);
+        setTimeout(() => setLoadingMarketId(null), 500);
+        return;
       }
 
       // Final fallback: use condition ID as event ticker (might cause 404 but better than nothing)
@@ -964,11 +954,23 @@ function OrdersPanel({
 
   // Polymarket open orders (CLOB, status LIVE) — polled only while this dialog shows Polymarket.
   const polymarketShown = isOpen && platformTab === "polymarket";
-  const { data: openOrdersData, isLoading: isLoadingOpenOrders } =
-    useActiveOrders(
-      polymarketShown ? clobClient : null,
-      polymarketShown ? safeAddress : undefined,
-    );
+  const {
+    data: openOrdersData,
+    isLoading: isLoadingOpenOrders,
+    needsSignIn: openOrdersNeedSignIn,
+    signIn: signInForOpenOrders,
+  } = usePolymarketOpenOrders(polymarketShown);
+  const [isSigningInForOrders, setIsSigningInForOrders] = useState(false);
+  const showOpenOrders = async () => {
+    setIsSigningInForOrders(true);
+    try {
+      await signInForOpenOrders();
+    } catch (err) {
+      showErrorNotification("Open orders", err instanceof Error ? err.message : "Couldn't load open orders.");
+    } finally {
+      setIsSigningInForOrders(false);
+    }
+  };
   const openOrders = useMemo(
     () => (openOrdersData ?? []).filter((o) => !canceledOrderIds.has(o.id)),
     [openOrdersData, canceledOrderIds],
@@ -977,10 +979,7 @@ function OrdersPanel({
     () => [...new Set(openOrders.map((o) => o.market).filter(Boolean))],
     [openOrders],
   );
-  const { data: openOrderTitles } = useMarketTitles(
-    clobClient,
-    openOrderMarketIds,
-  );
+  const { data: openOrderTitles } = useMarketTitles(openOrderMarketIds);
 
   // Cash available for the summary strip: the same balance hooks the Deposit popup reads,
   // each enabled only while its venue is shown here.
@@ -999,11 +998,8 @@ function OrdersPanel({
   );
 
   // Position actions
-  const { redeemPosition, isRedeeming } = useRedeemPosition();
-  const { submitOrder, cancelOrder, isSubmitting } = useClobOrder(
-    clobClient,
-    eoaAddress,
-  );
+  const { redeem: redeemPolymarket } = usePolymarketRedeem();
+  const { placeOrder, cancelOrder, isSubmitting } = usePolymarketOrders();
   const { redeem: limitlessRedeem, isRedeeming: isLimitlessRedeemLoading } =
     useLimitlessRedeem();
 
@@ -1063,10 +1059,7 @@ function OrdersPanel({
   }, [trades]);
 
   // Fetch market titles for all unique markets
-  const { data: marketTitlesMap = new Map() } = useMarketTitles(
-    clobClient,
-    marketIds,
-  );
+  const { data: marketTitlesMap = new Map() } = useMarketTitles(marketIds);
 
   // Enrich trades with market titles
   const tradesWithTitles = useMemo(() => {
@@ -1176,12 +1169,19 @@ function OrdersPanel({
     setSellingAsset(position.asset);
     setSuccessfulSale(null);
     try {
-      await submitOrder({
-        tokenId: position.asset,
-        size: position.size,
+      const result = await placeOrder({
+        assetId: position.asset,
         side: "SELL",
-        negRisk: position.negativeRisk,
-        isMarketOrder: true,
+        type: "market",
+        shares: position.size,
+      });
+      showTradeCard({
+        side: "sell",
+        usd: result.filledUsd > 0 ? result.filledUsd : position.size * position.curPrice,
+        market: position.title,
+        outcome: position.outcome,
+        venue: "polymarket",
+        filled: result.status === "matched" && result.filledUsd > 0,
       });
 
       // Show success message after order is submitted
@@ -1289,20 +1289,10 @@ function OrdersPanel({
 
   // Handle redeem
   const handleRedeem = async (position: PolymarketPosition) => {
-    if (!relayClient) {
-      showErrorNotification("Redeem Failed", "Relay client not initialized");
-      return;
-    }
-
     setRedeemingAsset(position.asset);
     setSuccessfulRedeem(null);
     try {
-      await redeemPosition(relayClient, {
-        conditionId: position.conditionId,
-        outcomeIndex: position.outcomeIndex,
-        negativeRisk: position.negativeRisk,
-        size: position.size,
-      });
+      await redeemPolymarket(position.conditionId);
 
       // Show success message after redemption is submitted
       setSuccessfulRedeem(position.asset);
@@ -1312,12 +1302,12 @@ function OrdersPanel({
       showSuccessNotification("Redeem Position", "Transaction Success");
 
       queryClient.invalidateQueries({ queryKey: ["polymarket-positions"] });
-      queryClient.invalidateQueries({ queryKey: ["polygon-balances"] });
+      queryClient.invalidateQueries({ queryKey: ["polymarket-pusd-balance"] });
 
       createPollingInterval(
         () => {
           queryClient.invalidateQueries({ queryKey: ["polymarket-positions"] });
-          queryClient.invalidateQueries({ queryKey: ["polygon-balances"] });
+          queryClient.invalidateQueries({ queryKey: ["polymarket-pusd-balance"] });
         },
         POLLING_INTERVAL,
         POLLING_DURATION,
@@ -1338,7 +1328,7 @@ function OrdersPanel({
 
   // Refetch data when modal opens
   useEffect(() => {
-    if (isOpen && platformTab === "polymarket" && clobClient && safeAddress) {
+    if (isOpen && platformTab === "polymarket" && safeAddress) {
       if (activeTab === "trades") {
         refetchTrades();
       }
@@ -1356,7 +1346,6 @@ function OrdersPanel({
   }, [
     isOpen,
     platformTab,
-    clobClient,
     safeAddress,
     refetchTrades,
     refetchKalshiFills,
@@ -1418,8 +1407,8 @@ function OrdersPanel({
     requestShellAction("deposit");
   };
 
-  const polymarketReady =
-    !!tradingContext && !!clobClient && !!safeAddress && !!isTradingSessionComplete;
+  /** Open orders load once a session exists (opened silently with this device's keys, else by a click). */
+  const polymarketReady = !!tradingContext && !!safeAddress && !openOrdersNeedSignIn;
   /** Positions, history and cash read from the wallet address alone; open orders need the session. */
   const polymarketWallet = !!tradingContext && !!safeAddress;
 
@@ -2218,6 +2207,24 @@ function OrdersPanel({
             {activeTab === "open" &&
               (isLoadingOpenOrders ? (
                 <OrdersLoading label="Loading open orders" />
+              ) : openOrdersNeedSignIn ? (
+                <OrdersState icon="trades" title="Show your open orders">
+                  <p>
+                    Polymarket asks for one signature to list your resting
+                    orders on this device.
+                  </p>
+                  <button
+                    type="button"
+                    className="rx-btn rx-btn--primary rx-btn--s"
+                    onClick={() => void showOpenOrders()}
+                    disabled={isSigningInForOrders}
+                    aria-busy={isSigningInForOrders || undefined}
+                  >
+                    <BusyLabel busy={isSigningInForOrders} busyText="Signing...">
+                      Show open orders
+                    </BusyLabel>
+                  </button>
+                </OrdersState>
               ) : openOrders.length === 0 ? (
                 <OrdersState icon="trades" title="No open orders">
                   <p>
@@ -2271,11 +2278,11 @@ function OrdersPanel({
                         price: formatCents(order.price),
                         filled: (
                           <FillBar
-                            filled={toNum(order.size_matched)}
-                            total={toNum(order.original_size)}
+                            filled={toNum(order.sizeMatched)}
+                            total={toNum(order.originalSize)}
                           />
                         ),
-                        placed: formatOrderAge(order.created_at),
+                        placed: formatOrderAge(order.createdAt),
                       },
                       action: (
                         <CancelOrderButton
@@ -2457,11 +2464,7 @@ function OrdersPanel({
                             <button
                               type="button"
                               onClick={() => handleRedeem(position)}
-                              disabled={
-                                isRedeemingPos ||
-                                !relayClient ||
-                                isSuccessfulRedeem
-                              }
+                              disabled={isRedeemingPos || isSuccessfulRedeem}
                               aria-busy={isRedeemingPos || undefined}
                               className={clsx(
                                 "rx-btn rx-btn--s",
@@ -2489,7 +2492,6 @@ function OrdersPanel({
                               disabled={
                                 isSelling ||
                                 isSubmitting ||
-                                !clobClient ||
                                 isPending ||
                                 isSuccessful
                               }

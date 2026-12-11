@@ -15,7 +15,7 @@ import { LogOut, RefreshCw } from "lucide-react";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { useWallet } from "@/contexts/WalletContext";
 import { usePolymarketDepositAddresses } from "@/hooks/usePolymarketDepositAddresses";
-import useSafeDeployment from "@/hooks/useSafeDeployment";
+import usePolymarketWallet from "@/hooks/usePolymarketWallet";
 import { useLeaderboardRank } from "@/hooks/useLeaderboard";
 import { TierClimb } from "@/components/rewards/tiers";
 import {
@@ -130,9 +130,8 @@ export default function AccountModal({
   goldenIxRef.current = goldenIx;
 
   const { eoaAddress } = useWallet();
-  const { derivedSafeAddressFromEoa } = useSafeDeployment(eoaAddress);
-  // Use only safeAddress for deposit addresses
-  const safeAddress = derivedSafeAddressFromEoa;
+  // deposit addresses are for the Polymarket wallet (Deposit Wallet, or the user's existing Safe)
+  const { walletAddress: safeAddress } = usePolymarketWallet(eoaAddress);
 
   const {
     data: depositAddressesData,

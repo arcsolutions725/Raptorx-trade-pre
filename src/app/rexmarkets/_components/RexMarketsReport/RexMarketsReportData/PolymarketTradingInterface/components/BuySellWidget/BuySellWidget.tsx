@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect, useRef, useId } from "react";
+import { useState, useMemo, useCallback, useEffect, useId } from "react";
 import { formatShares, formatCurrency } from "@/utils/format";
-import { calculateTotalCost, convertCentsToPrice } from "@/utils/order";
+import { convertCentsToPrice } from "@/utils/order";
 import {
   isValidDecimalInput,
   isValidCentsInput,
@@ -20,8 +20,9 @@ import {
   YesNoPair,
 } from "../../../shared/marketUi";
 import { useTrading } from "@/providers/TradingProvder";
-import useClobOrder, { type OrderParams } from "@/hooks/useClobOrder";
+import { usePolymarketOrders, type PolymarketOrderInput } from "@/hooks/usePolymarketTrading";
 import usePolygonBalances from "@/hooks/usePolygonBalances";
+import { showTradeCard } from "@/lib/tradeCard";
 import useUserPositions from "@/hooks/useUserPosition";
 import type { MarketOutcome } from "@/hooks/useMarketDetails";
 import { formatPrice } from "@/utils/polymarketTrading";
@@ -85,64 +86,34 @@ export default function BuySellWidget({
   const [size, setSize] = useState(""); // Size in shares (for sell) or amount in dollars (for buy)
   const [orderType, setOrderType] = useState<"market" | "limit">("market");
   const [limitPrice, setLimitPrice] = useState(""); // Limit price in cents (1-99)
-  const [isInitializing, setIsInitializing] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
-
-  const lastErrorRef = useRef<string | null>(null);
 
   // Authentication hooks
   const { authenticated: privyAuthenticated } = usePrivy();
   const { isAuthenticated: phantomAuthenticated } = usePhantomConnect();
   const authenticated = privyAuthenticated || phantomAuthenticated;
 
-  // Trading hooks
+  // Trading hooks. The Polymarket wallet's cash and positions read without a session; the first order
+  // opens it (sign-in, wallet deploy, approvals) in the same click.
   const {
-    clobClient,
     eoaAddress,
-    safeAddress,
-    isTradingSessionComplete,
-    initializeTradingSession,
+    walletAddress,
     currentStep,
-    sessionError,
     isGeoblocked,
+    isFullyBlocked,
     geoblockStatus,
   } = useTrading();
 
-  const {
-    submitOrder,
-    isSubmitting,
-    error: orderError,
-  } = useClobOrder(clobClient, eoaAddress);
+  const { placeOrder, isSubmitting } = usePolymarketOrders();
+  const isSettingUp = currentStep === "signing-in" || currentStep === "approvals";
+  /** Buying opens positions (blocked in close-only regions too); selling only closes them. */
+  const regionBlocksSide = activeTab === "buy" ? isGeoblocked : isFullyBlocked;
+  const hasWallet = authenticated && !!walletAddress;
 
-  const { usdcBalance, formattedUsdcBalance } = usePolygonBalances(safeAddress);
+  const { usdcBalance, formattedUsdcBalance } = usePolygonBalances(walletAddress);
 
   // Get user positions to show available shares for selling
-  const { data: userPositions } = useUserPositions(
-    safeAddress as string | undefined
-  );
-
-  // Show order errors as notifications
-  useEffect(() => {
-    if (orderError) {
-      showErrorNotification(
-        "Order failed",
-        orderError.message || "An error occurred",
-      );
-    }
-  }, [orderError]);
-
-  // Show session errors as notifications (dedupe to avoid repeated toasts)
-  useEffect(() => {
-    if (sessionError) {
-      const errorMessage = sessionError.message;
-      if (lastErrorRef.current !== errorMessage) {
-        lastErrorRef.current = errorMessage;
-        showErrorNotification("Error", errorMessage);
-      }
-    } else {
-      lastErrorRef.current = null;
-    }
-  }, [sessionError]);
+  const { data: userPositions } = useUserPositions(walletAddress);
 
   // Set initial outcome when prop changes
   useEffect(() => {
@@ -371,274 +342,134 @@ export default function BuySellWidget({
     [activeTab, usdcBalance, availableShares],
   );
 
-  /** Set up first, then this order: sent by the effect after handleTrade once the session is ready. */
-  const continueOrderRef = useRef(false);
-
   const handleTrade = useCallback(async () => {
     // Check authentication first - show LoginModal (Privy option)
     if (!authenticated) {
       setShowLoginModal(true);
       return;
     }
-
-    // No separate "Initialize trading" step (owner, 2026-12-08): the first order sets up the Polymarket
-    // wallet, then goes out in the same click (the effect below sends it once the session is ready).
-    if (!isTradingSessionComplete) {
-      setIsInitializing(true);
-
-      try {
-        await initializeTradingSession();
-        setIsInitializing(false);
-        continueOrderRef.current = true;
-        return;
-      } catch (err) {
-        const errorMsg =
-          err instanceof Error
-            ? err.message
-            : "Failed to initialize trading session";
-        showErrorNotification("Initialization failed", errorMsg);
-        setIsInitializing(false);
-        return;
-      }
-    }
-
-    // From here on, we're placing an order - validate order fields
-    const inputValue = parseFloat(size) || 0;
-
-    if (!selectedOutcome) {
-      showErrorNotification("Error", "Please select an outcome");
-      return;
-    }
-
-    // For buy orders, convert amount (dollars) to shares
-    // For sell orders, use size directly (shares)
-    let sizeNum: number;
-    if (activeTab === "buy") {
-      const currentPrice =
-        selectedOutcome === "Yes" ? currentYesPrice : currentNoPrice;
-      let effectivePrice: number;
-
-      if (orderType === "limit") {
-        const limitPriceNum = limitPrice ? parseInt(limitPrice) : 0;
-        if (isNaN(limitPriceNum) || limitPriceNum === 0) {
-          effectivePrice = 0;
-        } else {
-          effectivePrice = convertCentsToPrice(limitPriceNum);
-        }
-      } else {
-        effectivePrice = currentPrice;
-      }
-
-      if (effectivePrice <= 0) {
-        showErrorNotification("Error", "Invalid price. Please try again.");
-        return;
-      }
-
-      // Convert dollar amount to shares: shares = amount / price
-      sizeNum = inputValue / effectivePrice;
-
-      if (!isValidSize(sizeNum)) {
-        showErrorNotification(
-          "Error",
-          `Amount must result in shares greater than ${MIN_ORDER_SIZE}`,
-        );
-        return;
-      }
-    } else {
-      // For sell orders, inputValue is already in shares
-      sizeNum = inputValue;
-      if (!isValidSize(sizeNum)) {
-        showErrorNotification(
-          "Error",
-          `Size must be greater than ${MIN_ORDER_SIZE}`,
-        );
-        return;
-      }
-
-      // Validate that user has enough shares to sell
-      if (availableShares > 0 && sizeNum > availableShares) {
-        showErrorNotification(
-          "Insufficient shares",
-          `Available: ${formatShares(availableShares)}`,
-        );
-        return;
-      }
-    }
-
-    if (orderType === "limit") {
-      if (!limitPrice) {
-        showErrorNotification("Error", "Limit price is required");
-        return;
-      }
-
-      const cents = parseInt(limitPrice);
-      if (!isValidPriceCents(cents)) {
-        showErrorNotification(
-          "Error",
-          "Price must be between 1 and 99 (0.01 to 0.99)",
-        );
-        return;
-      }
-    }
-
-    // Additional checks before placing order
     if (!eoaAddress) {
       showErrorNotification("Error", "Please connect your wallet first");
       return;
     }
-
-    if (isGeoblocked) {
+    if (!selectedOutcome) {
+      showErrorNotification("Error", "Please select an outcome");
+      return;
+    }
+    if (regionBlocksSide) {
       showErrorNotification(
-        "Error",
-        "Trading is not available in your region",
+        "Not available in your region",
+        activeTab === "buy"
+          ? "Polymarket only lets you close positions where you are, not open new ones."
+          : "Polymarket isn't available in your region.",
       );
       return;
     }
 
-    if (!clobClient) {
+    const inputValue = parseFloat(size) || 0;
+    const marketPrice = selectedOutcome === "Yes" ? currentYesPrice : currentNoPrice;
+    const limitCents = parseInt(limitPrice);
+    if (orderType === "limit" && !isValidPriceCents(limitCents)) {
+      showErrorNotification("Error", "Price must be between 1 and 99 (0.01 to 0.99)");
+      return;
+    }
+    const effectivePrice = orderType === "limit" ? convertCentsToPrice(limitCents) : marketPrice;
+    if (!(effectivePrice > 0)) {
+      showErrorNotification("Error", "Invalid price. Please try again.");
+      return;
+    }
+
+    // Buy: dollars in the box (shares = dollars / price). Sell: shares.
+    const shares = activeTab === "buy" ? inputValue / effectivePrice : inputValue;
+    if (!isValidSize(shares)) {
       showErrorNotification(
         "Error",
-        "Trading client not available. Please try again.",
+        activeTab === "buy"
+          ? `Amount must result in shares greater than ${MIN_ORDER_SIZE}`
+          : `Size must be greater than ${MIN_ORDER_SIZE}`,
       );
+      return;
+    }
+    if (activeTab === "sell" && shares > availableShares + 1e-9) {
+      showErrorNotification("Insufficient shares", `Available: ${formatShares(availableShares)}`);
+      return;
+    }
+    if (activeTab === "buy" && usdcBalance < inputValue) {
+      showErrorNotification("Not enough cash", `Available: $${formattedUsdcBalance}`);
       return;
     }
 
     const tokenId = getTokenId(selectedOutcome);
     if (!tokenId) {
-      if (selectedOutcome === "No" && !selectedMarketData?.clob_no_token_id) {
-        showErrorNotification(
-          "Error",
-          "No token ID not available for this market. Please try selecting a different market or outcome.",
-        );
-      } else {
-        showErrorNotification(
-          "Error",
-          "Could not determine token ID for selected market",
-        );
-      }
-      return;
-    }
-
-    // Calculate total cost to check balance
-    const currentPrice =
-      selectedOutcome === "Yes" ? currentYesPrice : currentNoPrice;
-    let effectivePrice: number;
-
-    if (orderType === "limit") {
-      const limitPriceNum = limitPrice ? parseInt(limitPrice) : 0;
-      if (isNaN(limitPriceNum) || limitPriceNum === 0) {
-        effectivePrice = 0;
-      } else {
-        effectivePrice = convertCentsToPrice(limitPriceNum);
-      }
-    } else {
-      effectivePrice = currentPrice;
-    }
-
-    // For buy orders, total cost is the input amount (already in dollars)
-    // For sell orders, calculate total cost from shares and price
-    const totalCost =
-      activeTab === "buy"
-        ? inputValue
-        : effectivePrice > 0
-        ? calculateTotalCost(sizeNum, effectivePrice)
-        : 0;
-
-    // For buying, we need to check if user has enough USDC
-    if (activeTab === "buy" && usdcBalance < totalCost) {
       showErrorNotification(
-        "Insufficient USDC",
-        `Available: $${formattedUsdcBalance}`,
+        "Error",
+        selectedOutcome === "No" && !selectedMarketData?.clob_no_token_id
+          ? "No token ID not available for this market. Please try selecting a different market or outcome."
+          : "Could not determine token ID for selected market",
       );
       return;
     }
 
+    const side = activeTab === "buy" ? "BUY" : "SELL";
+    const order: PolymarketOrderInput =
+      orderType === "market"
+        ? side === "BUY"
+          ? { assetId: tokenId, side, type: "market", usd: inputValue }
+          : { assetId: tokenId, side, type: "market", shares }
+        : { assetId: tokenId, side, type: "limit", price: effectivePrice, shares };
+
     try {
-      // For sell orders, use position's negRisk if available
-      // For buy orders, negRisk is not needed
-      const negRisk = activeTab === "sell" && userPosition 
-        ? userPosition.negativeRisk 
-        : undefined;
+      // opens the Polymarket session first when needed (sign-in, wallet, approvals), then places the order
+      const result = await placeOrder(order);
+      setSize("");
+      setLimitPrice("");
 
-      // For sell orders, always use market orders (following GitHub example pattern)
-      // For buy orders, respect the user's order type selection
-      const isMarketOrder = activeTab === "sell" 
-        ? true 
-        : orderType === "market";
-
-      // Build order params - price only for limit buy orders
-      // Sell orders never have price parameter (always market orders)
-      const orderParams: OrderParams = {
-        tokenId,
-        size: sizeNum,
-        side: activeTab === "buy" ? "BUY" : "SELL",
-        negRisk,
-        isMarketOrder,
-      };
-
-      // Only add price parameter for limit buy orders
-      if (activeTab === "buy" && orderType === "limit") {
-        orderParams.price = effectivePrice;
-      }
-
-      if (activeTab === "buy" && orderType === "market") {
-        orderParams.price = undefined;
-      }
-
-      // Submit the order
-      const result = await submitOrder(orderParams);
-
-      if (result.success) {
-        setSize(""); // Clear size after successful order
-        setLimitPrice(""); // Clear limit price
-
+      const filled = result.status === "matched" && result.filledUsd > 0;
+      // the trade card (designer PR #7): what filled now, else what was placed
+      showTradeCard({
+        side: activeTab,
+        usd: filled ? result.filledUsd : activeTab === "buy" ? inputValue : shares * effectivePrice,
+        market: selectedMarketFromOrderBook?.marketTitle || marketTitle || "Polymarket market",
+        outcome: selectedOutcome,
+        venue: "polymarket",
+        filled,
+      });
+      if (!filled) {
         showSuccessNotification(
-          "Order Submitted Successfully.",
-          `Your Order Id: ${result.orderId}`,
+          result.status === "live" ? "Order placed" : "Order submitted",
+          result.status === "live"
+            ? "It waits on the order book until it fills or you cancel it in My orders."
+            : "Polymarket is matching it now. Check My orders in a moment.",
         );
-
-        // Call the parent callbacks for UI updates
-        if (activeTab === "buy") {
-          onBuyClick(selectedOutcome);
-        } else {
-          onSellClick(selectedOutcome);
-        }
       }
+
+      if (activeTab === "buy") onBuyClick(selectedOutcome);
+      else onSellClick(selectedOutcome);
     } catch (err) {
-      const errorMsg =
-        err instanceof Error ? err.message : "Failed to submit order";
-      showErrorNotification("Order failed", errorMsg);
-      console.error("Trade error:", err);
+      showErrorNotification("Order failed", err instanceof Error ? err.message : "Failed to submit order");
     }
   }, [
-    selectedOutcome,
-    size,
-    orderType,
-    limitPrice,
-    isTradingSessionComplete,
-    isGeoblocked,
-    clobClient,
-    getTokenId,
-    activeTab,
-    usdcBalance,
-    formattedUsdcBalance,
-    currentYesPrice,
-    currentNoPrice,
-    submitOrder,
-    initializeTradingSession,
-    onBuyClick,
-    onSellClick,
     authenticated,
     eoaAddress,
-    userPosition,
+    selectedOutcome,
+    regionBlocksSide,
+    activeTab,
+    size,
+    currentYesPrice,
+    currentNoPrice,
+    limitPrice,
+    orderType,
+    availableShares,
+    usdcBalance,
+    formattedUsdcBalance,
+    getTokenId,
+    selectedMarketData,
+    placeOrder,
+    selectedMarketFromOrderBook,
+    marketTitle,
+    onBuyClick,
+    onSellClick,
   ]);
-
-  // the order the setup click was for
-  useEffect(() => {
-    if (!continueOrderRef.current || !isTradingSessionComplete || !clobClient) return;
-    continueOrderRef.current = false;
-    void handleTrade();
-  }, [isTradingSessionComplete, clobClient, handleTrade]);
 
   // Calculate sizeNum based on tab - for buy it's calculated from amount, for sell it's direct
   const inputValue = parseFloat(size) || 0;
@@ -662,51 +493,27 @@ export default function BuySellWidget({
       ? inputValue / effectivePriceForCalc
       : inputValue;
 
-  // Button should be enabled if:
-  // 1. User is not authenticated (so they can click to open login modal) - only disable during loading
-  // 2. Trading session is not initialized (so they can click to initialize) - only disable during loading
-  // 3. User is authenticated, session is initialized, and all validations pass
+  // Signed out: the button opens the login (only disabled while busy). Signed in: the order must be complete;
+  // the click opens the Polymarket session itself when needed, then places the order.
   const isTradeDisabled = !authenticated
-    ? // When not authenticated, only disable during loading states (not geoblocked - let them see login modal)
-      isSubmitting || isInitializing
-    : authenticated && isTradingSessionComplete
-    ? // When authenticated and session complete, check validations
-      !selectedOutcome ||
+    ? isSubmitting
+    : !selectedOutcome ||
       !isValidSize(sizeNum) ||
       (orderType === "limit" &&
         (!limitPrice || !isValidPriceCents(parseInt(limitPrice)))) ||
       isSubmitting ||
-      isInitializing ||
-      isGeoblocked
-    : // Session not set up yet: the click sets it up and then sends the order, so the order must be
-      // complete first (geoblock check happens during setup)
-      !selectedOutcome ||
-      !isValidSize(sizeNum) ||
-      (orderType === "limit" &&
-        (!limitPrice || !isValidPriceCents(parseInt(limitPrice)))) ||
-      isSubmitting ||
-      isInitializing ||
-      (currentStep !== "idle" && !isTradingSessionComplete);
+      regionBlocksSide;
 
   // Get the reason why the trade button is disabled
   const getDisableReason = (): string | null => {
     // Don't show reason during active loading states
-    if (
-      isSubmitting ||
-      isInitializing ||
-      (currentStep !== "idle" && !isTradingSessionComplete)
-    ) {
-      return null;
+    if (isSubmitting) return null;
+
+    if (authenticated && regionBlocksSide) {
+      return activeTab === "buy" ? "Buying not available in your region" : "Trading not available in your region";
     }
 
-    // Show geoblock reason for all authenticated states (but don't disable button for initialization)
-    // The geoblock check will happen during initialization and show an error
-    if (authenticated && isGeoblocked && isTradingSessionComplete) {
-      return "Trading not available in your region";
-    }
-
-    // Show validation reasons only when session is complete
-    if (authenticated && isTradingSessionComplete) {
+    if (authenticated) {
       if (!selectedOutcome) {
         return "Select Yes or No";
       }
@@ -799,7 +606,7 @@ export default function BuySellWidget({
         id={amountId}
         label={activeTab === "buy" ? "Amount ($)" : "Size (shares)"}
         aside={
-          isTradingSessionComplete ? (
+          hasWallet ? (
             activeTab === "buy" ? (
               <>Available: <b>{formatCurrency(usdcBalance ?? 0)}</b></>
             ) : selectedOutcome ? (
@@ -817,7 +624,7 @@ export default function BuySellWidget({
         onChange={handleSizeChange}
         disabled={isSubmitting}
         pcts={
-          isTradingSessionComplete
+          hasWallet
             ? ([25, 50, 75, 100] as const).map((pct) => ({
                 label: pct === 100 ? "Max" : `${pct}%`,
                 onClick: () => handlePercentClick(pct),
@@ -921,7 +728,7 @@ export default function BuySellWidget({
 
       {/* Profit/Loss Display - Only show on Sell tab when user has a position */}
       {activeTab === "sell" &&
-        isTradingSessionComplete &&
+        hasWallet &&
         profitLoss !== null &&
         userPosition &&
         availableShares > 0 && (
@@ -935,15 +742,25 @@ export default function BuySellWidget({
           </div>
         )}
 
-      {/* USDC Balance Display */}
-      {isTradingSessionComplete && (
+      {/* Polymarket cash (pUSD, 1:1 with USDC) */}
+      {hasWallet && (
         <p className="mk-balance">
           USDC balance <b>${formattedUsdcBalance}</b>
         </p>
       )}
 
-      {/* Region-blocked notice (design/blocked.html, compact) */}
-      {isGeoblocked && <RegionBlockedNotice country={geoblockStatus?.country} />}
+      {/* Region-blocked notice (design/blocked.html, compact). Close-only regions can still sell. */}
+      {isFullyBlocked ? (
+        <RegionBlockedNotice country={geoblockStatus?.country} />
+      ) : isGeoblocked ? (
+        <RegionBlockedNotice
+          country={geoblockStatus?.country}
+          title="Buying not available in your region"
+          text={`Polymarket only lets you sell or claim positions where you're connecting from${
+            geoblockStatus?.country ? ` (${geoblockStatus.country})` : ""
+          }.`}
+        />
+      ) : null}
 
       {/* Combined Trade/Initialize Button */}
       <button
@@ -952,15 +769,14 @@ export default function BuySellWidget({
         disabled={isTradeDisabled}
         className="rx-btn rx-btn--primary rx-btn--l rx-btn--block mk-ticket__cta"
       >
-        {isSubmitting
+        {isSettingUp
+          ? "Setting up…"
+          : isSubmitting
           ? "Submitting..."
           : !authenticated
           ? activeTab === "buy"
             ? "Place order"
             : "Sell"
-          : isInitializing ||
-            (currentStep !== "idle" && !isTradingSessionComplete)
-          ? "Setting up…"
           : disableReason
           ? disableReason
           : activeTab === "buy"

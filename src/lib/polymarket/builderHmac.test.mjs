@@ -27,3 +27,13 @@ test("builder HMAC matches the SDK for GET (no body) and POST", async () => {
     }
   }
 });
+
+test("builder HMAC matches the installed @polymarket/client buildHmacSignature", async () => {
+  const { buildHmacSignature } = await import("@polymarket/client");
+  for (const secret of SECRETS) {
+    for (const [method, path, body] of [["GET", "/deployed?address=0xabc", undefined], ["POST", "/submit", '{"type":"WALLET","from":"0x1"}']]) {
+      const ts = 1764950400;
+      assert.equal(buildPolymarketBuilderHmac(secret, ts, method, path, body), await buildHmacSignature(secret, ts, method, path, body), `${method} ${path}`);
+    }
+  }
+});

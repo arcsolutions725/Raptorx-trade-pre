@@ -2,31 +2,32 @@
 
 import { useEffect, useRef, useContext } from "react";
 import { TradingContext } from "@/providers/TradingProvder";
-import useTrades, { type PolymarketTrade } from "@/hooks/useTrades";
+import { useWalletTrades, type PolymarketTrade } from "@/hooks/useTrades";
 
 /**
- * Syncs Polymarket trades to our backend when the user has trades and wallet (and optional userId).
- * No-op if not inside TradingProvider. Call from PolymarketTradingInterface.
+ * Syncs the user's Polymarket trades to our backend for dashboard volume. Reads the Polymarket wallet's public
+ * trade history (Data API), so it needs no trading session. Each trade is sent with the wallet as its
+ * participant (the sync route keeps trades whose maker or taker is the wallet; the Data API only lists this
+ * wallet's own fills). No-op outside TradingProvider. Called from PolymarketTradingInterface.
  */
 export function usePolymarketTradesSync(userId: string | null | undefined) {
   const trading = useContext(TradingContext);
-  const clobClient = trading?.clobClient ?? null;
-  const eoaAddress = trading?.eoaAddress;
-  const { data: trades = [] } = useTrades(clobClient, eoaAddress, 200);
+  const wallet = trading?.walletAddress;
+  const { data: trades = [] } = useWalletTrades(wallet, !!wallet, 200);
   const lastSynced = useRef<string>("");
 
   useEffect(() => {
-    if (!eoaAddress || !trades.length) return;
+    if (!wallet || !trades.length) return;
 
     const payload = JSON.stringify({
-      walletAddress: eoaAddress,
+      walletAddress: wallet,
       trades: trades.map((t: PolymarketTrade) => ({
         id: t.id,
-        maker_address: t.maker_address,
-        taker_address: t.taker_address,
+        maker_address: wallet,
         size: t.size,
         price: t.price,
-        match_time: t.match_time,
+        // unix seconds: the route reads a number as seconds, but a digit string as a date (invalid)
+        match_time: Number(t.match_time) || t.match_time,
       })),
     });
     if (lastSynced.current === payload) return;
@@ -50,5 +51,5 @@ export function usePolymarketTradesSync(userId: string | null | undefined) {
       .catch((err) =>
         console.warn("[Polymarket] Trades sync failed:", err)
       );
-  }, [eoaAddress, userId, trades]);
+  }, [wallet, userId, trades]);
 }

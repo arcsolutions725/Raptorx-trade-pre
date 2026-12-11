@@ -19,17 +19,17 @@ import { AcctModal, AcctModalHead } from "@/components/ui/modal/accountUi";
 import { CryptoWalletPanel, DwHubLinks } from "@/components/ui/modal/cryptoWalletPanel";
 import { useCryptoWallets } from "@/components/ui/modal/cryptoWalletData";
 import { useWallet } from "@/contexts/WalletContext";
-import useSafeDeployment from "@/hooks/useSafeDeployment";
+import usePolymarketWallet from "@/hooks/usePolymarketWallet";
 import { usePolymarketDepositAddresses } from "@/hooks/usePolymarketDepositAddresses";
 import { TradingContext } from "@/providers/TradingProvder";
-import useUsdcTransfer from "@/hooks/useUsdcTransfer";
+import { usePolymarketWithdraw } from "@/hooks/usePolymarketTrading";
 import usePolygonBalances from "@/hooks/usePolygonBalances";
 import { useSolanaWalletAddress } from "@/hooks/useSolanaWalletAddress";
 import { useSolanaBalance } from "@/hooks/useSolanaBalance";
 import { useUsdcBalance } from "@/hooks/useUsdcBalance";
 import { useBaseBalance } from "@/hooks/useBaseBalance";
 import { showSuccessNotification } from "@/components/ui/notification";
-import { USDC_E_DECIMALS } from "@/constants/tokens";
+import { PUSD_DECIMALS, POLYMARKET_MIN_DEPOSIT_USD } from "@/lib/polymarket/config";
 import { parseUnits, parseEther, isAddress, createWalletClient, custom } from "viem";
 import { base, bsc } from "viem/chains";
 import { erc20Abi } from "viem";
@@ -124,7 +124,6 @@ export default function DepositWithdrawModal({
   const [showSuccess, setShowSuccess] = useState(false);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [showError, setShowError] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(false);
   const [isSendingSol, setIsSendingSol] = useState(false);
   const [isSendingUsdc, setIsSendingUsdc] = useState(false);
   const [kalshiWithdrawAsset, setKalshiWithdrawAsset] =
@@ -154,7 +153,8 @@ export default function DepositWithdrawModal({
 
   // Get wallet addresses
   const { eoaAddress } = useWallet();
-  const { derivedSafeAddressFromEoa } = useSafeDeployment(eoaAddress);
+  // the Polymarket wallet (Deposit Wallet, or the user's existing Safe), readable without a trading session
+  const { walletAddress: polymarketWalletAddress } = usePolymarketWallet(eoaAddress);
 
   // Check Privy wallet status (Ethereum)
   const { wallets, ready: walletsReady } = useWallets();
@@ -175,13 +175,11 @@ export default function DepositWithdrawModal({
 
   // Safely get trading context (may be null if TradingProvider is not available)
   const tradingContext = useContext(TradingContext);
-  const relayClient = tradingContext?.relayClient || null;
-  const safeAddr = tradingContext?.safeAddress || derivedSafeAddressFromEoa;
-  const isTradingSessionComplete = tradingContext?.isTradingSessionComplete;
-  const initializeTradingSession = tradingContext?.initializeTradingSession;
+  const safeAddr = tradingContext?.walletAddress || polymarketWalletAddress;
   const currentStep = tradingContext?.currentStep || "idle";
-  const sessionError = tradingContext?.sessionError;
-  const isGeoblocked = tradingContext?.isGeoblocked || false;
+  const isSettingUpPolymarket = currentStep === "signing-in" || currentStep === "approvals";
+  /** Withdrawing is closing out, so only the fully blocked (OFAC) regions stop it. */
+  const isPolymarketBlocked = tradingContext?.isFullyBlocked || false;
   const geoblockStatus = tradingContext?.geoblockStatus;
 
   const {
@@ -253,7 +251,8 @@ export default function DepositWithdrawModal({
   });
 
   // Withdraw functionality
-  const { isTransferring, error, transferUsdc } = useUsdcTransfer();
+  const { withdraw: withdrawPolymarket, isWithdrawing: isTransferring } = usePolymarketWithdraw();
+  const [error, setWithdrawError] = useState<Error | null>(null);
   const { formattedUsdcBalance, rawUsdcBalance } = usePolygonBalances(safeAddr);
 
   useEffect(() => {
@@ -386,34 +385,17 @@ export default function DepositWithdrawModal({
     }
   }, [refetchMyriadBscBalances, isRefreshingMyriadBsc]);
 
-  /** Send set up the wallet first: the transfer goes once the relay client is ready. */
-  const sendAfterSetupRef = useRef(false);
-  const sendWithSetup = async () => {
-    if (relayClient) {
-      await handleTransfer();
-      return;
-    }
-    if (!initializeTradingSession) return;
-    setIsInitializing(true);
-    try {
-      await initializeTradingSession();
-      sendAfterSetupRef.current = true;
-    } catch (error) {
-      console.error("Polymarket wallet setup failed:", error);
-    } finally {
-      setIsInitializing(false);
-    }
-  };
-
+  /**
+   * Polymarket withdraw: pUSD out of the Polymarket wallet as USDC on Base (usePolymarketWithdraw). The click
+   * opens the trading session first when needed (no separate setup step).
+   */
   const handleTransfer = async () => {
-    if (!relayClient || !recipient || !amount) return;
+    if (!recipient || !amount) return;
 
-    // Validate address format when clicking send button
     const trimmedRecipient = recipient.trim();
     if (!isAddress(trimmedRecipient)) {
       setAddressError("Invalid Address");
       setShowError(true);
-      // Clear error after 3 seconds
       if (errorTimeoutRef.current) {
         clearTimeout(errorTimeoutRef.current);
       }
@@ -424,37 +406,25 @@ export default function DepositWithdrawModal({
       return;
     }
 
-    // Clear any previous address errors
     setAddressError(null);
     setShowError(false);
+    setWithdrawError(null);
 
     try {
-      const amountBigInt = parseUnits(amount, USDC_E_DECIMALS);
-      await transferUsdc(relayClient, {
-        recipient: trimmedRecipient as `0x${string}`,
-        amount: amountBigInt,
-      });
+      await withdrawPolymarket(amount, trimmedRecipient);
       setShowSuccess(true);
       showSuccessNotification(
-        "Withdrawal successful",
-        `${amount} USDC.e withdrawn successfully.`,
+        "Withdrawal sent",
+        `$${amount} is on its way as USDC on Base. It usually arrives in about a minute.`,
       );
       setTimeout(() => {
         onClose();
         setShowSuccess(false);
       }, 2000);
     } catch (err) {
-      console.error("Transfer failed:", err);
+      setWithdrawError(err instanceof Error ? err : new Error("Withdrawal failed. Try again."));
     }
   };
-  const transferRef = useRef(handleTransfer);
-  transferRef.current = handleTransfer;
-  // the transfer the setup click was for
-  useEffect(() => {
-    if (!sendAfterSetupRef.current || !relayClient) return;
-    sendAfterSetupRef.current = false;
-    void transferRef.current();
-  }, [relayClient]);
 
   // Validate Solana address (base58, 32–44 chars)
   const isValidSolanaAddress = useCallback((addr: string) => {
@@ -1033,7 +1003,7 @@ export default function DepositWithdrawModal({
 
   const handleSendMax = () => {
     if (rawUsdcBalance) {
-      setAmount((Number(rawUsdcBalance) / 10 ** USDC_E_DECIMALS).toString());
+      setAmount((Number(rawUsdcBalance) / 10 ** PUSD_DECIMALS).toString());
     }
   };
 
@@ -1434,8 +1404,9 @@ export default function DepositWithdrawModal({
       <div className="acct-intro">
         <h3 className="rx-h3">Deposit addresses · Polymarket</h3>
         <p>
-          Send assets to these addresses to bridge and swap to USDC.e on Polygon
-          for trading.
+          Send USDC from Base (minimum ${POLYMARKET_MIN_DEPOSIT_USD}) or another supported asset
+          to these addresses. It arrives as trading cash in your Polymarket
+          wallet.
         </p>
       </div>
       {isLoadingDepositAddresses ? (
@@ -1445,13 +1416,13 @@ export default function DepositWithdrawModal({
       ) : depositAddressesData?.address ? (
         <>
           <DwAddressField
-            label="Polygon (USDC.e)"
+            label="EVM (Base, Ethereum, Polygon…)"
             address={depositAddressesData.address.evm}
             copied={copiedAddress === "evm"}
             onCopy={() =>
               handleCopyAddress(depositAddressesData.address.evm, "evm")
             }
-            copyLabel="Copy Polygon address"
+            copyLabel="Copy EVM address"
           />
           <DwAddressField
             label="Solana (SVM)"
@@ -1481,10 +1452,7 @@ export default function DepositWithdrawModal({
     </>
   );
 
-  const showInitTrading =
-    !relayClient && !!eoaAddress && !!initializeTradingSession;
-  const showGeoblock =
-    showInitTrading && isGeoblocked && !isInitializing && currentStep === "idle";
+  const showGeoblock = !!eoaAddress && isPolymarketBlocked;
 
   const polymarketWithdraw = (
     <>
@@ -1494,11 +1462,11 @@ export default function DepositWithdrawModal({
       <div className="rx-well dw-bal">
         <span className="rx-small">Available balance</span>
         <span className="dw-bal__v">
-          <span>${formattedUsdcBalance} USDC.e</span>
+          <span>${formattedUsdcBalance} USDC</span>
         </span>
       </div>
       <DwAmountField
-        label="Amount (USDC.e)"
+        label="Amount (USDC)"
         available={`$${formattedUsdcBalance}`}
         value={amount}
         onChange={(v) => setAmount(v)}
@@ -1507,7 +1475,7 @@ export default function DepositWithdrawModal({
         onMax={handleSendMax}
       />
       <DwRecipientField
-        label="Send to (Polygon address)"
+        label="Send to (Base address)"
         placeholder="0x…"
         value={recipient}
         onChange={setRecipient}
@@ -1527,11 +1495,10 @@ export default function DepositWithdrawModal({
           </p>
         </div>
       )}
-      {showInitTrading && sessionError && (
-        <DwError>
-          {sessionError.message || "Failed to initialize trading session"}
-        </DwError>
-      )}
+      <p className="rx-help m-0">
+        Arrives as USDC on Base in about a minute. Minimum $
+        {POLYMARKET_MIN_DEPOSIT_USD}.
+      </p>
     </>
   );
 
@@ -1647,42 +1614,40 @@ export default function DepositWithdrawModal({
       </>
     );
   } else {
-    const initBusy = isInitializing || currentStep !== "idle";
-    // No separate "Initialize trading" step (owner, 2026-12-08): Send sets up the Polymarket wallet when it
-    // isn't yet, then sends (the effect after handleTransfer).
-    const needsSetup = !relayClient;
+    // No separate "Initialize trading" step (owner, 2026-12-08): the click opens the Polymarket session when
+    // needed, then withdraws.
     foot = (
       <>
         <button
           type="button"
           className="rx-btn rx-btn--primary rx-btn--block"
-          onClick={() => void sendWithSetup()}
+          onClick={() => void handleTransfer()}
           disabled={
             isTransferring ||
-            initBusy ||
             !recipient ||
             !amount ||
             !safeAddr ||
-            (needsSetup && (!initializeTradingSession || isGeoblocked))
+            !tradingContext ||
+            isPolymarketBlocked
           }
-          aria-busy={isTransferring || initBusy || undefined}
+          aria-busy={isTransferring || undefined}
         >
-          {isTransferring ? (
-            sendingLabel
-          ) : initBusy ? (
+          {isTransferring && isSettingUpPolymarket ? (
             <>
               <span className="rx-spin" aria-hidden="true" />
               Setting up your Polymarket wallet…
             </>
+          ) : isTransferring ? (
+            sendingLabel
           ) : (
-            "Send USDC.e"
+            "Withdraw to Base"
           )}
         </button>
-        {!relayClient && !eoaAddress && (
+        {!eoaAddress && (
           <p className="rx-help m-0">Please connect your wallet first</p>
         )}
-        {!relayClient && eoaAddress && !initializeTradingSession && (
-          <p className="rx-help m-0">Start a trading session first</p>
+        {eoaAddress && !tradingContext && (
+          <p className="rx-help m-0">Open Rex Predictions to withdraw from Polymarket.</p>
         )}
       </>
     );
