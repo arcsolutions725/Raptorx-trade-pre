@@ -20,6 +20,7 @@ import { CryptoWalletPanel, DwHubLinks } from "@/components/ui/modal/cryptoWalle
 import { useCryptoWallets } from "@/components/ui/modal/cryptoWalletData";
 import { useWallet } from "@/contexts/WalletContext";
 import usePolymarketWallet from "@/hooks/usePolymarketWallet";
+import { usePolymarketDepositStatus } from "@/hooks/usePolymarketDepositStatus";
 import { usePolymarketDepositAddresses } from "@/hooks/usePolymarketDepositAddresses";
 import { TradingContext } from "@/providers/TradingProvder";
 import { usePolymarketWithdraw } from "@/hooks/usePolymarketTrading";
@@ -257,7 +258,28 @@ export default function DepositWithdrawModal({
   // Withdraw functionality
   const { withdraw: withdrawPolymarket, isWithdrawing: isTransferring } = usePolymarketWithdraw();
   const [error, setWithdrawError] = useState<Error | null>(null);
-  const { formattedUsdcBalance, rawUsdcBalance } = usePolygonBalances(safeAddr);
+  const {
+    formattedUsdcBalance,
+    rawUsdcBalance,
+    isLoading: isPolymarketCashLoading,
+  } = usePolygonBalances(safeAddr);
+
+  // a deposit takes a few minutes (swap, bridge, conversion to pUSD): say it's coming, and refresh the cash once
+  // it lands instead of waiting for the next balance poll
+  const depositState = usePolymarketDepositStatus(
+    [
+      depositAddressesData?.address?.evm,
+      depositAddressesData?.address?.svm,
+      depositAddressesData?.address?.btc,
+    ],
+    isOpen && platformTab === "polymarket" && activeTab === "deposit",
+  );
+  const depositStateKind = depositState?.kind;
+  useEffect(() => {
+    if (depositStateKind === "arrived") {
+      void queryClient.invalidateQueries({ queryKey: ["polymarket-pusd-balance"] });
+    }
+  }, [depositStateKind, queryClient]);
 
   useEffect(() => {
     if (isOpen) {
@@ -1411,6 +1433,34 @@ export default function DepositWithdrawModal({
           from, and it arrives as trading cash. USDC on Base is the cheapest way in.
         </p>
       </div>
+      <div className="rx-well dw-bal">
+        <span className="rx-small">Trading cash</span>
+        <span className="dw-bal__v">
+          {isPolymarketCashLoading ? (
+            <span className="rx-skel" aria-label="Loading balance" />
+          ) : (
+            <span>${formattedUsdcBalance}</span>
+          )}
+        </span>
+      </div>
+      {depositState?.kind === "pending" && (
+        <DwNote>
+          Your deposit from {depositState.chain} is on its way. Converting it takes a few minutes; your trading
+          cash updates by itself.
+        </DwNote>
+      )}
+      {depositState?.kind === "arrived" && (
+        <DwNote>Your deposit from {depositState.chain} arrived.</DwNote>
+      )}
+      {depositState?.kind === "failed" && (
+        <DwError>
+          Your deposit from {depositState.chain} didn&apos;t go through. Contact{" "}
+          <a href="https://intercom.help/funxyz/en/articles/10732578-contact-us" target="_blank" rel="noopener noreferrer">
+            Polymarket&apos;s bridge support
+          </a>{" "}
+          with the address you sent to.
+        </DwError>
+      )}
       {isLoadingDepositAddresses ? (
         <DwLoading label="Loading deposit addresses" />
       ) : depositAddressesError ? (
