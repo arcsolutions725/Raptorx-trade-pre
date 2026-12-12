@@ -7,8 +7,16 @@ export const POLYMARKET_PROFILE_URL = (address: string) =>
   `https://polymarket.com/${address}`;
 
 // RPC
+// polygon-rpc.com answers every request with 403 "API key disabled" since late 2026: the Polymarket wallet lookup,
+// cash balance and approvals check all failed ("Please connect your wallet…") without NEXT_PUBLIC_POLYGON_RPC_URL.
 export const POLYGON_RPC_URL =
-  process.env.NEXT_PUBLIC_POLYGON_RPC_URL || "https://polygon-rpc.com";
+  process.env.NEXT_PUBLIC_POLYGON_RPC_URL || "https://polygon-bor-rpc.publicnode.com";
+
+/** Tried in turn after POLYGON_RPC_URL (WalletProvider), so one dead or rate-limited RPC doesn't stop Polymarket. */
+export const POLYGON_RPC_FALLBACK_URLS = [
+  "https://polygon-bor-rpc.publicnode.com",
+  "https://polygon.drpc.org",
+];
 
 /** Base mainnet (chainId 8453) – used by Limitless */
 export const BASE_RPC_URL =

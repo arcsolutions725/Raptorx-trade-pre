@@ -5,12 +5,13 @@ import {
   createWalletClient,
   createPublicClient,
   custom,
+  fallback,
   http,
   type WalletClient,
 } from "viem";
 import { providers } from "ethers";
 import { useWallets, usePrivy } from "@privy-io/react-auth";
-import { POLYGON_RPC_URL } from "@/constants/polymarket";
+import { POLYGON_RPC_FALLBACK_URLS, POLYGON_RPC_URL } from "@/constants/api";
 import { polygon, base } from "viem/chains";
 import { WalletContext } from "@/contexts/WalletContext";
 
@@ -22,10 +23,21 @@ const MYRIAD_BSC_CHAIN_ID = 56;
 
 const publicClient = createPublicClient({
   chain: polygon,
-  transport: http(POLYGON_RPC_URL),
+  // the configured RPC first, then public ones (one dead RPC used to stop every Polymarket read)
+  transport: fallback([...new Set([POLYGON_RPC_URL, ...POLYGON_RPC_FALLBACK_URLS])].map((url) => http(url))),
 });
 
-export default function WalletProvider({ children }: { children: ReactNode }) {
+export default function WalletProvider({
+  children,
+  autoSwitchChain = true,
+}: {
+  children: ReactNode;
+  /**
+   * Move the wallet to Polygon on load (the market pages). Off for the header popups on other pages
+   * (TradingPopupProviders): every action there moves the wallet to its own chain (lib/wallet/evmChain).
+   */
+  autoSwitchChain?: boolean;
+}) {
   const [walletClient, setWalletClient] = useState<WalletClient | null>(null);
   const [ethersSigner, setEthersSigner] =
     useState<providers.JsonRpcSigner | null>(null);
@@ -78,7 +90,7 @@ export default function WalletProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     async function ensurePolygonChain() {
-      if (!wallet || !ready || !authenticated) return;
+      if (!autoSwitchChain || !wallet || !ready || !authenticated) return;
 
       try {
         const chainId = wallet.chainId;
@@ -97,7 +109,7 @@ export default function WalletProvider({ children }: { children: ReactNode }) {
       }
     }
     ensurePolygonChain();
-  }, [wallet, ready, authenticated]);
+  }, [autoSwitchChain, wallet, ready, authenticated]);
 
   return (
     <WalletContext.Provider

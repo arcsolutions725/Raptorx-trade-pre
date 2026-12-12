@@ -154,7 +154,11 @@ export default function DepositWithdrawModal({
   // Get wallet addresses
   const { eoaAddress } = useWallet();
   // the Polymarket wallet (Deposit Wallet, or the user's existing Safe), readable without a trading session
-  const { walletAddress: polymarketWalletAddress } = usePolymarketWallet(eoaAddress);
+  const {
+    walletAddress: polymarketWalletAddress,
+    isLoading: isPolymarketWalletLoading,
+    error: polymarketWalletError,
+  } = usePolymarketWallet(eoaAddress);
 
   // Check Privy wallet status (Ethereum)
   const { wallets, ready: walletsReady } = useWallets();
@@ -899,23 +903,20 @@ export default function DepositWithdrawModal({
         );
       }
 
-      const walletWithSwitch = wallet as {
-        chainId?: string | number;
-        switchChain?: (chainId: number) => Promise<void>;
-      };
-      const currentChainId = walletWithSwitch.chainId;
-      const isOnBsc =
-        currentChainId === bsc.id ||
-        currentChainId === `eip155:${bsc.id}` ||
-        currentChainId === String(bsc.id);
-      if (!isOnBsc) {
-        if (typeof walletWithSwitch.switchChain !== "function") {
-          throw new Error(
-            "Cannot switch chain. Switch your wallet to BNB Smart Chain (56) and try again.",
-          );
-        }
-        await walletWithSwitch.switchChain(bsc.id);
+      // The wallet AND this provider on BNB Chain: `switchChain` alone left the provider on Polygon, so viem
+      // refused the transfer ("chain mismatch") until a retry (lib/wallet/evmChain).
+      const walletWithSwitch = wallet as { chainId?: string; switchChain?: (chainId: number) => Promise<void> };
+      if (typeof walletWithSwitch.switchChain !== "function") {
+        throw new Error(
+          "Cannot switch chain. Switch your wallet to BNB Smart Chain (56) and try again.",
+        );
       }
+      const moved = await moveToChain(bsc.id, {
+        wallet: walletWithSwitch as { chainId?: string; switchChain: (chainId: number) => Promise<void> },
+        provider: provider as Eip1193,
+        chainName: "BNB Smart Chain",
+      });
+      if (!moved.ok) throw new Error(moved.error);
 
       const client = createWalletClient({
         account: eoaAddress as `0x${string}`,
@@ -1391,8 +1392,10 @@ export default function DepositWithdrawModal({
 
   /* ---------- Polymarket ---------- */
   const polymarketDeposit = !safeAddr ? (
-    isWalletsLoading ? (
+    isWalletsLoading || isPolymarketWalletLoading ? (
       <DwLoading label="Setting up your wallet" />
+    ) : eoaAddress && polymarketWalletError ? (
+      <DwError>Couldn&apos;t look up your Polymarket wallet. Check your connection and open this again.</DwError>
     ) : (
       <DwNote>
         Please connect your wallet to view deposit addresses. If you just

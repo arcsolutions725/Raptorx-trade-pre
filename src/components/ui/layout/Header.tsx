@@ -10,6 +10,7 @@ import AccountModal from "@/components/ui/modal/AccountModal";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import DepositWithdrawModal from "@/components/ui/modal/DepositWithdrawModal";
 import MarketInfoModal from "@/components/ui/modal/MarketInfoModal";
+import TradingPopupProviders from "@/providers/TradingPopupProviders";
 import type { OrdersTabKey } from "@/components/ui/modal/accountUi";
 import { DailyTasksPopup } from "@/components/leaderboard/DailyTaskPopup";
 import { LeaderboardModal } from "@/components/leaderboard/LeaderboradModal";
@@ -700,28 +701,30 @@ export default function RexHeader({
         onClose={() => setShowLoginModal(false)}
       />
 
-      <DepositWithdrawModal
-        isOpen={showDepositModal}
-        onClose={() => setShowDepositModal(false)}
-        initialMode={depositMode}
-        defaultPlatform={
-          pathname.startsWith("/rexmarkets/kalshi")
-            ? "kalshi"
-            : pathname.startsWith("/rexmarkets/limitless")
-              ? "limitless"
-              : pathname.startsWith("/rexmarkets/myriad")
-                ? "myriad"
-                : pathname.startsWith("/rexmarkets/predict-fun")
-                  ? "predictfun"
-                  : "polymarket"
-        }
-      />
+      <TradingPopupProviders active={showDepositModal || showPolymarketModal}>
+        <DepositWithdrawModal
+          isOpen={showDepositModal}
+          onClose={() => setShowDepositModal(false)}
+          initialMode={depositMode}
+          defaultPlatform={
+            pathname.startsWith("/rexmarkets/kalshi")
+              ? "kalshi"
+              : pathname.startsWith("/rexmarkets/limitless")
+                ? "limitless"
+                : pathname.startsWith("/rexmarkets/myriad")
+                  ? "myriad"
+                  : pathname.startsWith("/rexmarkets/predict-fun")
+                    ? "predictfun"
+                    : "polymarket"
+          }
+        />
 
-      <MarketInfoModal
-        isOpen={showPolymarketModal}
-        onClose={() => setShowPolymarketModal(false)}
-        initialTab={ordersTab}
-      />
+        <MarketInfoModal
+          isOpen={showPolymarketModal}
+          onClose={() => setShowPolymarketModal(false)}
+          initialTab={ordersTab}
+        />
+      </TradingPopupProviders>
 
       <DailyTasksPopup
         userId={rewardsUserId}

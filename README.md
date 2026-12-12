@@ -143,7 +143,7 @@ RaptorX is an advanced AI-powered trading intelligence platform designed for cry
    COINGECKO_API_KEY="your_coingecko_key"
    
    # Blockchain RPC URLs (optional, defaults provided)
-   POLYGON_RPC_URL="your_polygon_rpc_url"
+   NEXT_PUBLIC_POLYGON_RPC_URL="your_polygon_rpc_url"  # default: polygon-bor-rpc.publicnode.com, then polygon.drpc.org
    ```
 
 4. **Set up the database**
