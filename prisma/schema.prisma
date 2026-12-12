@@ -21,7 +21,9 @@ model User {
 
   // X (Twitter) account linked through Privy (log in with X, or "Connect X" later), read from Privy on the
   // server (POST /api/user/x), never from the browser. Shown on the profile and the leaderboard.
-  xUserId     String?   @unique
+  // not @unique: db push won't add a unique rule without --accept-data-loss. One X account per row is kept by
+  // Privy (one login per X account) and POST /api/user/x (clears a stale row holding it).
+  xUserId     String?
   xUsername   String?
   xName       String?
   xAvatarUrl  String?
@@ -87,6 +89,7 @@ model User {
   portfolioSnapshots PortfolioSnapshot[]
   referralCodeAliases ReferralCodeAlias[]
 
+  @@index([xUserId])
   @@map("users")
 }
 
