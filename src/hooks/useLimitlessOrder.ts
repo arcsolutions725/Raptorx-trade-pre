@@ -10,6 +10,7 @@
  *   4. build + sign the EIP-712 order (lib/limitless/order.ts) -> POST /api/limitless/orders
  *   5. a wrong legacy fee rate (FEE_RATE_MISMATCH) -> sign once more with Limitless's rate
  *   6. a market order held by the taker delay (DELAYED) -> read its status once it is released
+ *   7. something filled -> RaptorX's fee in USDC from the wallet (lib/tradeFee; buys keep it out of the amount)
  */
 import { useCallback, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,8 +26,11 @@ import {
 } from "viem";
 import { base } from "viem/chains";
 import { BASE_RPC_URL } from "@/constants/api";
+import { USDC_BASE_ADDRESS, USDC_BASE_DECIMALS } from "@/constants/tokens";
 import { useWallet } from "@/contexts/WalletContext";
 import { moveToChain, type Eip1193 } from "@/lib/wallet/evmChain";
+import { buyOrderBudget, tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { payTradeFee, type TradeFeeResult } from "@/lib/tradeFee/pay";
 import {
   LIMITLESS_FILLED_STATUSES,
   LIMITLESS_ROUTES,
@@ -193,10 +197,12 @@ export type LimitlessTradeOutcome =
       filledUsd: number | null;
       filledShares: number | null;
       amounts: LimitlessOrderAmounts;
+      /** RaptorX's fee on what filled. */
+      fee: TradeFeeResult;
     }
   | { ok: false; error: string; code?: LimitlessErrorCode | "CANCELLED" };
 
-export type LimitlessTradeStep = "idle" | "network" | "account" | "approve" | "sign" | "submit";
+export type LimitlessTradeStep = "idle" | "network" | "account" | "approve" | "sign" | "submit" | "fee";
 
 export function useLimitlessOrder() {
   const { wallets } = useWallets();
@@ -208,10 +214,14 @@ export function useLimitlessOrder() {
     async (input: LimitlessTradeInput): Promise<LimitlessTradeOutcome> => {
       if (!eoaAddress || !ethersSigner) return { ok: false, error: "Connect your wallet to trade." };
       const address = eoaAddress;
+      // a buy's amount covers the order and RaptorX's fee on it
+      const feeCfg = tradeFeeConfig();
+      const orderUsd =
+        input.side === "BUY" && input.usd !== undefined && feeCfg ? buyOrderBudget(input.usd, feeCfg.bps) : input.usd;
       const amountsResult = orderAmounts({
         side: input.side,
         orderType: input.orderType,
-        usd: input.usd,
+        usd: orderUsd,
         shares: input.shares,
         sharesBalance: input.sharesBalance,
         price: input.price,
@@ -342,7 +352,26 @@ export function useLimitlessOrder() {
               : input.orderType === "GTC" && settlementStatus !== "CANCELED"
                 ? "resting"
                 : "not_filled";
-        return { ok: true, orderId, state, filledUsd, filledShares, amounts };
+
+        // 7. RaptorX's fee on what filled (a market buy fills all or nothing; a sale's USDC can land a moment later)
+        const feeNotional =
+          state !== "filled"
+            ? 0
+            : (filledUsd ?? (input.side === "BUY" && input.orderType === "FOK" ? (orderUsd ?? 0) : 0));
+        let raptorFee: TradeFeeResult = { status: "off" };
+        if (feeNotional > 0 && feeCfg) {
+          setStep("fee");
+          raptorFee = await payTradeFee({
+            signer: ethersSigner,
+            chainId: base.id,
+            gasToken: "ETH",
+            token: input.usdc?.startsWith("0x") ? input.usdc : USDC_BASE_ADDRESS,
+            decimals: USDC_BASE_DECIMALS,
+            notionalUsd: feeNotional,
+            waitForFundsMs: input.side === "SELL" ? 20_000 : 0,
+          });
+        }
+        return { ok: true, orderId, state, filledUsd, filledShares, amounts, fee: raptorFee };
       } catch (e) {
         const { error, cancelled } = walletErrorText(e);
         return { ok: false, error, ...(cancelled ? { code: "CANCELLED" as const } : {}) };

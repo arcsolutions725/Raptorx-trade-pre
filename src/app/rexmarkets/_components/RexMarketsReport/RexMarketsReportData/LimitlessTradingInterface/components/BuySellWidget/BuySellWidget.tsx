@@ -17,7 +17,10 @@ import { buyCashNeededRaw, maxBuySpend, toRaw, type LimitlessVenue } from "@/lib
 import {
   showSuccessNotification,
   showErrorNotification,
+  showInfoNotification,
 } from "@/components/ui/notification";
+import { minBuyBudget, tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { unpaidFeeText } from "@/lib/tradeFee/pay";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import {
@@ -25,6 +28,7 @@ import {
   PriceWell,
   SideSeg,
   TicketHead,
+  TradeFeeNote,
   YesNoPair,
 } from "../../../shared/marketUi";
 
@@ -86,7 +90,12 @@ const STEP_LABEL: Record<Exclude<LimitlessTradeStep, "idle">, string> = {
   approve: "Approving…",
   sign: "Sign in your wallet…",
   submit: "Placing order…",
+  fee: "Confirm the RaptorX fee…",
 };
+
+/** A buy's amount also covers RaptorX's fee (lib/tradeFee), so Limitless's minimum order needs a little more. */
+const FEE = tradeFeeConfig();
+const MIN_BUY_USD = FEE ? minBuyBudget(LIMITLESS_MIN_ORDER_USD, FEE.bps) : LIMITLESS_MIN_ORDER_USD;
 
 /** Shares as an input string (up to 6 decimals, no trailing zeros). */
 const sharesInput = (n: number) => (n > 0 ? String(Math.floor(n * 1e6) / 1e6) : "0");
@@ -242,10 +251,10 @@ export default function BuySellWidget({
     }
 
     if (activeTab === "buy") {
-      if (sizeNum < LIMITLESS_MIN_ORDER_USD) {
+      if (sizeNum < MIN_BUY_USD) {
         showErrorNotification(
           "Minimum order",
-          `Min. amount is $${LIMITLESS_MIN_ORDER_USD} USDC. Set amount to at least $${LIMITLESS_MIN_ORDER_USD}.`
+          `Min. amount is $${MIN_BUY_USD} USDC. Set amount to at least $${MIN_BUY_USD}.`
         );
         return;
       }
@@ -316,6 +325,7 @@ export default function BuySellWidget({
       venue: "limitless",
       filled,
     });
+    if (result.fee.status === "unpaid") showInfoNotification("RaptorX fee not paid", unpaidFeeText(result.fee));
     setSize("");
     setLimitPrice("");
     if (activeTab === "buy" && onBuyClick) onBuyClick(selectedOutcome);
@@ -354,7 +364,7 @@ export default function BuySellWidget({
   // No separate "Initialize trading" step (owner, 2026-12-08): Buy / Sell sets up the wallet's Limitless account
   // and approvals when needed and places the order in the same click (useLimitlessOrder).
   const buyAmount = parseFloat(size) || 0;
-  const isBelowMinBuy = activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD;
+  const isBelowMinBuy = activeTab === "buy" && buyAmount < MIN_BUY_USD;
   const tradingOpen = tradingConfigured && !tradingPaused;
   const isTradeDisabled = isSubmitting || (!!tradingStatus && !tradingOpen)
     ? true
@@ -388,8 +398,8 @@ export default function BuySellWidget({
     ? step !== "idle"
       ? STEP_LABEL[step]
       : "Submitting…"
-    : activeTab === "buy" && buyAmount < LIMITLESS_MIN_ORDER_USD
-      ? `Minimum: $${LIMITLESS_MIN_ORDER_USD} USDC`
+    : activeTab === "buy" && buyAmount < MIN_BUY_USD
+      ? `Minimum: $${MIN_BUY_USD} USDC`
       : !authenticated
         ? activeTab === "buy"
           ? "Place order"
@@ -498,7 +508,7 @@ export default function BuySellWidget({
       />
       {activeTab === "buy" && (
         <p className="mk-note">
-          Min. amount is <b>${LIMITLESS_MIN_ORDER_USD}</b>
+          Min. amount is <b>${MIN_BUY_USD}</b>
         </p>
       )}
 
@@ -546,6 +556,7 @@ export default function BuySellWidget({
       >
         {primaryButtonLabel}
       </button>
+      <TradeFeeNote side={activeTab} />
 
       <LoginModal
         isOpen={showLoginModal}

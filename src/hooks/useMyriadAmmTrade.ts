@@ -17,6 +17,8 @@ import {
   sendBscTransactionWithViemWallet,
 } from "@/lib/myriad/bscWalletTx";
 import { resolveAmmSellShareHumanForQuote } from "@/lib/myriad/resolveAmmSellShareAmount";
+import { buyOrderBudget, tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { payTradeFee, type TradeFeeResult } from "@/lib/tradeFee/pay";
 
 export type MyriadAmmTradeParams = {
   /** Fallback when `marketId` + `networkId` are not both set (Myriad: use slug XOR id+network). */
@@ -43,12 +45,16 @@ export type MyriadAmmTradeParams = {
   collateralDecimals?: number;
   /** Portfolio “available” for this outcome — caps / trims near-max sells (API `tokenId` is not ERC1155 id). */
   availableSharesCeiling?: number | null;
+  /** Sell: shares × shown price, for RaptorX's fee when the quote has no `value`. */
+  estimatedProceedsUsd?: number;
 };
 
 export type MyriadAmmTradeResult = {
   success: boolean;
   txHash?: string;
   error?: string;
+  /** RaptorX's fee on the trade (lib/tradeFee). */
+  fee?: TradeFeeResult;
 };
 
 type QuoteApiResponse = {
@@ -106,11 +112,15 @@ export function useMyriadAmmTrade(ethersSigner: providers.JsonRpcSigner | null) 
       const slip = params.slippage ?? 0.02;
       if (Number.isFinite(slip)) body.slippage = slip;
 
+      // a buy's amount covers the trade and RaptorX's fee on it (lib/tradeFee)
+      const feeCfg = tradeFeeConfig();
       if (params.action === "buy") {
-        const v = params.value;
-        if (v == null || !Number.isFinite(v) || v <= 0) {
+        const typed = params.value;
+        if (typed == null || !Number.isFinite(typed) || typed <= 0) {
           return { success: false, error: "Invalid buy amount" };
         }
+        const v = feeCfg ? buyOrderBudget(typed, feeCfg.bps) : typed;
+        if (v <= 0) return { success: false, error: "Invalid buy amount" };
         body.value = v;
       } else {
         const sh = params.shares;
@@ -164,7 +174,7 @@ export function useMyriadAmmTrade(ethersSigner: providers.JsonRpcSigner | null) 
             params.collateralDecimals != null && Number.isFinite(params.collateralDecimals)
               ? Math.floor(params.collateralDecimals)
               : 18;
-          const req = params.value ?? 0;
+          const req = typeof body.value === "number" ? body.value : 0;
           const quoted =
             typeof data.value === "number" && Number.isFinite(data.value) && data.value > 0
               ? data.value
@@ -212,7 +222,26 @@ export function useMyriadAmmTrade(ethersSigner: providers.JsonRpcSigner | null) 
           const receipt = await tx.wait(1);
           txHash = receipt?.transactionHash ?? tx.hash;
         }
-        return { success: true, txHash };
+
+        // RaptorX's fee: on the collateral spent (buy) or received (sale, already in the wallet: the trade confirmed)
+        let fee: TradeFeeResult = { status: "off" };
+        const quotedValue = typeof data.value === "number" && Number.isFinite(data.value) && data.value > 0 ? data.value : 0;
+        const notional =
+          params.action === "buy"
+            ? quotedValue || (typeof body.value === "number" ? body.value : 0)
+            : quotedValue || (params.estimatedProceedsUsd ?? 0);
+        if (feeCfg && notional > 0 && params.collateralTokenAddress?.startsWith("0x")) {
+          fee = await payTradeFee({
+            signer: ethersSigner,
+            chainId: MYRIAD_ORDER_BOOK_CHAIN_ID,
+            gasToken: "BNB",
+            token: params.collateralTokenAddress,
+            decimals: params.collateralDecimals ?? 18,
+            notionalUsd: notional,
+            waitForFundsMs: params.action === "sell" ? 10_000 : 0,
+          });
+        }
+        return { success: true, txHash, fee };
       } catch (e) {
         let msg = formatMyriadTradeError(e);
         if (

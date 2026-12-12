@@ -22,7 +22,10 @@ import { MYRIAD_CONDITIONAL_TOKENS_BSC } from "@/lib/myriad/myriadBscConditional
 import { myriadBscPublicClient } from "@/lib/myriad/bscPublicClient";
 import { formatMyriadTradeError } from "@/lib/myriad/formatMyriadTradeError";
 import { myriadSessions } from "@/lib/myriad/session";
+import { isMyriadOrderOpen, parseMyriadOrdersListPayload } from "@/lib/myriad/parseMyriadModalApi";
 import { useMyriadBscWallet } from "@/hooks/useMyriadBscWallet";
+import { tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { payTradeFee, type TradeFeeResult } from "@/lib/tradeFee/pay";
 
 export type MyriadTimeInForce = "GTC" | "GTD" | "FOK" | "FAK";
 
@@ -57,6 +60,8 @@ export type MyriadPlaceOrderParams = {
   collateralTokenAddress?: string;
   /** Buy orders: taker fee (bps) at this price, so the allowance covers notional + fee. */
   takerFeeBps?: number;
+  /** The collateral's decimals (18 on BNB Chain), for RaptorX's fee. */
+  collateralDecimals?: number;
 };
 
 export type MyriadPlaceOrderResult = {
@@ -65,8 +70,53 @@ export type MyriadPlaceOrderResult = {
   status?: string;
   /** Shares actually sent (a sell is capped at the wallet's on-chain balance). */
   amountWei?: string;
+  /** What filled right away, in collateral (null: unknown). The rest rests on the book. */
+  filledUsd?: number | null;
+  /** RaptorX's fee on what filled (lib/tradeFee). */
+  fee?: TradeFeeResult;
   error?: string;
 };
+
+const WAD = BigInt(10) ** BigInt(18);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * How many shares of a just-placed order filled: from the POST answer when it says filled, else the wallet's
+ * order list read back for a few seconds (orders are priced through the book, so they usually match at once).
+ */
+async function readMyriadFill(
+  trader: string,
+  orderHash: string | undefined,
+  status: string | undefined,
+  amountWei: string,
+): Promise<bigint | null> {
+  if (/^filled$/i.test(status ?? "")) return BigInt(amountWei);
+  if (!orderHash) return null;
+  const params = new URLSearchParams({
+    trader,
+    network_id: String(MYRIAD_ORDER_BOOK_CHAIN_ID),
+    limit: "20",
+    page: "1",
+  });
+  let filled: bigint | null = null;
+  for (let i = 0; i < 3; i++) {
+    await sleep(1_500);
+    try {
+      const res = await myriadSessions().authedFetch(trader, `/api/myriad/orders?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) continue;
+      const row = parseMyriadOrdersListPayload(await res.json()).find(
+        (o) => o.orderHash.toLowerCase() === orderHash.toLowerCase(),
+      );
+      if (!row) continue;
+      filled = BigInt(row.filledAmountWei || "0");
+      if (row.status.toLowerCase() === "filled" && filled === BigInt(0)) filled = BigInt(row.amountWei || amountWei);
+      if (!isMyriadOrderOpen(row) || filled >= BigInt(amountWei)) break;
+    } catch {
+      /* read again */
+    }
+  }
+  return filled;
+}
 
 const erc1155BalanceAbi = parseAbi(["function balanceOf(address account, uint256 id) view returns (uint256)"]);
 
@@ -239,11 +289,35 @@ export function useMyriadOrder(ethersSigner: providers.JsonRpcSigner | null) {
         if (!res.ok) {
           throw new Error(data?.error || `Order failed (${res.status})`);
         }
+
+        // RaptorX's fee on what filled now (at the order's price); a part left on the book isn't charged
+        let filledUsd: number | null = null;
+        let fee: TradeFeeResult = { status: "off" };
+        const token = params.collateralTokenAddress?.trim();
+        if (tradeFeeConfig() && token?.startsWith("0x")) {
+          const filledWei = await readMyriadFill(traderAddress, data.orderHash, data.status, amountWei);
+          if (filledWei !== null) {
+            filledUsd = Number((filledWei * BigInt(priceWei)) / WAD) / 1e18;
+            if (filledUsd > 0) {
+              fee = await payTradeFee({
+                signer: ethersSigner,
+                chainId: MYRIAD_ORDER_BOOK_CHAIN_ID,
+                gasToken: "BNB",
+                token,
+                decimals: params.collateralDecimals ?? 18,
+                notionalUsd: filledUsd,
+                waitForFundsMs: params.side === 1 ? 20_000 : 0,
+              });
+            }
+          }
+        }
         return {
           success: true,
           orderHash: data.orderHash,
           status: data.status,
           amountWei,
+          filledUsd,
+          fee,
         };
       } catch (e) {
         const err = e instanceof Error ? e : new Error("Order failed");

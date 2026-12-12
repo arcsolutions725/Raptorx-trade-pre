@@ -432,6 +432,21 @@ Deposit Wallet, or the Safe the old integration made). Our builder key only sign
 | `LIMITLESS_API_TOKEN_ID`, `LIMITLESS_API_TOKEN_SECRET` | for Limitless trading | Limitless partner API token (scopes trading, account_creation, delegated_signing) |
 | `MYRIAD_API_KEY`, `MYRIAD_API_SECRET` | key yes, secret advised | Myriad API key; with the secret the key is HMAC-signed, as Myriad requires since its auth change |
 | `NEXT_PUBLIC_KALSHI_BUYS_OPEN` | optional | `true` shows Kalshi buys again (paused while DFlow returns no buy routes) |
+| `NEXT_PUBLIC_PREDICTION_FEE_RECIPIENT` | for a fee | RaptorX's fee wallet (`0x` address) for Limitless, Myriad and Predict.fun trades. No fee until it is set. Add it as Config (public), not Secret; redeploy after changing it |
+| `NEXT_PUBLIC_PREDICTION_FEE_BPS` | optional | That fee's rate: 100 = 1% (the default), at most 300 |
+
+**RaptorX's trading fee.**
+- **Polymarket** uses its builder fee. Set the rates on polymarket.com → Settings → Builders: at most 1% on orders
+  that fill at once and 0.5% on limit orders that wait on the book. A rate change takes effect 3 days after it is
+  scheduled, and the rate can change once every 7 days. Polymarket pays the fees daily to the wallet that owns the
+  builder profile; `NEXT_PUBLIC_PREDICTION_FEE_RECIPIENT` doesn't apply.
+- **Limitless, Myriad and Predict.fun** have no fee field of their own (`src/lib/tradeFee/`).
+  - After an order fills, the trader's wallet sends the fee to `NEXT_PUBLIC_PREDICTION_FEE_RECIPIENT`. It is one
+    extra wallet confirmation, in USDC on Base for Limitless and in the market's stablecoin on BNB Chain for the
+    other two.
+  - On a buy the fee comes out of the amount typed. On a sale it comes out of what the sale brings in.
+  - The fee covers only what fills right away. A limit order that rests on the book and fills later isn't charged.
+  - A fee that couldn't be sent is added to that wallet's next fee on the same device.
 
 Polymarket's unverified builder tier pays network fees for 100 relayer transactions a day across all users (a new
 user's first trade uses 2, each claim or withdrawal 1). Apply for the Verified tier at builder@polymarket.com.

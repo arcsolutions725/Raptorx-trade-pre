@@ -15,11 +15,19 @@ import { useMyriadPortfolioShares } from "@/hooks/useMyriadPortfolioShares";
 import {
   showSuccessNotification,
   showErrorNotification,
+  showInfoNotification,
 } from "@/components/ui/notification";
+import { buyOrderBudget, tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { unpaidFeeText, type TradeFeeResult } from "@/lib/tradeFee/pay";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import { showTradeCard } from "@/lib/tradeCard";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { AmountField, PriceWell, SideSeg, TicketHead } from "../../shared/marketUi";
+import { AmountField, PriceWell, SideSeg, TicketHead, TradeFeeNote } from "../../shared/marketUi";
+
+/** The trade went through; say so when RaptorX's fee couldn't be sent (lib/tradeFee). */
+function noteUnpaidFee(fee: TradeFeeResult | undefined) {
+  if (fee?.status === "unpaid") showInfoNotification("RaptorX fee not paid", unpaidFeeText(fee));
+}
 import "@/styles/pages/market-venues-b.css";
 import { myriadLimitPriceWeiFromCents, myriadSharesToWeiString } from "@/lib/myriad/orderBookEip712";
 import { myriadBuyAmountWeiForBudget, myriadMaxSellInput, myriadTakerFeeBps } from "@/lib/myriad/orderMath";
@@ -264,8 +272,11 @@ export default function MyriadBuySellWidget({
         );
         return;
       }
-      amountWei = myriadBuyAmountWeiForBudget(priceWei, sizeInput, takerFeeBps);
-      shares = sizeInput / (price * (1 + takerFeeBps / 10_000));
+      // the amount typed also covers RaptorX's fee on the order (lib/tradeFee)
+      const fee = tradeFeeConfig();
+      const orderBudget = fee ? buyOrderBudget(sizeInput, fee.bps) : sizeInput;
+      amountWei = myriadBuyAmountWeiForBudget(priceWei, orderBudget, takerFeeBps);
+      shares = orderBudget / (price * (1 + takerFeeBps / 10_000));
     } else {
       shares = sizeInput;
       if (!isValidSize(shares)) {
@@ -316,15 +327,20 @@ export default function MyriadBuySellWidget({
         timeInForce: tif,
         collateralTokenAddress: collateralTokenAddress?.trim(),
         takerFeeBps,
+        collateralDecimals,
       });
 
       if (result.success) {
         const hashBit = result.orderHash ? `${result.orderHash.slice(0, 10)}… ` : "";
+        const filledAll = result.status?.toLowerCase() === "filled";
         showSuccessNotification(
-          "Order submitted",
-          `${hashBit}Your order is on the book until it fills. Cancel it any time under Your orders.`
+          filledAll ? "Order filled" : "Order submitted",
+          filledAll
+            ? `${activeTab === "buy" ? "Bought" : "Sold"} on Myriad.`
+            : `${hashBit}Your order is on the book until it fills. Cancel it any time under Your orders.`
         );
-        tradeCard(false);
+        tradeCard(filledAll);
+        noteUnpaidFee(result.fee);
         queryClient.invalidateQueries({ queryKey: ["myriad-orderbook"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-erc20-balance"] });
         queryClient.invalidateQueries({ queryKey: ["myriad-user-portfolio"] });
@@ -353,6 +369,7 @@ export default function MyriadBuySellWidget({
       collateralTokenAddress,
       collateralDecimals,
       availableSharesCeiling: activeTab === "sell" ? sellAvailableShares : undefined,
+      estimatedProceedsUsd: activeTab === "sell" ? sizeInput * refPrice : undefined,
     });
     if (ammResult.success) {
       showSuccessNotification(
@@ -360,6 +377,7 @@ export default function MyriadBuySellWidget({
         ammResult.txHash ? `Tx ${ammResult.txHash.slice(0, 10)}…` : "Transaction sent."
       );
       tradeCard(true);
+      noteUnpaidFee(ammResult.fee);
       queryClient.invalidateQueries({ queryKey: ["myriad-erc20-balance"] });
       queryClient.invalidateQueries({ queryKey: ["myriad-user-portfolio"] });
       queryClient.invalidateQueries({ queryKey: ["myriad-user-markets-modal"] });
@@ -593,6 +611,7 @@ export default function MyriadBuySellWidget({
                   ? `Buy ${buyCtaLabel}`
                   : "Sell"}
             </button>
+            <TradeFeeNote side={activeTab} />
           </>
         )}
       </div>

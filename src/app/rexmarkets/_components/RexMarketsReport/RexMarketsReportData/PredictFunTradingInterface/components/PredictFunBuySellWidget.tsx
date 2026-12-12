@@ -4,7 +4,9 @@ import { useState, useCallback, useMemo, useEffect, useId } from "react";
 import { showTradeCard } from "@/lib/tradeCard";
 import { formatPrice } from "@/utils/polymarketTrading";
 import { moveToChain } from "@/lib/wallet/evmChain";
-import { BigNumber } from "ethers";
+import { BigNumber, Contract } from "ethers";
+import { buyOrderBudget, minBuyBudget, tradeFeeConfig } from "@/lib/tradeFee/fee";
+import { payTradeFee, unpaidFeeText } from "@/lib/tradeFee/pay";
 import LoginModal from "@/components/ui/modal/LoginModal";
 import DepositWithdrawModal from "@/components/ui/modal/DepositWithdrawModal";
 import {
@@ -32,13 +34,14 @@ import {
 } from "@/lib/predictfun/predictFunRedeemHistory";
 import { predictFunPositionsAddressCandidates } from "@/lib/predictfun/positionsAddress";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { AmountField, TicketHead, YesNoPair } from "../../shared/marketUi";
+import { AmountField, TicketHead, TradeFeeNote, YesNoPair } from "../../shared/marketUi";
 import "@/styles/pages/market-venues-b.css";
 import type { PredictFunApiMarket, PredictFunOutcome } from "@/lib/predictfun/mapPredictFunMarketRow";
 import {
   buildPredictFunLimitOrder,
   buildPredictFunTypedData,
   hashPredictFunTypedData,
+  PREDICT_FUN_ADDRESSES_BY_CHAIN_ID,
   predictFunExchangeAddress,
   type PredictFunChainId,
 } from "@/lib/predictfun/orderEip712";
@@ -57,7 +60,12 @@ import {
   PREDICT_FUN_MARKET_SLIPPAGE_BPS,
 } from "@/lib/predictfun/predictFunMarketOrder";
 import { ensurePredictFunTradeApprovals } from "@/lib/predictfun/predictFunApprovals";
-import { predictFunSmartAccountOrNull } from "@/lib/predictfun/predictFunKernel";
+import {
+  encodePredictFunKernelExecution,
+  PREDICT_FUN_KERNEL_EXEC_MODE,
+  PREDICT_FUN_KERNEL_EXECUTE_ABI,
+  predictFunSmartAccountOrNull,
+} from "@/lib/predictfun/predictFunKernel";
 import { friendlyPredictFunError, PredictFunTxPendingError } from "@/lib/predictfun/predictFunTx";
 import {
   pollPredictFunOrderState,
@@ -109,6 +117,10 @@ function getOutcomeRawForSelected(
 
 /** Order fields that only MARKET orders carry (dev.predict.fun/trading/place-orders). */
 type MarketOrderFields = { slippageBps: string; isMinAmountOut: boolean };
+
+/** A buy's amount also covers RaptorX's fee (lib/tradeFee), so Predict.fun's 1 USDT minimum needs a little more. */
+const FEE = tradeFeeConfig();
+const MIN_BUY_USD = FEE ? minBuyBudget(PREDICT_FUN_MIN_ORDER_USD, FEE.bps) : PREDICT_FUN_MIN_ORDER_USD;
 
 /**
  * Fully wired buy/sell panel for Predict.fun. One click does everything the order needs: switch to BNB Chain, sign
@@ -542,13 +554,15 @@ export default function PredictFunBuySellWidget({
       return;
     }
 
-    if (activeTab === "buy" && n < PREDICT_FUN_MIN_ORDER_USD) {
+    if (activeTab === "buy" && n < MIN_BUY_USD - 1e-9) {
       showErrorNotification(
         "Amount too small",
-        `Minimum order size is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USD.`
+        `Minimum order size is $${MIN_BUY_USD.toFixed(2)} USD.`
       );
       return;
     }
+    // a buy's amount covers the order and RaptorX's fee on it (lib/tradeFee)
+    const orderUsd = activeTab === "buy" && FEE ? buyOrderBudget(n, FEE.bps) : n;
 
     setIsSubmitting(true);
     try {
@@ -557,7 +571,7 @@ export default function PredictFunBuySellWidget({
         isLimit && limitPrice01 != null
           ? buildPredictFunLimitOrderAmounts(
               activeTab === "buy"
-                ? { side: "buy", price01: limitPrice01, usdAmount: n, decimalPrecision: priceDecimals }
+                ? { side: "buy", price01: limitPrice01, usdAmount: orderUsd, decimalPrecision: priceDecimals }
                 : { side: "sell", price01: limitPrice01, quantityShares: n, decimalPrecision: priceDecimals }
             )
           : null;
@@ -566,7 +580,7 @@ export default function PredictFunBuySellWidget({
         const cachedBook = predictFunBookForOutcome(orderbook, selectedOutcomeIndex, priceDecimals);
         buildPredictFunMarketOrderAmounts(
           activeTab === "buy"
-            ? { side: "buy", book: cachedBook, valueUsd: n }
+            ? { side: "buy", book: cachedBook, valueUsd: orderUsd }
             : { side: "sell", book: cachedBook, shares: n }
         );
       }
@@ -584,7 +598,7 @@ export default function PredictFunBuySellWidget({
         marketFlags,
         side: activeTab,
         neededUsdtWei: BigNumber.from(
-          limitAmounts ? limitAmounts.makerAmount : predictFunUsdToWei(activeTab === "buy" ? n : 0).toString()
+          limitAmounts ? limitAmounts.makerAmount : predictFunUsdToWei(activeTab === "buy" ? orderUsd : 0).toString()
         ),
         predictAccount: smartAccount,
       });
@@ -608,7 +622,7 @@ export default function PredictFunBuySellWidget({
         const book = predictFunBookForOutcome(bookJson?.data ?? bookJson, selectedOutcomeIndex, priceDecimals);
         const m = buildPredictFunMarketOrderAmounts(
           activeTab === "buy"
-            ? { side: "buy", book, valueUsd: n, slippageBps: PREDICT_FUN_MARKET_SLIPPAGE_BPS }
+            ? { side: "buy", book, valueUsd: orderUsd, slippageBps: PREDICT_FUN_MARKET_SLIPPAGE_BPS }
             : { side: "sell", book, shares: n, slippageBps: PREDICT_FUN_MARKET_SLIPPAGE_BPS }
         );
         ({ makerAmount, takerAmount, pricePerShareWei } = m);
@@ -616,7 +630,7 @@ export default function PredictFunBuySellWidget({
         expectedUsd = m.expectedUsd;
         // a market order is sized to what the book holds
         const sharesSized = Number(m.sharesWei) / 1e18;
-        if (activeTab === "buy" && m.expectedUsd < n - 0.01) {
+        if (activeTab === "buy" && m.expectedUsd < orderUsd - 0.01) {
           bookNote = ` Only $${m.expectedUsd.toFixed(2)} was for sale on the book.`;
         } else if (activeTab === "sell" && sharesSized < n - 0.0001) {
           bookNote = ` Only ${sharesSized.toFixed(2)} shares had buyers on the book.`;
@@ -736,6 +750,35 @@ export default function PredictFunBuySellWidget({
         );
         // the trade card (designer PR #7): "placed" while it can still rest on the book
         showTradeCard({ side, usd: expectedUsd, market: title, outcome, venue: "predictfun", filled: false });
+      }
+
+      // 8. RaptorX's fee on what filled (lib/tradeFee), from the address that traded: the wallet, or its Predict
+      // account through the account's execute. A part still resting on the book isn't charged.
+      const feeNotional =
+        state.status === "FILLED" || (marketFields && filledPart > 0)
+          ? expectedUsd * (state.filledFraction ?? 1)
+          : !marketFields && state.status === "OPEN" && filledPart > 0
+            ? expectedUsd * filledPart
+            : 0;
+      if (FEE && feeNotional > 0) {
+        const fee = await payTradeFee({
+          signer,
+          chainId,
+          gasToken: "BNB",
+          token: PREDICT_FUN_ADDRESSES_BY_CHAIN_ID[chainId].USDT,
+          decimals: 18,
+          notionalUsd: feeNotional,
+          from: tradingAddress,
+          send: smartAccount
+            ? (token, data) =>
+                new Contract(smartAccount, PREDICT_FUN_KERNEL_EXECUTE_ABI, signer).execute(
+                  PREDICT_FUN_KERNEL_EXEC_MODE,
+                  encodePredictFunKernelExecution(token, data)
+                )
+            : undefined,
+          waitForFundsMs: side === "sell" ? 20_000 : 0,
+        });
+        if (fee.status === "unpaid") showInfoNotification("RaptorX fee not paid", unpaidFeeText(fee));
       }
       setSize("");
       void refetchPositions();
@@ -1035,12 +1078,13 @@ export default function PredictFunBuySellWidget({
           ? "Redeem is an on-chain transaction (BNB Chain). It needs a little BNB for the fee."
           : isLimit
             ? isBuy
-              ? `Limit orders wait on the book until they fill or you cancel them. Minimum buy is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
+              ? `Limit orders wait on the book until they fill or you cancel them. Minimum buy is $${MIN_BUY_USD.toFixed(2)} USDT.`
               : "Limit orders wait on the book until they fill or you cancel them. Minimum sell is 1 share."
             : isBuy
-              ? `Market orders fill now, up to 2% from the shown price. Minimum buy is $${PREDICT_FUN_MIN_ORDER_USD.toFixed(1)} USDT.`
+              ? `Market orders fill now, up to 2% from the shown price. Minimum buy is $${MIN_BUY_USD.toFixed(2)} USDT.`
               : "Market orders fill now, up to 2% from the shown price. Anything unfilled is cancelled."}
       </p>
+      {!redeemMode && <TradeFeeNote side={isBuy ? "buy" : "sell"} />}
     </div>
   );
 }

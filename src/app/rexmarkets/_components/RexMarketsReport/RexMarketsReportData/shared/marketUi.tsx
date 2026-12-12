@@ -10,6 +10,7 @@
 
 import "@/styles/pages/market.css";
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { formatFeeBps, tradeFeeConfig } from "@/lib/tradeFee/fee";
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { MarketThumb } from "@/app/rexmarkets/_components/RexMarketsTable/MarketDataTable/listUi";
 import { loadSize, resizeKey, saveSize, startResizeDrag } from "../../shared/dragResize";
@@ -442,6 +443,21 @@ export function YesNoPair({
         {noLabel} <span className="rx-num">{noPrice}</span>
       </button>
     </div>
+  );
+}
+
+/**
+ * RaptorX's fee under the Limitless, Myriad and Predict.fun tickets' button (lib/tradeFee). Nothing when no fee
+ * address is set. Polymarket's fee is its builder fee, shown by Polymarket.
+ */
+export function TradeFeeNote({ side }: { side: "buy" | "sell" }) {
+  const fee = tradeFeeConfig();
+  if (!fee) return null;
+  return (
+    <p className="mk-note">
+      {side === "buy" ? "Includes" : "Less"} a <b>{formatFeeBps(fee.bps)}</b> RaptorX fee, sent from your wallet once
+      the order fills.
+    </p>
   );
 }
 
