@@ -107,3 +107,7 @@
   .rx-footer .rx-dock__ring::before, .rx-header .rx-hdr-dock__ring::before { transform: translate(-50%, -50%); }
   .rx-footer .rx-dock__ico::after { opacity: 0; }
 }
+
+/* Header avatar: the X profile picture fills the gold-ringed circle (log in with X / Connect X) */
+.rx-header .rx-account-btn { overflow: hidden; padding: 0; }
+.rx-header .rx-account-btn .rx-account-btn__img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }

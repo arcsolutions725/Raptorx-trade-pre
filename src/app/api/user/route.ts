@@ -3,35 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findReferrerByCode } from "@/lib/referrals/server";
 import { isAdminEmail } from "@/lib/auth/isAdmin";
+import { GENERATED_USERNAME_ANIMALS } from "@/lib/x/profile";
 import { Prisma } from "@prisma/client";
 
 /* ----------------------------- Helpers ----------------------------- */
 
 function generateUsername(): string {
-  const animals = [
-    "Doggy",
-    "Lion",
-    "Tiger",
-    "Bear",
-    "Wolf",
-    "Fox",
-    "Eagle",
-    "Shark",
-    "Panda",
-    "Koala",
-    "Zebra",
-    "Giraffe",
-    "Rhino",
-    "Hippo",
-    "Falcon",
-    "Hawk",
-    "Raven",
-    "Phoenix",
-    "Dragon",
-    "Unicorn",
-    "Pegasus",
-    "Griffin",
-  ];
+  // shared with lib/x/profile isGeneratedUsername: logging in with X swaps such a name for the X handle
+  const animals = GENERATED_USERNAME_ANIMALS;
   const a = animals[Math.floor(Math.random() * animals.length)];
   const n = Math.floor(Math.random() * 9999) + 1;
   return `${a}${n}`;

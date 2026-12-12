@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+/** A trader's linked X account (log in with X / Connect X): picture, handle, follower count (null when unknown). */
+export type LeaderboardX = { username: string | null; followers: number | null; avatarUrl: string | null };
+
 export type LeaderboardEntry = {
   id: string;
   username: string;
@@ -11,6 +14,7 @@ export type LeaderboardEntry = {
     color: string;
     description: string;
   };
+  x: LeaderboardX | null;
 };
 
 /** The signed-in user's own place (`?userId=`), even when it is not on the requested page. */
@@ -19,9 +23,16 @@ export type LeaderboardMe = {
   username: string;
   points: number;
   rank: number;
+  x: LeaderboardX | null;
   /** The trader one place above, for "N points behind X". */
   above: { username: string; points: number } | null;
 };
+
+const X_FIELDS = { xUserId: true, xUsername: true, xAvatarUrl: true, xFollowers: true } as const;
+
+function xOf(u: { xUserId: string | null; xUsername: string | null; xAvatarUrl: string | null; xFollowers: number | null }): LeaderboardX | null {
+  return u.xUserId ? { username: u.xUsername, followers: u.xFollowers, avatarUrl: u.xAvatarUrl } : null;
+}
 
 // NEW: points-based badge rules
 function getBadgeForPoints(points: number) {
@@ -69,7 +80,7 @@ export async function GET(request: NextRequest) {
 
     // Paginated users ordered by points desc (stable tie-breakers optional)
     const users = await prisma.user.findMany({
-      select: { id: true, username: true, points: true },
+      select: { id: true, username: true, points: true, ...X_FIELDS },
       where: { points: { gt: 0 } },
       orderBy: [
         { points: "desc" },
@@ -90,6 +101,7 @@ export async function GET(request: NextRequest) {
         points: user.points,
         rank,
         badge: getBadgeForPoints(user.points),
+        x: xOf(user),
       };
     });
 
@@ -99,7 +111,7 @@ export async function GET(request: NextRequest) {
     if (userId) {
       const u = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, username: true, points: true },
+        select: { id: true, username: true, points: true, ...X_FIELDS },
       });
       if (u && u.points > 0) {
         const ahead = await prisma.user.count({
@@ -120,7 +132,7 @@ export async function GET(request: NextRequest) {
                 skip: rank - 2,
               })
             : null;
-        me = { ...u, rank, above };
+        me = { id: u.id, username: u.username, points: u.points, rank, x: xOf(u), above };
       }
     }
 

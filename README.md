@@ -418,6 +418,29 @@ Environment variables (server only unless they start with `NEXT_PUBLIC_`):
 The new database tables are added by `prisma db push` (part of `npm run build`); no existing table changes.
 Tests: `npm test` (unit, no network) and `scripts/e2e/README.md` (end to end, against a throwaway database).
 
+### Log in with X (Twitter)
+
+The login popup has "Continue with X", and the profile has "Connect X" for accounts made another way. Both go
+through Privy (`src/components/providers/XLoginProvider.tsx`), so an X login gets its Base (EVM) and Solana
+wallets like any other login.
+
+- **What gets copied.** After login, `POST /api/user/x` reads the X account from Privy on the server:
+  - the handle, name and profile picture;
+  - the follower count, from X's API.
+- **Username.** A made-up name ("Lion4821") becomes the X handle. A name the user chose is kept.
+- **Where it shows.** The profile picture, @handle and "5.2K followers" appear on the profile, the header avatar
+  and the leaderboard.
+- **Refresh.** Once a day per user (`src/lib/x/`).
+
+| Setting | Needed | What it is |
+|---|---|---|
+| Privy dashboard → Login methods → Socials → **X** | yes | Switch it on in every Privy app (production and staging). Without it the X button reports that X login isn't switched on |
+| `X_BEARER_TOKEN` | for follower counts | Bearer token of an app in the X Developer Console (pay-per-use, about $0.01 per user read). Without it the handle and picture still show and follower counts don't |
+| Privy dashboard → identity tokens | optional | Lets the server read the X account from the login token instead of calling Privy's (rate-limited) user lookup |
+
+The X columns (`xUserId`, `xUsername`, `xName`, `xAvatarUrl`, `xFollowers`, `xSyncedAt`) are added to `User` by
+`prisma db push` on deploy. All six are optional, so existing rows are untouched.
+
 ### Prediction markets
 
 Polymarket runs on `@polymarket/client` in the browser (`src/lib/polymarket/`, `src/providers/TradingProvder.tsx`,

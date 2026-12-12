@@ -16,11 +16,12 @@ import clsx from "clsx";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Crown, Users } from "lucide-react";
 import { useLeaderboard } from "@/hooks/useLeaderboard";
 import { TIERS, TierBadge, tierOf } from "@/components/rewards/tiers";
-import type { LeaderboardEntry } from "@/app/api/leaderboard/route";
+import type { LeaderboardEntry, LeaderboardX } from "@/app/api/leaderboard/route";
 import {
   AcctEmpty,
   AcctLoading,
-  animalAvatarSrc,
+  userAvatarSrc,
+  XAccountLine,
 } from "@/components/ui/modal/accountUi";
 
 export type LeaderboardView = "podium" | "table";
@@ -34,23 +35,38 @@ interface LeaderboardProps {
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-/** Avatar with the tier badge on its corner (design `av()`). */
+/** Avatar with the tier badge on its corner (design `av()`): the X picture when linked, else the animal. */
 function TierAvatar({
   username,
   points,
   size,
   decorative,
+  x,
 }: {
   username: string;
   points: number;
   size: number;
   decorative?: boolean;
+  x?: LeaderboardX | null;
 }) {
   return (
     <span className="rw-av" style={{ width: size, height: size }}>
-      <Image src={animalAvatarSrc(username)} alt="" width={size} height={size} />
+      <Image src={userAvatarSrc({ username, xAvatarUrl: x?.avatarUrl })} alt="" width={size} height={size} />
       <TierBadge tier={tierOf(points)} size={Math.round(size * 0.42)} decorative={decorative} />
     </span>
+  );
+}
+
+/** The trader's X followers (and handle when it isn't their RaptorX name already). */
+function XLine({ username, x, className }: { username: string; x?: LeaderboardX | null; className?: string }) {
+  if (!x?.username) return null;
+  return (
+    <XAccountLine
+      handle={x.username}
+      followers={x.followers}
+      hideHandle={x.username.toLowerCase() === username.toLowerCase()}
+      className={className}
+    />
   );
 }
 
@@ -58,7 +74,7 @@ function TierAvatar({
 
 type PodiumUser = Pick<
   LeaderboardEntry,
-  "id" | "username" | "points" | "rank"
+  "id" | "username" | "points" | "rank" | "x"
 >;
 
 function PodiumSpot({
@@ -80,7 +96,7 @@ function PodiumSpot({
         {user ? (
           <>
             <Image
-              src={animalAvatarSrc(user.username)}
+              src={userAvatarSrc({ username: user.username, xAvatarUrl: user.x?.avatarUrl })}
               alt=""
               width={size}
               height={size}
@@ -92,6 +108,7 @@ function PodiumSpot({
       <span className="pd__name" title={user?.username}>
         {user ? user.username : "Open spot"}
       </span>
+      {user ? <XLine username={user.username} x={user.x} className="pd__x" /> : null}
       <span className="pd__pts">{user ? fmt(user.points) : "—"}</span>
       <span className="pd__base" aria-hidden="true">
         {position}
@@ -125,8 +142,11 @@ function LeaderboardRow({
     >
       <span className="lb-row__r">{user.rank}</span>
       <span className="lb-row__u">
-        <TierAvatar username={user.username} points={user.points} size={34} />
-        <span title={user.username}>{user.username}</span>
+        <TierAvatar username={user.username} points={user.points} size={34} x={user.x} />
+        <span className="lb-row__who">
+          <span title={user.username}>{user.username}</span>
+          <XLine username={user.username} x={user.x} />
+        </span>
         {isCurrentUser && <span className="rx-badge rx-badge--gold">You</span>}
       </span>
       <span className="lb-row__tier" aria-hidden="true">
@@ -380,9 +400,10 @@ export function Leaderboard({
         {me && myTier && (
           <div className="lb-you rw-in" style={{ animationDelay: ".2s" }}>
             <span className="lb-you__rank">#{fmt(me.rank)}</span>
-            <TierAvatar username={me.username} points={me.points} size={40} decorative />
+            <TierAvatar username={me.username} points={me.points} size={40} decorative x={me.x} />
             <div className="lb-you__t">
               <b>You · {myTier.name}</b>
+              <XLine username={me.username} x={me.x} />
               {me.rank === 1 ? (
                 <span>Top of the leaderboard</span>
               ) : me.above ? (

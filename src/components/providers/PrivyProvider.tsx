@@ -8,6 +8,7 @@ import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { POLYGON_RPC_URL } from "@/constants/polymarket";
 import { BASE_RPC_URL } from "@/constants/api";
 import { ReactNode } from "react";
+import { XLoginProvider } from "@/components/providers/XLoginProvider";
 
 const SOLANA_RPC_URL =
   process.env.NEXT_PUBLIC_HELIUS_RPC_URL ||
@@ -43,7 +44,8 @@ export function PrivyProviderWrapper({ children }: PrivyProviderWrapperProps) {
             "okx_wallet",
           ],
         },
-        loginMethods: ["email", "wallet"],
+        // "twitter" = X. It must also be switched on in the Privy dashboard (Login methods → Socials → X).
+        loginMethods: ["email", "wallet", "twitter"],
         fundingMethodConfig: {
           moonpay: {
             useSandbox: true,
@@ -102,7 +104,7 @@ export function PrivyProviderWrapper({ children }: PrivyProviderWrapperProps) {
         ],
       }}
     >
-      {children}
+      <XLoginProvider>{children}</XLoginProvider>
     </PrivyProvider>
   );
 }

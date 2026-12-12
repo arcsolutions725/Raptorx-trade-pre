@@ -12,6 +12,8 @@ import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider
 import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import { AcctModal, AcctModalHead } from "@/components/ui/modal/accountUi";
+import { useXLogin } from "@/components/providers/XLoginProvider";
+import { XLogo } from "@/components/ui/XLogo";
 
 // "Or choose from all options" (Phantom's own sign-in window) under Privy login. The separate
 // "Phantom Connect · Continue with Google" row was removed.
@@ -32,6 +34,8 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
     openModal: openPhantomModal,
   } = usePhantomConnect();
   const [isConnecting, setIsConnecting] = useState(false);
+  const xLogin = useXLogin();
+  const [xStarting, setXStarting] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
   // Handle click outside
@@ -59,6 +63,17 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const handleXLogin = async () => {
+    if (!privyReady || !xLogin) return;
+    setXStarting(true);
+    try {
+      await xLogin.loginWithX(); // leaves for X; on a refusal the spinner stops
+    } catch (error) {
+      console.error("X login error:", error);
+      setXStarting(false);
+    }
+  };
 
   const handlePrivyLogin = async () => {
     if (!privyReady) return;
@@ -114,6 +129,32 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
 
       <div className="acct-modal__body">
         <ul className="wc-list">
+          {xLogin && (
+            <li>
+              {/* the browser goes to X and comes back here signed in (XLoginProvider); a new account takes
+                  the X handle and picture, and gets its Base and Solana wallets like any other login */}
+              <button
+                type="button"
+                className="wc-item"
+                onClick={handleXLogin}
+                disabled={!privyReady || isConnecting || xLogin.busy}
+                aria-busy={xStarting || undefined}
+              >
+                <span className="wc-x" aria-hidden="true">
+                  <XLogo size={18} />
+                </span>
+                <span>
+                  <b>X</b>
+                  <small>Continue with X</small>
+                </span>
+                {xStarting ? (
+                  <span className="rx-spin" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </li>
+          )}
           <li>
             <button
               type="button"

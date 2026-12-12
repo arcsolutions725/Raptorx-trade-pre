@@ -35,6 +35,8 @@ import {
   SCREENER_CHAIN_EYEBROW,
 } from "@/components/ui/layout/shellActions";
 import { markClawV5ScrollToInput } from "@/lib/clawV5/scrollIntent";
+import { xSyncDue } from "@/lib/x/profile";
+import { syncXProfile } from "@/lib/x/client";
 // Daily missions + Leaderboard buttons: phone header icons (here) and the desktop dock (Footer)
 import "@/styles/pages/shell-dock.css";
 import clsx from "clsx";
@@ -48,6 +50,13 @@ type User = {
   referralCode?: string;
   createdAt: string;
   updatedAt: string;
+  /** X account (log in with X / Connect X), copied from Privy by POST /api/user/x. */
+  xUserId?: string | null;
+  xUsername?: string | null;
+  xName?: string | null;
+  xAvatarUrl?: string | null;
+  xFollowers?: number | null;
+  xSyncedAt?: string | null;
 };
 
 interface RexHeaderProps {
@@ -202,6 +211,7 @@ export default function RexHeader({
     setShowLoginModal(true);
   };
 
+  const xSyncingRef = useRef(false);
   const fetchUser = useCallback(async () => {
     if (!authenticated) {
       setCurrentUser(null);
@@ -249,7 +259,20 @@ export default function RexHeader({
       });
       if (res.ok) {
         const data = await res.json();
-        setCurrentUser(data.user as User);
+        const user = data.user as User;
+        setCurrentUser(user);
+        // X handle, picture and followers: after an X login or "Connect X", and once a day after that
+        const xSubject = (privyUser as { twitter?: { subject?: string } | null } | null)?.twitter?.subject ?? null;
+        if (privyId && !xSyncingRef.current && xSyncDue(xSubject, user, Date.now())) {
+          xSyncingRef.current = true;
+          void syncXProfile<User>()
+            .then((synced) => {
+              if (synced) setCurrentUser(synced);
+            })
+            .finally(() => {
+              xSyncingRef.current = false;
+            });
+        }
       } else {
         setCurrentUser(null);
       }
@@ -659,7 +682,16 @@ export default function RexHeader({
                   aria-label="Account and referrals"
                   aria-haspopup="dialog"
                 >
-                  {accountInitials ? (
+                  {currentUser?.xAvatarUrl ? (
+                    // the X profile picture (log in with X / Connect X)
+                    <Image
+                      src={currentUser.xAvatarUrl}
+                      alt=""
+                      width={40}
+                      height={40}
+                      className="rx-account-btn__img"
+                    />
+                  ) : accountInitials ? (
                     <span aria-hidden="true">{accountInitials}</span>
                   ) : (
                     <User className="size-5" aria-hidden="true" />

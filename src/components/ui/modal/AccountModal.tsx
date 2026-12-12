@@ -37,6 +37,7 @@ import {
   AcctTabs,
   ProfileDetails,
   ProfileHero,
+  ConnectXButton,
   PortfolioLink,
   ProfileLinks,
   type OrdersTabKey,
@@ -53,6 +54,11 @@ type User = {
   referralCode?: string;
   createdAt: string;
   updatedAt: string;
+  /** X account (log in with X / Connect X): POST /api/user/x */
+  xUserId?: string | null;
+  xUsername?: string | null;
+  xAvatarUrl?: string | null;
+  xFollowers?: number | null;
 };
 
 interface AccountModalProps {
@@ -419,8 +425,16 @@ export default function AccountModal({
                     username={currentUser.username}
                     points={currentUser.points}
                     rank={myRank}
+                    avatarUrl={currentUser.xAvatarUrl}
+                    x={
+                      currentUser.xUserId
+                        ? { username: currentUser.xUsername ?? null, followers: currentUser.xFollowers ?? null }
+                        : null
+                    }
                   />
                   <TierClimb points={currentUser.points} />
+                  {/* Privy accounts without X can link it (a Phantom-only login can't) */}
+                  {!currentUser.xUserId && currentUser.privyId ? <ConnectXButton /> : null}
                   <PortfolioLink onNavigate={onClose} />
                   <ProfileLinks onNavigate={onClose} />
                   <ProfileDetails

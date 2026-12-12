@@ -92,6 +92,8 @@
 .rx-acct .pd__p--3 { --m1: #C9733A; --m2: #FFD2AE; --m3: #7A3A14; --mg: rgba(214,120,60,.32); }
 .rx-acct .pd__crown { position: absolute; top: -30px; left: 50%; margin-left: -16px; color: #FFD15C; filter: drop-shadow(0 0 8px rgba(255,184,0,.8)); animation: rw-crown 2.4s ease-in-out infinite; }
 .rx-acct .pd__name { max-width: 100%; font-size: 13px; font-weight: 600; color: var(--rx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* X followers under a podium name (account.css .rx-xline) */
+.rx-acct .pd__x { justify-content: center; margin-top: -2px; }
 .rx-acct .pd__pts { font-family: var(--rx-mono); font-size: 16px; font-weight: 600; color: var(--rx-text); }
 .rx-acct .pd__p--1 .pd__pts { font-size: 20px; color: var(--rx-gold-hi); }
 .rx-acct .pd__badge { font-size: 11px; color: var(--rx-text-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -124,6 +126,9 @@
 .rx-acct .lb-row__u { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; font-weight: 500; color: var(--rx-text); }
 .rx-acct .lb-row__u > span:not(.rx-badge):not(.rw-av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-acct .lb-row__u .rx-badge { flex-shrink: 0; }
+/* name, and the X followers line under it */
+.rx-acct .lb-row__u > .lb-row__who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rx-acct .lb-row__who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rx-acct .lb-row__tier { font-size: 12px; color: var(--rx-text-3); white-space: nowrap; }
 .rx-acct .lb-row__p { font-family: var(--rx-mono); font-size: 14px; font-weight: 600; color: var(--rx-up); text-align: right; min-width: 84px; }
 .rx-acct .lb-row--1 .lb-row__r, .rx-acct .lb-row--2 .lb-row__r, .rx-acct .lb-row--3 .lb-row__r { font-weight: 700; }

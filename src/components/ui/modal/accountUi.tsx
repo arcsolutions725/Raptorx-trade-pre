@@ -15,6 +15,7 @@ import "@/styles/pages/rewards.css";
 import {
   useEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
   type RefObject,
@@ -26,6 +27,9 @@ import Link from "next/link";
 import { ArrowRight, Check, Clock, Copy, FileText, List, Share2, Wallet, X } from "lucide-react";
 import { TierBadge, tierOf } from "@/components/rewards/tiers";
 import { ACCOUNT_HUB, TRADE_HISTORY_HREF } from "@/lib/appRoutes";
+import { useXLogin } from "@/components/providers/XLoginProvider";
+import { XLogo } from "@/components/ui/XLogo";
+import { followersLabel } from "@/lib/x/profile";
 
 /* ---------------- modal shell ---------------- */
 
@@ -238,6 +242,71 @@ export function animalAvatarSrc(username: string): string {
   return `/images/avatars/${ANIMALS[h % ANIMALS.length]}.webp`;
 }
 
+/** The X profile picture when the account has one (log in with X / Connect X), else the animal avatar. */
+export function userAvatarSrc(user: { username: string; xAvatarUrl?: string | null }): string {
+  return user.xAvatarUrl || animalAvatarSrc(user.username);
+}
+
+/** "@handle · 5.2K followers" with the X mark, linking to the X profile. */
+export function XAccountLine({
+  handle,
+  followers,
+  hideHandle,
+  className,
+}: {
+  handle: string;
+  followers?: number | null;
+  /** Only the follower count (the name above already is the handle). Nothing when the count is unknown. */
+  hideHandle?: boolean;
+  className?: string;
+}) {
+  const label = followersLabel(followers);
+  if (hideHandle && !label) return null;
+  return (
+    <a
+      className={clsx("rx-xline", className)}
+      href={`https://x.com/${encodeURIComponent(handle)}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`@${handle} on X`}
+      aria-label={`@${handle} on X${label ? `, ${label}` : ""}`}
+    >
+      <XLogo size={11} />
+      {hideHandle ? null : <span className="rx-xline__h">@{handle}</span>}
+      {label ? <span className="rx-xline__f">{hideHandle ? label : `· ${label}`}</span> : null}
+    </a>
+  );
+}
+
+/** For accounts without X: link it, so the handle, picture and followers show on the profile and leaderboard. */
+export function ConnectXButton() {
+  const xLogin = useXLogin();
+  const [starting, setStarting] = useState(false);
+  if (!xLogin) return null;
+  return (
+    <button
+      type="button"
+      className="rx-btn rx-btn--secondary rx-btn--block ac-link"
+      disabled={starting || xLogin.busy}
+      aria-busy={starting || undefined}
+      onClick={async () => {
+        setStarting(true);
+        try {
+          await xLogin.linkX(); // leaves for X and comes back linked
+        } catch {
+          setStarting(false);
+        }
+      }}
+    >
+      <span>
+        <XLogo size={14} />
+        Connect X: show your followers on the leaderboard
+      </span>
+      {starting ? <span className="rx-spin" aria-hidden="true" /> : <ArrowRight className="size-3.5" aria-hidden="true" />}
+    </button>
+  );
+}
+
 /* ---------------- profile ---------------- */
 
 /** Avatar with the tier badge, name, tier pill and rank, points (design account `ac-hero`). */
@@ -245,18 +314,24 @@ export function ProfileHero({
   username,
   points,
   rank,
+  avatarUrl,
+  x,
 }: {
   username: string;
   points: number;
   /** Leaderboard rank; left out while loading or when the user has no points yet. */
   rank?: number | null;
+  /** The X profile picture; the animal avatar otherwise. */
+  avatarUrl?: string | null;
+  /** The linked X account: handle and follower count (null while unknown). */
+  x?: { username: string | null; followers: number | null } | null;
 }) {
   const tier = tierOf(points);
   return (
     <div className="ac-hero acct-in">
       <span className="ac-av">
         <Image
-          src={animalAvatarSrc(username)}
+          src={userAvatarSrc({ username, xAvatarUrl: avatarUrl })}
           alt=""
           width={84}
           height={84}
@@ -265,6 +340,7 @@ export function ProfileHero({
       </span>
       <div className="ac-hero__t">
         <span className="ac-hero__name">{username}</span>
+        {x?.username ? <XAccountLine handle={x.username} followers={x.followers} /> : null}
         <div className="ac-hero__row">
           <span className="rw-tier">
             <TierBadge tier={tier} size={15} decorative />

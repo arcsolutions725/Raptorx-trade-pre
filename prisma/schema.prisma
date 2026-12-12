@@ -19,6 +19,17 @@ model User {
   ethereumWallet String?
   points    Int     @default(0)
 
+  // X (Twitter) account linked through Privy (log in with X, or "Connect X" later), read from Privy on the
+  // server (POST /api/user/x), never from the browser. Shown on the profile and the leaderboard.
+  xUserId     String?   @unique
+  xUsername   String?
+  xName       String?
+  xAvatarUrl  String?
+  /** Followers from X's API (X_BEARER_TOKEN); null when unknown. */
+  xFollowers  Int?
+  /** Last time X data was refreshed: at most once a day per user. */
+  xSyncedAt   DateTime?
+
   // TEMP: make it optional and remove @unique for first push
   referralCode String? @unique
   referredBy   String? // FK to User.id
