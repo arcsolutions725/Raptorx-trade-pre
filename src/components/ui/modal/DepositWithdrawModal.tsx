@@ -1407,9 +1407,8 @@ export default function DepositWithdrawModal({
       <div className="acct-intro">
         <h3 className="rx-h3">Deposit addresses · Polymarket</h3>
         <p>
-          Send USDC from Base (minimum ${POLYMARKET_MIN_DEPOSIT_USD}) or another supported asset
-          to these addresses. It arrives as trading cash in your Polymarket
-          wallet.
+          All three addresses go to your one Polymarket wallet. Use the one for the network you&apos;re sending
+          from, and it arrives as trading cash. USDC on Base is the cheapest way in.
         </p>
       </div>
       {isLoadingDepositAddresses ? (
@@ -1419,7 +1418,7 @@ export default function DepositWithdrawModal({
       ) : depositAddressesData?.address ? (
         <>
           <DwAddressField
-            label="EVM (Base, Ethereum, Polygon…)"
+            label="From Base, Ethereum, Polygon, Arbitrum, BNB Chain…"
             address={depositAddressesData.address.evm}
             copied={copiedAddress === "evm"}
             onCopy={() =>
@@ -1428,7 +1427,7 @@ export default function DepositWithdrawModal({
             copyLabel="Copy EVM address"
           />
           <DwAddressField
-            label="Solana (SVM)"
+            label="From Solana"
             address={depositAddressesData.address.svm}
             copied={copiedAddress === "svm"}
             onCopy={() =>
@@ -1437,7 +1436,7 @@ export default function DepositWithdrawModal({
             copyLabel="Copy Solana address"
           />
           <DwAddressField
-            label="Bitcoin"
+            label="From Bitcoin"
             address={depositAddressesData.address.btc}
             copied={copiedAddress === "btc"}
             onCopy={() =>
@@ -1445,9 +1444,11 @@ export default function DepositWithdrawModal({
             }
             copyLabel="Copy Bitcoin address"
           />
-          {depositAddressesData.note && (
-            <p className="rx-help m-0">{depositAddressesData.note}</p>
-          )}
+          {/* Polymarket's own note points at an API path ("See /supported-assets"), so it isn't shown */}
+          <p className="rx-help m-0">
+            Minimum ${POLYMARKET_MIN_DEPOSIT_USD} per deposit, a little more from Ethereum or Bitcoin. Stablecoins
+            and most major coins are accepted; anything else may not arrive.
+          </p>
         </>
       ) : (
         <DwNote>No deposit addresses available.</DwNote>

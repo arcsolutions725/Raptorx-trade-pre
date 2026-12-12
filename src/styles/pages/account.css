@@ -36,6 +36,11 @@
 .rx-acct .acct-modal__head > .rx-icon-btn { margin-left: auto; flex-shrink: 0; }
 .rx-acct .acct-modal__body { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; padding: 20px 22px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; }
 .rx-acct .acct-modal__body > * { flex-shrink: 0; }
+/* the gold scrollbar of the market pages' panes (globals.css .rexmarkets-scroll-pane-y), not the browser's grey one */
+.rx-acct .acct-modal__body { scrollbar-width: thin; scrollbar-color: #ffc000 transparent; }
+.rx-acct .acct-modal__body::-webkit-scrollbar { width: 8px; }
+.rx-acct .acct-modal__body::-webkit-scrollbar-track { background: transparent; }
+.rx-acct .acct-modal__body::-webkit-scrollbar-thumb { background-color: #ffc000; border-radius: 9999px; border: 2px solid transparent; background-clip: content-box; }
 .rx-acct .acct-modal__foot { position: relative; z-index: 1; padding: 14px 22px 20px; border-top: 1px solid var(--rx-line); }
 .rx-acct .rx-eyebrow, .rx-acct .rx-num { font-family: var(--rx-mono); }
 .rx-acct .rx-h3 { font-family: var(--rx-ui); font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: 0; margin: 0; color: var(--rx-text); }
