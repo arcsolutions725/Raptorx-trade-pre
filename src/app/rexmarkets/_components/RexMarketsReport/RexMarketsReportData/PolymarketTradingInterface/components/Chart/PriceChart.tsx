@@ -516,41 +516,18 @@ export default function PriceChart({ markets, interval }: PriceChartProps) {
   }
 
   if (!chartDataFormatted || chartDataFormatted.length === 0) {
-    const queriesWithData = marketQueries.filter((q) => q.data);
-    const queriesWithErrors = marketQueries.filter((q) => q.error);
-
+    // one plain line for people; the details go to the console (it used to print each request's raw error here)
+    const failed = marketQueries.some((q) => q.error);
+    if (failed) {
+      console.warn(
+        "[chart] Polymarket price history:",
+        marketQueries.map((q) => q.error?.message).filter(Boolean),
+      );
+    }
     return (
       <div className="mk-chart__plot mk-chart__empty">
         <span>No chart data available</span>
-        {markets.length === 0 && (
-          <small>No markets with CLOB token IDs found</small>
-        )}
-        {markets.length > 0 && (
-          <small className="rx-num">
-            Markets: {markets.length}, Loaded: {queriesWithData.length}, Errors:{" "}
-            {queriesWithErrors.length}
-          </small>
-        )}
-        {queriesWithErrors.length > 0 &&
-          queriesWithErrors.map((q, i) => (
-            <span key={i} className="mk-chart__err">
-              Error: {q.error?.message || "Unknown error"}
-            </span>
-          ))}
-        {queriesWithData.length > 0 && (
-          <>
-            <small>Data received but no points to display.</small>
-            {queriesWithData.map((q, i) => {
-              const { market, data } = q.data!;
-              return (
-                <small key={i}>
-                  {market.marketTitle}: {data.t?.length || 0} timestamps,{" "}
-                  {data.c?.length || 0} prices
-                </small>
-              );
-            })}
-          </>
-        )}
+        {failed && <small>Couldn&apos;t load the price history from Polymarket. Try again in a moment.</small>}
       </div>
     );
   }
