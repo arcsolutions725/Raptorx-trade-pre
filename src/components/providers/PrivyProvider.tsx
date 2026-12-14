@@ -54,7 +54,9 @@ export function PrivyProviderWrapper({ children }: PrivyProviderWrapperProps) {
           ],
         },
         // "twitter" = X. It must also be switched on in the Privy dashboard (Login methods → Socials → X).
-        loginMethods: ["email", "wallet", "twitter"],
+        // No "wallet": the owner removed "Continue with a wallet" from the sign-in window (2026-12-14).
+        // Linking an outside wallet to a signed-in account (linkWallet, walletList above) still works.
+        loginMethods: ["email", "twitter"],
         fundingMethodConfig: {
           moonpay: {
             useSandbox: true,
