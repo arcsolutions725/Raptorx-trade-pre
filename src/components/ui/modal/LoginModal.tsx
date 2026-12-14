@@ -8,16 +8,15 @@
 
 import { useState, useEffect, useRef } from "react";
 import { usePrivy } from "@privy-io/react-auth";
-import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import Image from "next/image";
+import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
 import { AcctModal, AcctModalHead } from "@/components/ui/modal/accountUi";
 import { useXLogin } from "@/components/providers/XLoginProvider";
 import { XLogo } from "@/components/ui/XLogo";
 
-// "Or choose from all options" (Phantom's own sign-in window) under Privy login. The separate
-// "Phantom Connect · Continue with Google" row was removed.
-const SHOW_PHANTOM_LOGIN = true;
+// Two ways in, X and Privy (owner, 2026-12-14). "Or choose from all options" (Phantom's own sign-in
+// window) was removed, as was the earlier "Phantom Connect · Continue with Google" row.
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -28,15 +27,20 @@ interface LoginModalProps {
 
 export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   const { login: privyLogin, ready: privyReady } = usePrivy();
-  const {
-    connect: phantomConnect,
-    isLoading: phantomLoading,
-    openModal: openPhantomModal,
-  } = usePhantomConnect();
   const [isConnecting, setIsConnecting] = useState(false);
   const xLogin = useXLogin();
   const [xStarting, setXStarting] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  // Back from X with the browser's back button: the page can come back from the back-forward cache still
+  // showing "Opening X…"
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setXStarting(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   // Handle click outside
   useEffect(() => {
@@ -89,29 +93,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
     }
   };
 
-  const handlePhantomConnect = async (
-    provider?: "google" | "apple" | "injected"
-  ) => {
-    setIsConnecting(true);
-    try {
-      if (provider) {
-        // Connect directly with specific provider
-        await phantomConnect(provider);
-      } else {
-        // Open Phantom's built-in modal
-        openPhantomModal();
-      }
-      // Don't close immediately - let Phantom modal handle the flow
-      // The modal will close automatically after successful connection
-    } catch (error) {
-      console.error("Phantom Connect error:", error);
-    } finally {
-      setIsConnecting(false);
-    }
-  };
-
-  const privyDisabled = !privyReady || isConnecting;
-  const phantomDisabled = phantomLoading || isConnecting;
+  const privyDisabled = !privyReady || isConnecting || xStarting;
 
   return (
     <AcctModal labelledBy="login-title" variant="plain" modalRef={modalRef}>
@@ -135,9 +117,9 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
                   the X handle and picture, and gets its Base and Solana wallets like any other login */}
               <button
                 type="button"
-                className="wc-item"
+                className={clsx("wc-item", xStarting && "is-busy")}
                 onClick={handleXLogin}
-                disabled={!privyReady || isConnecting || xLogin.busy}
+                disabled={!privyReady || isConnecting || xStarting || xLogin.busy}
                 aria-busy={xStarting || undefined}
               >
                 <span className="wc-x" aria-hidden="true">
@@ -145,7 +127,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
                 </span>
                 <span>
                   <b>X</b>
-                  <small>Continue with X</small>
+                  <small aria-live="polite">{xStarting ? "Opening X…" : "Continue with X"}</small>
                 </span>
                 {xStarting ? (
                   <span className="rx-spin" aria-hidden="true" />
@@ -158,7 +140,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
           <li>
             <button
               type="button"
-              className="wc-item"
+              className={clsx("wc-item", isConnecting && "is-busy")}
               onClick={handlePrivyLogin}
               disabled={privyDisabled}
               aria-busy={isConnecting || undefined}
@@ -177,19 +159,6 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
           </li>
         </ul>
       </div>
-
-      {SHOW_PHANTOM_LOGIN && (
-        <div className="acct-modal__foot">
-          <button
-            type="button"
-            className="rx-btn rx-btn--secondary rx-btn--block"
-            onClick={() => handlePhantomConnect()}
-            disabled={phantomDisabled}
-          >
-            Or choose from all options
-          </button>
-        </div>
-      )}
     </AcctModal>
   );
 }

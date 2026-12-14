@@ -1508,11 +1508,24 @@ export default function DepositWithdrawModal({
 
   const showGeoblock = !!eoaAddress && isPolymarketBlocked;
 
+  // the RaptorX Base wallet (the Crypto wallet tab's active one): where most users want their Polymarket cash
+  const raptorxBaseAddress =
+    cryptoWallets.wallets.find((w) => w.isActive && w.kind !== "external")?.address ??
+    cryptoWallets.wallets.find((w) => w.kind === "raptorx")?.address ??
+    eoaAddress ??
+    null;
+
   const polymarketWithdraw = (
     <>
       {showSuccess && <DwSuccess />}
       {error && showError && <DwError>{getErrorMessage()}</DwError>}
       {addressError && showError && <DwError>{addressError}</DwError>}
+      {/* Polymarket runs on Polygon, but its bridge pays withdrawals out on Base (api/polymarket/withdraw):
+          say so, or "Base address" on a Polygon market reads like a mistake */}
+      <p className="rx-help m-0">
+        Your Polymarket cash is held on Polygon. When you withdraw, it&apos;s moved to <b>Base</b> for you and
+        arrives as <b>USDC on Base</b>.
+      </p>
       <div className="rx-well dw-bal">
         <span className="rx-small">Available balance</span>
         <span className="dw-bal__v">
@@ -1534,6 +1547,7 @@ export default function DepositWithdrawModal({
         value={recipient}
         onChange={setRecipient}
         disabled={isTransferring}
+        fill={raptorxBaseAddress ? { label: "Use my RaptorX wallet", address: raptorxBaseAddress } : null}
       />
       {showGeoblock && (
         <div className="rx-raised acct-blocked" role="note">
@@ -1550,8 +1564,8 @@ export default function DepositWithdrawModal({
         </div>
       )}
       <p className="rx-help m-0">
-        Arrives as USDC on Base in about a minute. Minimum $
-        {POLYMARKET_MIN_DEPOSIT_USD}.
+        Arrives as USDC on Base in about a minute. Sending to an exchange? Choose the Base network for USDC
+        there, not Polygon. Minimum ${POLYMARKET_MIN_DEPOSIT_USD}.
       </p>
     </>
   );
@@ -1952,18 +1966,34 @@ function DwRecipientField({
   value,
   onChange,
   disabled,
+  fill,
 }: {
   label: string;
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** A one-tap fill, e.g. the user's own RaptorX wallet. */
+  fill?: { label: string; address: string } | null;
 }) {
+  const filled = !!fill && value.trim().toLowerCase() === fill.address.toLowerCase();
   return (
     <div className="rx-field">
-      <label className="rx-label" htmlFor="dw-recipient">
-        {label}
-      </label>
+      <div className="dw-field-head">
+        <label className="rx-label" htmlFor="dw-recipient">
+          {label}
+        </label>
+        {fill && !filled ? (
+          <button
+            type="button"
+            className="cw-retry"
+            onClick={() => onChange(fill.address)}
+            disabled={disabled}
+          >
+            {fill.label}
+          </button>
+        ) : null}
+      </div>
       <div className="rx-input">
         <input
           id="dw-recipient"
