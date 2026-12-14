@@ -66,6 +66,9 @@ interface AccountModalProps {
   onClose: () => void;
   currentUser: User | null;
   isLoadingUser: boolean;
+  /** Why the account couldn't be loaded; shown with "Try again" instead of the profile. */
+  userError?: string | null;
+  onRetryUser?: () => void;
   isLoggingOut: boolean;
   onLogout: () => void;
   /** No longer used by the popup: its "My orders and positions" / "Trade history" links now go to
@@ -102,6 +105,8 @@ export default function AccountModal({
   onClose,
   currentUser,
   isLoadingUser,
+  userError,
+  onRetryUser,
   isLoggingOut,
   onLogout,
   initialTab = "profile",
@@ -488,9 +493,16 @@ export default function AccountModal({
               )}
             </>
           ) : (
-            <p className="m-0 py-8 text-center text-sm text-rx-text-3">
-              User data not available
-            </p>
+            <div className="flex flex-col items-center gap-3 py-8 text-center">
+              <p className="m-0 text-sm text-rx-text-3" role="alert">
+                {userError ?? "Your account didn't load."}
+              </p>
+              {onRetryUser ? (
+                <button type="button" className="rx-btn rx-btn--secondary rx-btn--s" onClick={onRetryUser}>
+                  Try again
+                </button>
+              ) : null}
+            </div>
           )}
         </div>
       </div>

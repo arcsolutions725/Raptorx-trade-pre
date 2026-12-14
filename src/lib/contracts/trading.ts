@@ -141,6 +141,8 @@ export const API_ERROR_CODES = [
   "TOKEN_BLOCKED",
   /** 422: the transaction does not match the quote or the user's wallet. */
   "TX_MISMATCH",
+  /** 409: the same thing is already running or was just tried (e.g. converting a deposited coin). */
+  "IN_PROGRESS",
   /** 502/503: 0x, Privy or the Base RPC is unavailable; retry later. */
   "UPSTREAM_UNAVAILABLE",
   /** 500 */

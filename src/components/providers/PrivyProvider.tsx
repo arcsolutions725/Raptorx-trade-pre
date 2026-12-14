@@ -9,6 +9,15 @@ import { POLYGON_RPC_URL } from "@/constants/polymarket";
 import { BASE_RPC_URL } from "@/constants/api";
 import { ReactNode } from "react";
 import { XLoginProvider } from "@/components/providers/XLoginProvider";
+import { ORIGIN_CHAINS } from "@/lib/anyDeposit/chains";
+
+/**
+ * Networks the RaptorX wallet converts deposits from (src/lib/anyDeposit/chains.ts), besides Polygon and
+ * BNB Chain, which are listed below already. Privy's embedded wallet only sends on listed networks.
+ */
+const DEPOSIT_CHAINS = ORIGIN_CHAINS.filter((c) => c.id !== polygon.id && c.id !== 56).map((c) =>
+  addRpcUrlOverrideToChain(c.viem, c.rpcs[0]),
+);
 
 const SOLANA_RPC_URL =
   process.env.NEXT_PUBLIC_HELIUS_RPC_URL ||
@@ -101,6 +110,7 @@ export function PrivyProviderWrapper({ children }: PrivyProviderWrapperProps) {
               },
             },
           },
+          ...DEPOSIT_CHAINS,
         ],
       }}
     >

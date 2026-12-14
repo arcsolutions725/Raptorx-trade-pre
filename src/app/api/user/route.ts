@@ -8,6 +8,17 @@ import { Prisma } from "@prisma/client";
 
 /* ----------------------------- Helpers ----------------------------- */
 
+/** A unique-constraint error from Prisma (P2002). */
+function isUniqueClash(err: unknown): boolean {
+  return (err as Prisma.PrismaClientKnownRequestError)?.code === "P2002";
+}
+
+/** Which unique field clashed: Prisma gives field names (["email"]) or the index name ("users_email_key"). */
+function uniqueTarget(err: unknown): string {
+  const t = (err as Prisma.PrismaClientKnownRequestError)?.meta?.target;
+  return Array.isArray(t) ? t.join(",") : typeof t === "string" ? t : "";
+}
+
 function generateUsername(): string {
   // shared with lib/x/profile isGeneratedUsername: logging in with X swaps such a name for the X handle
   const animals = GENERATED_USERNAME_ANIMALS;
@@ -182,28 +193,26 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const where = privyId ? { privyId } : { phantomId: phantomId! };
+      const loginData = {
+        lastLoginDate: new Date(),
+        ...(isNewDay && { reportsToday: 0, queriesToday: 0 }),
+        ...(needsSolanaUpdate ? { solanaWallet } : {}),
+        ...(needsEthereumUpdate ? { ethereumWallet } : {}),
+      };
       let updated;
       try {
         updated = await prisma.user.update({
-          where: privyId ? { privyId } : { phantomId: phantomId! },
-          data: {
-            lastLoginDate: new Date(),
-            ...(isNewDay && { reportsToday: 0, queriesToday: 0 }),
-            ...(needsEmailUpdate ? { email: normalizedEmail } : {}),
-            ...(needsSolanaUpdate ? { solanaWallet } : {}),
-            ...(needsEthereumUpdate ? { ethereumWallet } : {}),
-          },
+          where,
+          data: { ...loginData, ...(needsEmailUpdate ? { email: normalizedEmail } : {}) },
         });
       } catch (err: any) {
-        // Handle potential unique constraint on email
-        if ((err as Prisma.PrismaClientKnownRequestError)?.code === "P2002") {
-          console.warn("Email unique constraint hit while updating user.");
-          return NextResponse.json(
-            { error: "This email is already in use." },
-            { status: 409 }
-          );
-        }
-        throw err;
+        if (!isUniqueClash(err) || !needsEmailUpdate) throw err;
+        // The email is already on another RaptorX account (the same email through another login method or
+        // another Privy app). Refusing used to block the whole login ("User data not available"): log in
+        // without copying the email instead.
+        console.warn(`[user] email already on another account; not copied to user ${existing.id}`);
+        updated = await prisma.user.update({ where, data: loginData });
       }
 
       const isAdmin = isAdminEmail(updated.email);
@@ -216,36 +225,47 @@ export async function POST(request: NextRequest) {
     }
 
     // Create new user (idempotent; recover on P2002)
-    const username = await generateUniqueUsername();
-    const userReferralCode = await generateUniqueReferralCode();
+    let username = await generateUniqueUsername();
+    let userReferralCode = await generateUniqueReferralCode();
+    let createEmail = normalizedEmail; // written on create (null if not provided)
     const BASE_SIGNUP_POINTS = 50;
 
-    try {
-      existing = await prisma.user.create({
-        data: {
-          ...(privyId ? { privyId } : { phantomId: phantomId! }),
-          username,
-          email: normalizedEmail, // <-- write email on create (null if not provided)
-          points: BASE_SIGNUP_POINTS,
-          referralCode: userReferralCode,
-          lastLoginDate: new Date(),
-          ...(solanaWallet ? { solanaWallet } : {}),
-          ...(ethereumWallet ? { ethereumWallet } : {}),
-        },
-      });
-    } catch (err) {
-      const isP2002 =
-        (err as Prisma.PrismaClientKnownRequestError)?.code === "P2002";
-      if (!isP2002) {
-        console.error("Error creating user:", err);
-        throw err;
+    for (let attempt = 0; attempt < 3 && !existing; attempt++) {
+      try {
+        existing = await prisma.user.create({
+          data: {
+            ...(privyId ? { privyId } : { phantomId: phantomId! }),
+            username,
+            email: createEmail,
+            points: BASE_SIGNUP_POINTS,
+            referralCode: userReferralCode,
+            lastLoginDate: new Date(),
+            ...(solanaWallet ? { solanaWallet } : {}),
+            ...(ethereumWallet ? { ethereumWallet } : {}),
+          },
+        });
+      } catch (err) {
+        if (!isUniqueClash(err)) {
+          console.error("Error creating user:", err);
+          throw err;
+        }
+        // another request created this user at the same moment
+        existing = privyId
+          ? await prisma.user.findUnique({ where: { privyId } })
+          : await prisma.user.findUnique({ where: { phantomId: phantomId! } });
+        if (existing) break;
+        const target = uniqueTarget(err);
+        if (createEmail && (/email/i.test(target) || !target)) {
+          // the email belongs to another RaptorX account (another login method or Privy app): the new
+          // account is made without it rather than failing the login
+          console.warn("[user] email already on another account; new account made without it");
+          createEmail = null;
+        } else {
+          console.warn(`[user] new account clashed on "${target}"; trying a new username and referral code`);
+          username = await generateUniqueUsername();
+          userReferralCode = await generateUniqueReferralCode();
+        }
       }
-      console.warn(
-        "Concurrent create detected (P2002). Loading existing user."
-      );
-      existing = privyId
-        ? await prisma.user.findUnique({ where: { privyId } })
-        : await prisma.user.findUnique({ where: { phantomId: phantomId! } });
     }
 
     if (!existing) {
@@ -287,8 +307,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error("User POST API error:", error);
+    // Prisma's code (e.g. P2022: a column the code expects isn't in the database yet) says what to fix
+    const code = (error as Prisma.PrismaClientKnownRequestError)?.code;
     return NextResponse.json(
-      { error: "Failed to process user data" },
+      { error: "Failed to process user data", ...(typeof code === "string" && /^P\d{4}$/.test(code) ? { code } : {}) },
       { status: 500 }
     );
   }

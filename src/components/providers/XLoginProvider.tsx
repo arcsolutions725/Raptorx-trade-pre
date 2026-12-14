@@ -14,12 +14,33 @@ type XLogin = {
 
 const XLoginContext = createContext<XLogin | null>(null);
 
-const cancelled = (e: unknown) => /denied|exited|cancel|closed/i.test(String((e as Error)?.message ?? e ?? ""));
+/** Which X flow was started, kept across the trip to X and back (the page reloads), for the error's title. */
+const FLOW_KEY = "rx:x-oauth-flow";
+type Flow = "login" | "link";
+function rememberFlow(flow: Flow) {
+  try {
+    window.sessionStorage.setItem(FLOW_KEY, flow);
+  } catch {
+    /* storage blocked: the title falls back to "Log in with X" */
+  }
+}
+function startedFlow(): Flow {
+  try {
+    return window.sessionStorage.getItem(FLOW_KEY) === "link" ? "link" : "login";
+  } catch {
+    return "login";
+  }
+}
+
+const errorText = (e: unknown) => String((e as Error)?.message ?? e ?? "");
+const cancelled = (e: unknown) => /denied|exited|cancel|closed/i.test(errorText(e));
 
 function failText(e: unknown): string {
-  const msg = String((e as Error)?.message ?? e ?? "");
-  if (/not allowed|not enabled|disabled/i.test(msg)) return "Logging in with X isn't switched on yet.";
-  if (/already linked|already exists|in use/i.test(msg)) return "That X account is already used by another RaptorX account.";
+  const msg = errorText(e);
+  if (/not allowed|not enabled|disabled|disallowed/i.test(msg)) return "Logging in with X isn't switched on yet.";
+  if (/already linked|already exists|in use|linked to another/i.test(msg)) {
+    return "That X account is already used by another RaptorX account.";
+  }
   return "X didn't finish the sign-in. Try again.";
 }
 
@@ -30,29 +51,38 @@ function failText(e: unknown): string {
  * The embedded Base (EVM) and Solana wallets are created after an X login exactly as after any other login
  * (PrivyProvider embeddedWallets createOnLogin), and the X handle, picture and followers are copied into the
  * RaptorX account by POST /api/user/x (Header).
+ *
+ * Privy keeps ONE OAuth state for both hooks, so a failed login also shows up on the link hook: errors are
+ * reported once, from that shared state, titled by the flow that was started.
  */
 export function XLoginProvider({ children }: { children: ReactNode }) {
   const login = useLoginWithOAuth({
-    onError: (e) => {
-      if (!cancelled(e)) showErrorNotification("Log in with X", failText(e));
-    },
+    onError: (e) => console.warn("[x] Privy login with X failed:", e),
   });
   const link = useLinkWithOAuth();
 
-  // the link hook has no callbacks: report a failed return from X once
-  const linkError = link.state.status === "error" ? link.state.error : null;
+  const failure = login.state.status === "error" ? login.state.error : link.state.status === "error" ? link.state.error : null;
   const reported = useRef<unknown>(null);
   useEffect(() => {
-    if (linkError && reported.current !== linkError) {
-      reported.current = linkError;
-      if (!cancelled(linkError)) showErrorNotification("Connect X", failText(linkError));
+    if (!failure || reported.current === failure) return;
+    reported.current = failure;
+    // Privy's own words, for whoever looks at the console (e.g. X not switched on in the Privy dashboard)
+    console.warn("[x] Privy OAuth error:", errorText(failure), failure);
+    if (!cancelled(failure)) {
+      showErrorNotification(startedFlow() === "link" ? "Connect X" : "Log in with X", failText(failure));
     }
-  }, [linkError]);
+  }, [failure]);
 
   const { initOAuth: startLogin } = login;
   const { initOAuth: startLink } = link;
-  const loginWithX = useCallback(() => startLogin({ provider: "twitter" }), [startLogin]);
-  const linkX = useCallback(() => startLink({ provider: "twitter" }), [startLink]);
+  const loginWithX = useCallback(() => {
+    rememberFlow("login");
+    return startLogin({ provider: "twitter" });
+  }, [startLogin]);
+  const linkX = useCallback(() => {
+    rememberFlow("link");
+    return startLink({ provider: "twitter" });
+  }, [startLink]);
   const busy = login.loading || link.loading;
 
   const value = useMemo(() => ({ loginWithX, linkX, busy }), [loginWithX, linkX, busy]);

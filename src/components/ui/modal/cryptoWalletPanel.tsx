@@ -38,6 +38,7 @@ import type { WithdrawQuote, WithdrawRequest } from "@/lib/contracts/withdraw";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { isUserRejection } from "@/hooks/trading/useSwap";
 import { useWalletSecurity } from "@/hooks/trading/useWalletSecurity";
+import { AnyDepositSection, useAnyDepositFor } from "@/components/ui/modal/anyDepositSection";
 import { useWithdraw, useWithdrawOptions, useWithdrawals } from "@/hooks/trading/useWithdraw";
 import {
   SECRET_INPUT_CLASS,
@@ -345,6 +346,8 @@ function CwDeposit({
     balances && balances.ethUsd != null
       ? (Number(balances.ETH) / 1e18) * balances.ethUsd
       : null;
+  // any-coin deposits: only for the RaptorX wallet that trades (the server's active wallet)
+  const anyDeposit = useAnyDepositFor(wallet.kind === "external" ? null : wallet.address);
 
   return (
     <CwFrame slot={slot} foot={foot}>
@@ -352,10 +355,17 @@ function CwDeposit({
         <h3 className="rx-h3">
           Base wallet · {wallet.kind === "external" ? wallet.label : "RaptorX"}
         </h3>
-        <p>
-          Send ETH or any Base token to this address. Only use the Base network; other
-          networks will be lost.
-        </p>
+        {anyDeposit ? (
+          <p>
+            Send ETH or any Base token on Base. You can also send coins on Ethereum, Arbitrum and other EVM
+            networks to this same address: they&apos;re turned into ETH on Base for you.
+          </p>
+        ) : (
+          <p>
+            Send ETH or any Base token to this address. Only use the Base network; other
+            networks will be lost.
+          </p>
+        )}
       </div>
       <div className="rx-field">
         <span className="rx-label">Base address · {owner}</span>
@@ -416,6 +426,7 @@ function CwDeposit({
           ))}
         </p>
       ) : null}
+      {anyDeposit ? <AnyDepositSection state={anyDeposit} /> : null}
     </CwFrame>
   );
 }

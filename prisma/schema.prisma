@@ -88,6 +88,7 @@ model User {
   securityEvents SecurityEvent[]
   portfolioSnapshots PortfolioSnapshot[]
   referralCodeAliases ReferralCodeAlias[]
+  depositConversions DepositConversion[]
 
   @@index([xUserId])
   @@map("users")
@@ -548,4 +549,54 @@ model ReferralCodeAlias {
 
   @@index([userId])
   @@map("referral_code_aliases")
+}
+
+enum DepositConversionStatus {
+  /// Quoted by Relay; nothing sent from the wallet yet.
+  PENDING
+  /// The wallet sent the coin to Relay; waiting for ETH on Base.
+  SENT
+  SUCCESS
+  FAILED
+  /// Relay couldn't fill and sent the coin back on its own network.
+  REFUNDED
+}
+
+/// Any-coin deposits: a coin that arrived at the user's RaptorX address on
+/// another EVM network, turned into ETH on Base through Relay
+/// (src/lib/anyDeposit). The fee ($2 + 0.1%) is a Relay app fee inside the
+/// same transaction.
+model DepositConversion {
+  id             String                  @id @default(cuid())
+  userId         String
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress  String
+  chainId        Int
+  /// Lowercase contract address, or "native" for the network's own coin.
+  tokenAddress   String
+  tokenSymbol    String
+  tokenDecimals  Int
+  amountRaw      String
+  amountUsd      Float?
+  feeUsd         Float?
+  feeBps         String?
+  /// Wei of ETH on Base Relay quoted.
+  ethOutRaw      String?
+  ethOutUsd      Float?
+  relayRequestId String?                 @unique
+  /// "wallet:chainId:token" while a conversion of that coin is running, else
+  /// null: the unique index stops two tabs or devices converting it at once.
+  inflightKey    String?                 @unique
+  status         DepositConversionStatus @default(PENDING)
+  depositTxHash  String?
+  fillTxHash     String?
+  /// no-route | too-small | gas | send | expired | relay
+  failCode       String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([walletAddress, chainId, tokenAddress, createdAt])
+  @@index([status, createdAt])
+  @@map("deposit_conversions")
 }

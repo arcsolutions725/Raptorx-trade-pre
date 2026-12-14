@@ -60,6 +60,14 @@ import {
   type ReferralsSummary,
   type UpdateReferralCodeResponse,
 } from "@/lib/contracts/referrals";
+import {
+  ANY_DEPOSIT_API,
+  type AnyDepositState,
+  type ConvertQuote,
+  type ConvertQuoteRequest,
+  type ConvertStatus,
+  type ConvertStatusRequest,
+} from "@/lib/contracts/anyDeposit";
 
 export class TradingApiError extends Error {
   readonly status: number;
@@ -145,6 +153,10 @@ export const tradingApi = {
   /** Public: works signed out (the shared card page). */
   card: (id: string) => call<PnlCard>("GET", TRADING_API.pnlCard(id), { auth: false }),
   deleteCard: (id: string) => call<DeletePnlCardResponse>("DELETE", TRADING_API.pnlCard(id)),
+
+  anyDeposits: () => call<AnyDepositState>("GET", ANY_DEPOSIT_API.state),
+  anyDepositQuote: (body: ConvertQuoteRequest) => call<ConvertQuote>("POST", ANY_DEPOSIT_API.quote, { body }),
+  anyDepositStatus: (body: ConvertStatusRequest) => call<ConvertStatus>("POST", ANY_DEPOSIT_API.status, { body }),
 
   referrals: () => call<ReferralsSummary>("GET", REFERRALS_API.summary),
   setReferralCode: (code: string) => call<UpdateReferralCodeResponse>("POST", REFERRALS_API.code, { body: { code } }),

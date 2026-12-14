@@ -441,6 +441,49 @@ wallets like any other login.
 The X columns (`xUserId`, `xUsername`, `xName`, `xAvatarUrl`, `xFollowers`, `xSyncedAt`) are added to `User` by
 `prisma db push` on deploy. All six are optional, so existing rows are untouched.
 
+### Any-coin deposits
+
+A user can send almost any coin on another EVM network to their RaptorX Base address, and it is turned into ETH on
+Base at that same address. Code: `src/lib/anyDeposit/`, `src/hooks/useAnyCoinDeposits.ts`, the "From other networks"
+part of the Deposit popup, and `/api/deposits/convert`.
+
+- **When it runs.** The address is the same on every EVM network, so the coin lands in the user's own wallet there.
+  While they are signed in to RaptorX, the app finds it (Alchemy) and sells it through [Relay](https://relay.link)
+  for ETH delivered on Base, in about a minute.
+  - It runs silently, like Buy/Sell.
+  - Nothing happens while they are signed out; the coin waits in their wallet.
+  - Nothing is ever lost: a coin Relay can't sell stays where it is.
+- **Networks** (`src/lib/anyDeposit/chains.ts`): Ethereum, Arbitrum, Optimism, Polygon, BNB Chain, Linea, Unichain,
+  World Chain, Ink, Soneium, Gnosis, Berachain, ApeChain, Monad and Plasma.
+- **Fee.** $2 + 0.1% of the amount, minimum $10 (`src/lib/anyDeposit/fee.ts`).
+  - It is a Relay app fee inside the same transaction.
+  - It builds up as a USDC balance at Relay for `DEPOSIT_FEE_RECIPIENT`.
+  - Claim it in Relay's dashboard by signing with that wallet; Relay pays out on the network you choose.
+- **Gas.** Privy pays it (native gas sponsorship) on every network except Polygon and BNB Chain.
+  - Polymarket, Myriad and Predict.fun sign orders with this same wallet there, and sponsorship upgrades the wallet
+    (EIP-7702), which could upset those signatures.
+  - On those two networks the wallet pays its own gas: it keeps 1 POL / 0.002 BNB for it, and a coin waits until
+    the wallet has some.
+- **Never converted.**
+  - Anything on Base (the trading wallet).
+  - Myriad and Predict.fun cash on BNB Chain: USDT, USD1, USDC, and BNB.
+  - Polymarket cash on Polygon: USDC.e, USDC, pUSD.
+- **Safety.** Every transaction is checked on the server and again in the browser before signing:
+  - it goes only to Relay's pinned contracts;
+  - it approves exactly the amount;
+  - it pays ETH on Base to the same wallet.
+- **One at a time.** Each coin converts in one conversion at a time across tabs and devices (`DepositConversion`).
+  A failed coin waits before it is tried again (a day if Relay can't sell it).
+
+| Setting | Needed | What it is |
+|---|---|---|
+| `DEPOSIT_FEE_RECIPIENT` | yes | Wallet (`0x` address) the fee accrues to. It must be a wallet you can sign with (not a Safe), to claim at Relay. The feature is off until it is set |
+| `ALCHEMY_API_KEY` | yes | Reads balances on the other networks (Portfolio API; enable those networks in the Alchemy app). If unset, the key in an Alchemy `BASE_RPC_URL` is used |
+| `RELAY_API_KEY` | strongly advised | Relay API key (relay.link dashboard). Without it the old quote API is used, which Relay slows from 2027-01-09 and turns off on 2027-02-23 |
+| Privy dashboard → Fee sponsorship → **Sponsor gas fees** | yes | Switch it on, select the networks above except Polygon and BNB Chain, allow transactions from the client, and add credits. Needs Privy's TEE wallets |
+
+The `deposit_conversions` table is added by `prisma db push` on deploy (a new table; nothing existing changes).
+
 ### Prediction markets
 
 Polymarket runs on `@polymarket/client` in the browser (`src/lib/polymarket/`, `src/providers/TradingProvder.tsx`,

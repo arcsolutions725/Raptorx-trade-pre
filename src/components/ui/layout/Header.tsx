@@ -181,6 +181,8 @@ export default function RexHeader({
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoadingUser, setIsLoadingUser] = useState(false);
+  /** Why the account couldn't be loaded (shown in the Account popup with "Try again"). */
+  const [userError, setUserError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
   /** Tab the account popup opens on ("referrals" shell action → Referrals) */
@@ -215,6 +217,7 @@ export default function RexHeader({
   const fetchUser = useCallback(async () => {
     if (!authenticated) {
       setCurrentUser(null);
+      setUserError(null);
       return;
     }
 
@@ -225,6 +228,7 @@ export default function RexHeader({
 
     if (!authId) {
       setCurrentUser(null);
+      setUserError(null);
       return;
     }
 
@@ -273,11 +277,18 @@ export default function RexHeader({
               xSyncingRef.current = false;
             });
         }
+        setUserError(null);
       } else {
         setCurrentUser(null);
+        const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+        console.warn("[user] POST /api/user failed:", res.status, body);
+        setUserError(
+          `Couldn't load your account (${res.status}${body?.code ? ` ${body.code}` : ""}${body?.error ? `: ${body.error}` : ""}).`,
+        );
       }
     } catch {
       setCurrentUser(null);
+      setUserError("Couldn't reach RaptorX. Check your connection.");
     } finally {
       setIsLoadingUser(false);
     }
@@ -723,6 +734,8 @@ export default function RexHeader({
         onClose={() => setShowAccountModal(false)}
         currentUser={currentUser}
         isLoadingUser={isLoadingUser}
+        userError={userError}
+        onRetryUser={() => void fetchUser()}
         isLoggingOut={isLoggingOut}
         onLogout={handleLogout}
         onOpenOrders={openOrders}

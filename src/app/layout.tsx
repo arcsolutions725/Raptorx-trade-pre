@@ -12,6 +12,7 @@ import { PhantomConnectProvider } from "@/components/providers/PhantomConnectPro
 import Providers from "@/components/providers/QueryProvider";
 import { TradeCard } from "@/components/trade/TradeCard";
 import { LiveActivity } from "@/components/trade/LiveActivity";
+import { AnyCoinDepositRunner } from "@/hooks/useAnyCoinDeposits";
 import { TopbarProvider } from "@/contexts/TopbarContext";
 import { DataSourceProvider } from "@/contexts/DataSourceContext";
 
@@ -373,6 +374,8 @@ export default function RootLayout({
                     {/* designer PR #7: trade confirmation card + live activity pop-ups */}
                     <TradeCard />
                     <LiveActivity />
+                    {/* any-coin deposits: turns coins sent to the RaptorX address on other networks into ETH on Base */}
+                    <AnyCoinDepositRunner />
                     <SpeedInsights />
                     <Analytics />
                   </Providers>
