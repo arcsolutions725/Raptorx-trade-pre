@@ -29,6 +29,9 @@ import {
 } from "@/lib/predictfun/navigation";
 import { sortLimitlessMarketsByVolumeDesc } from "@/lib/limitless/sortMarketsByVolume";
 import { useLimitlessNavigation } from "@/hooks/useLimitlessNavigation";
+import { useKalshiCategories } from "@/hooks/useKalshiCategories";
+import { usePolymarketCategories } from "@/hooks/usePolymarketCategories";
+import { resolveAllModeCategory } from "@/lib/markets/allModeCategory";
 import { useDataSource } from "@/contexts/DataSourceContext";
 import TableHeader, { REX_TABLE_MIN_W } from "./TableHeader";
 import TableRow from "./TableRow";
@@ -167,8 +170,38 @@ export default function MarketDataTable({
     }
   }, []);
 
+  // The venues' category lists (the same cached queries the category bar uses: no extra requests)
+  const { categoriesData: kalshiCategoryList } = useKalshiCategories(isAllMode);
+  const { categoriesData: polymarketCategoryList } = usePolymarketCategories(isAllMode);
+  // Limitless: category names, and slug -> category id for the market-pages API
+  const { slugToId, categoriesData: limitlessCategoryList } = useLimitlessNavigation(
+    dataSource === "limitless" || dataSource === "all"
+  );
+
+  // "All": each venue's own name for the chosen category, null where it has no such category
+  const allModeCategory = useMemo(
+    () =>
+      isAllMode && originalCategoryName
+        ? resolveAllModeCategory(originalCategoryName, {
+            kalshi: kalshiCategoryList,
+            polymarket: polymarketCategoryList,
+            limitless: limitlessCategoryList,
+          })
+        : null,
+    [isAllMode, originalCategoryName, kalshiCategoryList, polymarketCategoryList, limitlessCategoryList],
+  );
+
   // Extract source and tag from tag string in "all" mode
-  const { kalshiTag, polymarketTag, limitlessTag, kalshiCategory, polymarketCategory, limitlessCategory } = useMemo(() => {
+  const {
+    kalshiTag,
+    polymarketTag,
+    limitlessTag,
+    kalshiCategory,
+    polymarketCategory,
+    limitlessCategory,
+    venuesOn,
+  } = useMemo(() => {
+    const everyVenue = { kalshi: true, polymarket: true, limitless: true };
     if (!isAllMode) {
       return {
         kalshiTag: tag,
@@ -177,27 +210,28 @@ export default function MarketDataTable({
         kalshiCategory: originalCategoryName || category,
         polymarketCategory: originalCategoryName || category,
         limitlessCategory: originalCategoryName || category,
+        venuesOn: everyVenue,
       };
     }
-    
-    // In "all" mode, tags are prefixed with source
+
+    // In "all" mode, tags are prefixed with source; only that venue is asked (the others used to send their
+    // whole unfiltered list)
     if (tag && tag.includes(":")) {
       const [source, tagValue] = tag.split(":", 2);
       if (source === "kalshi") {
-        // Map category for Kalshi
-        const catForKalshi = originalCategoryName 
-          ? mapCategoryToType(originalCategoryName)
-          : category;
         return {
           kalshiTag: tagValue,
           polymarketTag: null,
           limitlessTag: null,
-          kalshiCategory: catForKalshi,
+          // Kalshi's own name ("Climate and Weather"; the old mapping asked for "Climate", which has nothing)
+          kalshiCategory:
+            allModeCategory?.kalshi ??
+            (originalCategoryName ? mapCategoryToType(originalCategoryName) : category),
           polymarketCategory: null,
           limitlessCategory: null,
+          venuesOn: { kalshi: true, polymarket: false, limitless: false },
         };
       } else if (source === "polymarket") {
-        // For Polymarket, use the normalized category name directly
         return {
           kalshiTag: null,
           polymarketTag: tagValue,
@@ -205,59 +239,68 @@ export default function MarketDataTable({
           kalshiCategory: null,
           polymarketCategory: originalCategoryName || null,
           limitlessCategory: null,
+          venuesOn: { kalshi: false, polymarket: true, limitless: false },
         };
       } else if (source === "limitless") {
-        // For Limitless, use the normalized category name directly
         return {
           kalshiTag: null,
           polymarketTag: null,
           limitlessTag: tagValue,
           kalshiCategory: null,
           polymarketCategory: null,
-          limitlessCategory: originalCategoryName || null,
+          limitlessCategory: allModeCategory?.limitless ?? originalCategoryName ?? null,
+          venuesOn: { kalshi: false, polymarket: false, limitless: true },
         };
       }
     }
-    
-    // If no tag, use category for all sources
-    // Map category for Kalshi, use normalized name for Polymarket and Limitless
-    const normalizedCat = originalCategoryName?.toLowerCase().trim() || null;
-    const catForKalshi = normalizedCat 
-      ? mapCategoryToType(normalizedCat)
-      : category;
-    // For Polymarket and Limitless, use the normalized category name as slug
-    const catForPolymarket = normalizedCat || null;
-    const catForLimitless = normalizedCat || null;
-    
+
+    // No category: every venue's top markets
+    if (!allModeCategory) {
+      return {
+        kalshiTag: null,
+        polymarketTag: null,
+        limitlessTag: null,
+        kalshiCategory: category,
+        polymarketCategory: null,
+        limitlessCategory: null,
+        venuesOn: everyVenue,
+      };
+    }
+
+    // A category: only the venues that have it. A search overrides the category in every venue's hook, so
+    // then they all answer.
+    const searching = !!searchQuery?.trim();
     return {
       kalshiTag: null,
       polymarketTag: null,
       limitlessTag: null,
-      kalshiCategory: catForKalshi,
-      polymarketCategory: catForPolymarket,
-      limitlessCategory: catForLimitless,
+      kalshiCategory: allModeCategory.kalshi ?? category,
+      polymarketCategory: allModeCategory.polymarket,
+      limitlessCategory: allModeCategory.limitless,
+      venuesOn: searching
+        ? everyVenue
+        : {
+            kalshi: allModeCategory.kalshi != null,
+            polymarket: allModeCategory.polymarket != null,
+            limitless: allModeCategory.limitless != null,
+          },
     };
-  }, [isAllMode, tag, originalCategoryName, category]);
+  }, [isAllMode, tag, originalCategoryName, category, allModeCategory, searchQuery]);
 
-  // Kalshi markets hook - enabled when dataSource is "kalshi" or "all"
+  // Kalshi markets hook - enabled when dataSource is "kalshi", or "all" and Kalshi has the category
   const kalshiMarkets = useKalashiMarkets(
     (kalshiCategory ?? undefined) as CategoryType | string,
     kalshiTag ?? undefined,
     searchQuery ?? undefined,
-    dataSource === "kalshi" || dataSource === "all"
+    dataSource === "kalshi" || (isAllMode && venuesOn.kalshi)
   );
 
-  // Polymarket markets hook - enabled when dataSource is "polymarket" or "all"
+  // Polymarket markets hook - enabled when dataSource is "polymarket", or "all" and Polymarket has it
   const polymarketMarkets = usePolymarketMarkets(
     polymarketCategory ?? undefined,
     polymarketTag ?? undefined,
     searchQuery ?? undefined,
-    dataSource === "polymarket" || dataSource === "all"
-  );
-
-  // Limitless: resolve category slug -> category id for market-pages API
-  const { slugToId } = useLimitlessNavigation(
-    dataSource === "limitless" || dataSource === "all"
+    dataSource === "polymarket" || (isAllMode && venuesOn.polymarket)
   );
   const limitlessCategoryId = useMemo(() => {
     if (!limitlessCategory) return null;
@@ -274,12 +317,27 @@ export default function MarketDataTable({
     return key && value ? { [key]: value } : null;
   }, [dataSource, limitlessTag]);
 
+  // "All" with a category: Limitless answers only with that category's id (without one it lists everything)
+  const limitlessOn =
+    isAllMode &&
+    venuesOn.limitless &&
+    (!limitlessCategory || limitlessCategoryId != null || !!searchQuery?.trim());
+
   // Limitless markets hook - uses category id and optional tag filter
   const limitlessMarkets = useLimitlessMarkets(
     limitlessCategoryId ?? undefined,
     limitlessTagFilter ?? undefined,
     searchQuery ?? undefined,
-    dataSource === "limitless" || dataSource === "all"
+    dataSource === "limitless" || limitlessOn
+  );
+
+  /**
+   * The venues in the "All" list now. A venue left out keeps its previous answer (placeholderData), so it is
+   * dropped here too, not only disabled.
+   */
+  const allOn = useMemo(
+    () => ({ kalshi: venuesOn.kalshi, polymarket: venuesOn.polymarket, limitless: limitlessOn }),
+    [venuesOn.kalshi, venuesOn.polymarket, limitlessOn],
   );
 
   const myriadTopic =
@@ -359,18 +417,18 @@ export default function MarketDataTable({
     }
     
     // Combine markets from all sources and add source identifier
-    const kalshiMarketsWithSource = kalshiMarkets.markets.map((market: any) => ({
+    const kalshiMarketsWithSource = (allOn.kalshi ? kalshiMarkets.markets : []).map((market: any) => ({
       ...market,
       _source: "kalshi" as const,
     }));
-    
-    const polymarketMarketsWithSource = polymarketMarkets.markets.map((market: any) => ({
+
+    const polymarketMarketsWithSource = (allOn.polymarket ? polymarketMarkets.markets : []).map((market: any) => ({
       ...market,
       _source: "polymarket" as const,
     }));
-    
+
     const limitlessMarketsWithSource = sortLimitlessMarketsByVolumeDesc(
-      limitlessMarkets.markets.map((market: any) => ({
+      (allOn.limitless ? limitlessMarkets.markets : []).map((market: any) => ({
         ...market,
         _source: "limitless" as const,
       })),
@@ -388,6 +446,7 @@ export default function MarketDataTable({
   }, [
     isAllMode,
     dataSource,
+    allOn,
     kalshiMarkets.markets,
     polymarketMarkets.markets,
     limitlessMarkets.markets,
@@ -400,6 +459,13 @@ export default function MarketDataTable({
     polymarketMarkets.pageIndex,
     limitlessMarkets.pageIndex,
   );
+  // "All": loading, errors and page size come from the venues in the list only
+  const allVenues = [
+    allOn.kalshi && kalshiMarkets,
+    allOn.polymarket && polymarketMarkets,
+    allOn.limitless && limitlessMarkets,
+  ].filter((v) => !!v);
+  const allModePageSize = allVenues.length ? Math.max(...allVenues.map((v) => v.pageSize)) : kalshiMarkets.pageSize;
 
   // Select the appropriate data source
   const {
@@ -421,30 +487,17 @@ export default function MarketDataTable({
   } = isAllMode
     ? {
         markets: mergedMarkets,
-        isLoading:
-          kalshiMarkets.isLoading ||
-          polymarketMarkets.isLoading ||
-          limitlessMarkets.isLoading,
-        isError:
-          kalshiMarkets.isError ||
-          polymarketMarkets.isError ||
-          limitlessMarkets.isError,
+        isLoading: allVenues.some((v) => v.isLoading),
+        isError: allVenues.some((v) => v.isError),
         refetch: async () => {
-          await Promise.all([
-            kalshiMarkets.refetch(),
-            polymarketMarkets.refetch(),
-            limitlessMarkets.refetch(),
-          ]);
+          await Promise.all(allVenues.map((v) => v.refetch()));
         },
-        isFetching:
-          kalshiMarkets.isFetching ||
-          polymarketMarkets.isFetching ||
-          limitlessMarkets.isFetching,
+        isFetching: allVenues.some((v) => v.isFetching),
         pageIndex: allModePageIndex,
-        pageSize: Math.max(kalshiMarkets.pageSize, polymarketMarkets.pageSize, limitlessMarkets.pageSize),
+        pageSize: allModePageSize,
         totalPages: undefined, // Combined pagination is complex, so we'll handle it differently
         hasPrev: allModePageIndex > 1,
-        hasNext: mergedMarkets.length >= Math.max(kalshiMarkets.pageSize, polymarketMarkets.pageSize, limitlessMarkets.pageSize),
+        hasNext: allVenues.length > 0 && mergedMarkets.length >= allModePageSize,
         nextPage: () => {
           // In "all" mode, we'll load more by fetching next pages from all sources
           kalshiMarkets.nextPage();
@@ -467,7 +520,7 @@ export default function MarketDataTable({
           polymarketMarkets.setPageSize(Math.min(size, 100));
           limitlessMarkets.setPageSize(Math.min(size, 25));
         },
-        isPageLoading: kalshiMarkets.isPageLoading || polymarketMarkets.isPageLoading || limitlessMarkets.isPageLoading,
+        isPageLoading: allVenues.some((v) => v.isPageLoading),
       }
     : dataSource === "polymarket"
     ? { ...polymarketMarkets, markets: mergedMarkets }

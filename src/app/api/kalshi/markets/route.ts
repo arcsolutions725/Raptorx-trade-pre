@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
         finance: "Financials", // API uses "Financials" not "Finance"
         financials: "Financials",
         economics: "Economics",
-        climate: "Climate",
+        climate: "Climate and Weather", // Kalshi has no "Climate" category (asking for it returned nothing)
         "climate and weather": "Climate and Weather",
         "Climate and Weather": "Climate and Weather", // Handle exact case
         entertainment: "Entertainment",
