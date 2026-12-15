@@ -134,6 +134,8 @@ async function convertOne(
   signer: string,
   minUsd: number,
   send: Send,
+  /** "Try now": the server skips the wait after the coin's failed try. */
+  retry = false,
 ): Promise<"done" | "skipped"> {
   const chain = originChain(h.chainId);
   if (!chain) return "skipped";
@@ -155,7 +157,12 @@ async function convertOne(
   setProgress({ ...base, label, step: "checking" });
 
   // 2. the server's quote, checked again here before anything is signed
-  const q = await tradingApi.anyDepositQuote({ chainId: h.chainId, token: h.token, amount: amount.toString() });
+  const q = await tradingApi.anyDepositQuote({
+    chainId: h.chainId,
+    token: h.token,
+    amount: amount.toString(),
+    ...(retry ? { retry: true } : {}),
+  });
   assertConvertQuote(q, wallet);
   showInfoNotification("Converting your deposit", `${label} → ETH on Base. Fee $${q.feeUsd.toFixed(2)}.`);
   const opts = { address: signer, sponsor: q.sponsored, uiOptions: { showWalletUIs: false } } as const;
@@ -275,6 +282,25 @@ function warnSmallDeposits(wallet: string, holdings: AnyDepositHolding[], minUsd
   showWarningNotification(title, text, { duration: 15_000 });
 }
 
+/* ---------------- "Try now" ---------------- */
+
+/** Coins the user asked to convert now ("Try now" on a coin that failed); the runner takes them first. */
+const tryNow = new Set<string>();
+let tryNowVersion = 0;
+const tryNowListeners = new Set<() => void>();
+const subscribeTryNow = (l: () => void) => {
+  tryNowListeners.add(l);
+  return () => tryNowListeners.delete(l);
+};
+
+/** "Try now" on a coin that failed: converted next, without waiting for its retry time. */
+export function tryDepositNow(h: { chainId: number; token: string | null }): void {
+  tryNow.add(coinKey(h));
+  backoff.delete(coinKey(h));
+  tryNowVersion++;
+  tryNowListeners.forEach((l) => l());
+}
+
 /* ---------------- the runner ---------------- */
 
 /** Mounted once (root layout): converts coins found on other networks while the user is signed in. */
@@ -285,6 +311,7 @@ export function AnyCoinDepositRunner() {
   const qc = useQueryClient();
   const state = useAnyDepositState();
   const running = useRef(false);
+  const tryNowAsked = useSyncExternalStore(subscribeTryNow, () => tryNowVersion, () => 0);
 
   useEffect(() => {
     const s = state.data;
@@ -294,21 +321,32 @@ export function AnyCoinDepositRunner() {
   useEffect(() => {
     const s = state.data;
     if (!s?.enabled || !s.wallet || running.current || !walletsReady) return;
-    const next = s.holdings.find((h) => h.status === "ready" && mayTry(h));
+    const next =
+      s.holdings.find((h) => tryNow.has(coinKey(h)) && (h.status === "failed" || h.status === "ready")) ??
+      s.holdings.find((h) => h.status === "ready" && mayTry(h));
     if (!next) return;
     const wallet = s.wallet;
     const raptorx = wallets.find((w) => w.walletClientType?.startsWith("privy") && w.address.toLowerCase() === wallet);
     if (!raptorx) return;
+    const retry = tryNow.delete(coinKey(next));
 
     running.current = true;
     void inOneTab(async () => {
       try {
-        const r = await convertOne(next, wallet, raptorx.address, s.minUsd, sendTransaction);
+        const r = await convertOne(next, wallet, raptorx.address, s.minUsd, sendTransaction, retry);
         if (r === "done") waitBeforeRetry(next, 60_000);
+        else if (retry) showWarningNotification("Not converted", `${next.symbol} on ${next.chainName} is now under the $${s.minUsd} minimum.`);
       } catch (err) {
         // the server records why and holds the coin back; this tab waits too
         waitBeforeRetry(next, err instanceof TradingApiError && err.status === 429 ? 60_000 : 5 * 60_000);
         if (!(err instanceof TradingApiError) || err.status >= 500) console.warn("[any-deposit]", errText(err));
+        // the user pressed "Try now": say why it didn't go (the automatic tries stay quiet)
+        if (retry && err instanceof TradingApiError) {
+          showErrorNotification(
+            "Couldn't convert it now",
+            err.status === 429 ? "You've tried a few times already. Please wait a few minutes." : err.message,
+          );
+        }
       }
     }).finally(() => {
       running.current = false;
@@ -317,7 +355,7 @@ export function AnyCoinDepositRunner() {
       void qc.invalidateQueries({ queryKey: tradingKeys.balances });
       void qc.invalidateQueries({ queryKey: ["cw-base-balances"] });
     });
-  }, [state.data, wallets, walletsReady, sendTransaction, qc, user?.id]);
+  }, [state.data, wallets, walletsReady, sendTransaction, qc, user?.id, tryNowAsked]);
 
   return null;
 }

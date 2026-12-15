@@ -83,7 +83,9 @@ test("kept coins and pinned Relay contracts", () => {
   for (const c of ORIGIN_CHAINS) {
     assert.equal(c.viem.id, c.id, c.name);
     assert.ok(c.rpcs.length && c.rpcs.every((u) => u.startsWith("https://")), c.name);
-    if (!c.sponsored) assert.ok(c.gasReserve > 0n, c.name);
+    assert.ok(c.gasReserve > 0n, c.name);
+    // no Privy sponsorship unless NEXT_PUBLIC_DEPOSIT_GAS_SPONSORSHIP=on (Privy's paid plan isn't used, 2026-12-15)
+    assert.equal(c.sponsored, false, c.name);
   }
 });
 
@@ -94,7 +96,8 @@ test("Avalanche and Robinhood Chain (added 2026-12-15)", () => {
   assert.equal(avax.sponsored, false);
   assert.equal(avax.gasReserve, 20000000000000000n);
   assert.equal(convertibleAmount(10n ** 18n, true, avax.gasReserve), 980000000000000000n, "1 AVAX -> 0.98 converts");
-  assert.equal(rh.sponsored, true);
+  // the wallet pays Robinhood Chain's gas itself: $10.55 of ETH (0.00764) converts all but 0.0002 ETH
+  assert.equal(convertibleAmount(7640000000000000n, true, rh.gasReserve), 7440000000000000n);
   assert.equal(rh.viem.blockExplorers.default.url, "https://robin.etherscan.io");
   // Relay's chain list gives both networks the default contracts
   assert.equal(isRelayContract(43114, "0x4cd00e387622c35bddb9b4c962c136462338bc31"), true);

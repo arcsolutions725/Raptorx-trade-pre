@@ -111,6 +111,8 @@ export const convertQuoteRequestSchema = z
     chainId: z.number().int().positive(),
     token: addressSchema.nullable(),
     amount: rawAmountSchema,
+    /** "Try now" on a coin that failed: skips the wait after a failed try (limited per user). */
+    retry: z.boolean().optional(),
   })
   .strict();
 export type ConvertQuoteRequest = z.input<typeof convertQuoteRequestSchema>;

@@ -124,6 +124,7 @@
 .rx-acct .rx-dw .cw-any .rx-help { margin: 0; }
 .rx-acct .rx-dw .cw-any li > .cw-any__row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px; margin: 0 -8px; color: var(--rx-text-2); }
 .rx-acct .rx-dw .cw-any .cw-recent__t small { white-space: normal; }
+.rx-acct .rx-dw .cw-any__row > .rx-btn { flex-shrink: 0; margin-left: auto; }
 .rx-acct .rx-dw .cw-any__live { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--rx-text); }
 .rx-acct .rx-dw .cw-any__live .rx-spin { width: 14px; height: 14px; flex-shrink: 0; color: var(--rx-gold); }
 .rx-acct .rx-dw .cw-any__kept { font-size: 12px; color: var(--rx-text-3); }

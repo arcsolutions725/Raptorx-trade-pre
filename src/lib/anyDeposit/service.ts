@@ -223,7 +223,7 @@ const sanitizeSymbol = (v: unknown) =>
 /** POST quote: Relay's transaction(s) for converting one coin, with the fee, checked. */
 export async function quoteConversion(
   userId: string,
-  req: { chainId: number; token: Address | null; amount: string },
+  req: { chainId: number; token: Address | null; amount: string; retry?: boolean },
 ): Promise<ConvertQuote> {
   const recipient = depositFeeRecipient();
   if (!anyDepositConfigured() || !recipient) {
@@ -246,7 +246,8 @@ export async function quoteConversion(
     where: { walletAddress: wallet, chainId: req.chainId, tokenAddress: key, inflightKey: null },
     orderBy: { createdAt: "desc" },
   });
-  if (last && (last.status === "FAILED" || last.status === "REFUNDED")) {
+  // the wait after a failed try; "Try now" (retry) skips it, rate-limited in the route
+  if (last && !req.retry && (last.status === "FAILED" || last.status === "REFUNDED")) {
     const code = failCodeOf(last) ?? "relay";
     if (last.updatedAt.getTime() + COOLDOWN_MS[code] > Date.now()) {
       throw new ApiError(409, "IN_PROGRESS", "This coin was tried a moment ago. It will be tried again later.");

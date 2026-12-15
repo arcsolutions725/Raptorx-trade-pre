@@ -10,7 +10,13 @@
 import { ArrowUpRight } from "lucide-react";
 import { StatusBadge } from "@/components/ui/modal/ordersUi";
 import { TokenMark, whenText } from "@/components/trading/tradeUi";
-import { fmtCoin, useAnyDepositProgress, useAnyDepositState, type ConvertProgress } from "@/hooks/useAnyCoinDeposits";
+import {
+  fmtCoin,
+  tryDepositNow,
+  useAnyDepositProgress,
+  useAnyDepositState,
+  type ConvertProgress,
+} from "@/hooks/useAnyCoinDeposits";
 import { CONVERT_FEE_LABEL } from "@/lib/anyDeposit/fee";
 import type { AnyDepositConversion, AnyDepositHolding, AnyDepositState } from "@/lib/contracts/anyDeposit";
 
@@ -29,7 +35,12 @@ const STEP: Record<ConvertProgress["step"], string> = {
   arriving: "Arriving on Base",
 };
 
-function holdingBadge(h: AnyDepositHolding, minUsd: number): { tone: "up" | "down" | "gold" | "neutral"; text: string; note: string } {
+function holdingBadge(
+  h: AnyDepositHolding,
+  minUsd: number,
+  /** The network's own coin (ETH, POL, BNB…), for "Needs gas". */
+  gasCoin: string,
+): { tone: "up" | "down" | "gold" | "neutral"; text: string; note: string } {
   switch (h.status) {
     case "ready":
       return { tone: "gold", text: "Queued", note: "converts in a moment" };
@@ -38,7 +49,7 @@ function holdingBadge(h: AnyDepositHolding, minUsd: number): { tone: "up" | "dow
     case "small":
       return { tone: "neutral", text: "Kept", note: `under the $${minUsd} minimum, send more to convert` };
     case "needs-gas":
-      return { tone: "neutral", text: "Needs gas", note: "send a little of the network's coin for the fee" };
+      return { tone: "neutral", text: "Needs gas", note: `send a little ${gasCoin} on ${h.chainName} for the network fee` };
     case "failed":
       return {
         tone: "down",
@@ -80,6 +91,12 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
         Coins sent to this address on <span title={names.join(", ")}>{chainText}</span> turn into ETH here
         automatically while you&apos;re signed in. Fee {CONVERT_FEE_LABEL}, minimum ${state.minUsd}.
       </p>
+      {state.chains.some((c) => !c.sponsored) ? (
+        <p className="rx-help">
+          Sending a token like USDC? Also send a little of that network&apos;s own coin (for example about $1 of ETH on
+          Arbitrum) to pay the network fee. The network&apos;s own coin converts by itself.
+        </p>
+      ) : null}
 
       {live ? (
         <p className="cw-any__live" role="status">
@@ -93,7 +110,7 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
       {holdings.length || conversions.length ? (
         <ul>
           {holdings.map((h) => {
-            const b = holdingBadge(h, state.minUsd);
+            const b = holdingBadge(h, state.minUsd, state.chains.find((c) => c.id === h.chainId)?.nativeSymbol ?? "gas coin");
             return (
               <li key={`h-${h.chainId}-${h.token ?? "native"}`}>
                 <div className="cw-any__row">
@@ -107,7 +124,20 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
                       {usd(h.usd) ? <> · <span className="rx-num">{usd(h.usd)}</span></> : null} · {b.note}
                     </small>
                   </span>
-                  <StatusBadge tone={b.tone}>{b.text}</StatusBadge>
+                  {h.status === "failed" && h.failCode !== "too-small" ? (
+                    // skips the wait after the failed try (the server limits how often)
+                    <button
+                      type="button"
+                      className="rx-btn rx-btn--secondary rx-btn--s"
+                      disabled={!!live}
+                      onClick={() => tryDepositNow(h)}
+                      aria-label={`Try converting ${h.symbol} on ${h.chainName} now`}
+                    >
+                      Try now
+                    </button>
+                  ) : (
+                    <StatusBadge tone={b.tone}>{b.text}</StatusBadge>
+                  )}
                 </div>
               </li>
             );

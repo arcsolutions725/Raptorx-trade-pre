@@ -27,7 +27,6 @@ import {
   mainnet,
   monad,
   optimism,
-  plasma,
   polygon,
   soneium,
   unichain,
@@ -47,18 +46,32 @@ export interface OriginChain {
   /** Public RPCs for the browser (allowance reads), tried in order. */
   rpcs: readonly string[];
   /**
-   * Gas paid by Privy (native gas sponsorship). Privy does that by upgrading
-   * the wallet on that network (EIP-7702), so it is off where RaptorX's
-   * prediction markets sign orders with this same address, and on networks
-   * Privy can't sponsor: there the wallet pays its own gas and keeps
-   * `gasReserve` of its own coin for it.
+   * Gas paid by Privy (native gas sponsorship): only where `sponsorable` and
+   * NEXT_PUBLIC_DEPOSIT_GAS_SPONSORSHIP=on. Otherwise the wallet pays its own
+   * gas and keeps `gasReserve` of the network's own coin for it.
    */
   sponsored: boolean;
-  /** Own coin kept for gas on networks without sponsorship (base units). */
-  gasReserve?: bigint;
+  /** Own coin kept for gas when not sponsored (base units). A token waits ("Needs gas") under a quarter of it. */
+  gasReserve: bigint;
 }
 
 const ETHER = BigInt(10) ** BigInt(18);
+/** `n` whole coins in base units (18 decimals). */
+const coin = (n: number) => (ETHER * BigInt(Math.round(n * 1e6))) / BigInt(1e6);
+
+/**
+ * Privy native gas sponsorship needs Privy's paid plan (TEE wallets, credits). The owner can't use it
+ * (2026-12-15), so it is off and every network's wallet pays its own gas. Set
+ * NEXT_PUBLIC_DEPOSIT_GAS_SPONSORSHIP=on (and switch sponsorship on in the Privy dashboard) to let Privy
+ * pay on the networks marked sponsorable.
+ */
+const SPONSORSHIP = process.env.NEXT_PUBLIC_DEPOSIT_GAS_SPONSORSHIP === "on";
+/**
+ * Where Privy could pay the gas. Not where RaptorX's prediction markets sign orders with this same address
+ * (Polygon: Polymarket; BNB Chain: Myriad, Predict.fun): sponsorship upgrades the wallet there (EIP-7702),
+ * which could upset those signatures. Not on Avalanche: Privy doesn't sponsor it.
+ */
+const sponsorable = () => SPONSORSHIP;
 
 /**
  * Robinhood Chain (not in viem yet). Chain id, RPC and explorer as Relay lists
@@ -72,28 +85,33 @@ const robinhoodChain = defineChain({
   blockExplorers: { default: { name: "Robinhood Chain Explorer", url: "https://robin.etherscan.io" } },
 });
 
+/*
+ * gasReserve: a few times what a token conversion (approve + deposit, ~300k gas) cost on 2026-12-15:
+ * Ethereum 0.07 gwei (it spikes to tens), Linea 0.35, Arbitrum and Robinhood 0.02, OP-stack chains under 0.02,
+ * Polygon 275 gwei (0.08 POL), BNB 0.05, Avalanche 7.5 (0.0023 AVAX), Monad 102 (0.03 MON), ApeChain 102
+ * (0.03 APE), Berachain 2 (0.0006 BERA), Gnosis 0.05.
+ */
 export const ORIGIN_CHAINS: readonly OriginChain[] = [
-  { id: 1, name: "Ethereum", alchemy: "eth-mainnet", nativeSymbol: "ETH", viem: mainnet, rpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.merkle.io"], sponsored: true },
-  { id: 42161, name: "Arbitrum", alchemy: "arb-mainnet", nativeSymbol: "ETH", viem: arbitrum, rpcs: ["https://arbitrum-one.publicnode.com", "https://arb1.arbitrum.io/rpc"], sponsored: true },
-  { id: 10, name: "Optimism", alchemy: "opt-mainnet", nativeSymbol: "ETH", viem: optimism, rpcs: ["https://optimism.publicnode.com", "https://mainnet.optimism.io"], sponsored: true },
-  // Polymarket signs with this address on Polygon: no sponsorship, keep 1 POL for gas
-  { id: 137, name: "Polygon", alchemy: "matic-mainnet", nativeSymbol: "POL", viem: polygon, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"], sponsored: false, gasReserve: ETHER },
-  // Myriad and Predict.fun sign with this address on BNB Chain: no sponsorship (BNB itself is never sold)
-  { id: 56, name: "BNB Chain", alchemy: "bnb-mainnet", nativeSymbol: "BNB", viem: bsc, rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"], sponsored: false, gasReserve: ETHER / BigInt(500) },
-  // Privy can't sponsor gas on Avalanche: the wallet pays with its own AVAX and keeps 0.02 AVAX for it
-  // (a token conversion is ~300k gas; 7.5 gwei on 2026-12-15 = 0.00225 AVAX)
-  { id: 43114, name: "Avalanche", alchemy: "avax-mainnet", nativeSymbol: "AVAX", viem: avalanche, rpcs: ["https://avalanche-c-chain-rpc.publicnode.com", "https://api.avax.network/ext/bc/C/rpc"], sponsored: false, gasReserve: ETHER / BigInt(50) },
-  { id: 4663, name: "Robinhood Chain", alchemy: "robinhood-mainnet", nativeSymbol: "ETH", viem: robinhoodChain, rpcs: ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood.drpc.org"], sponsored: true },
-  { id: 59144, name: "Linea", alchemy: "linea-mainnet", nativeSymbol: "ETH", viem: linea, rpcs: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"], sponsored: true },
-  { id: 130, name: "Unichain", alchemy: "unichain-mainnet", nativeSymbol: "ETH", viem: unichain, rpcs: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"], sponsored: true },
-  { id: 480, name: "World Chain", alchemy: "worldchain-mainnet", nativeSymbol: "ETH", viem: worldchain, rpcs: ["https://worldchain-mainnet.g.alchemy.com/public", "https://worldchain-mainnet.gateway.tenderly.co"], sponsored: true },
-  { id: 57073, name: "Ink", alchemy: "ink-mainnet", nativeSymbol: "ETH", viem: ink, rpcs: ["https://rpc-gel.inkonchain.com", "https://ink.drpc.org"], sponsored: true },
-  { id: 1868, name: "Soneium", alchemy: "soneium-mainnet", nativeSymbol: "ETH", viem: soneium, rpcs: ["https://rpc.soneium.org"], sponsored: true },
-  { id: 100, name: "Gnosis", alchemy: "gnosis-mainnet", nativeSymbol: "xDAI", viem: gnosis, rpcs: ["https://rpc.gnosischain.com", "https://gnosis-rpc.publicnode.com"], sponsored: true },
-  { id: 80094, name: "Berachain", alchemy: "berachain-mainnet", nativeSymbol: "BERA", viem: berachain, rpcs: ["https://rpc.berachain.com", "https://berachain-rpc.publicnode.com"], sponsored: true },
-  { id: 33139, name: "ApeChain", alchemy: "apechain-mainnet", nativeSymbol: "APE", viem: apeChain, rpcs: ["https://rpc.apechain.com/http", "https://apechain.calderachain.xyz/http"], sponsored: true },
-  { id: 143, name: "Monad", alchemy: "monad-mainnet", nativeSymbol: "MON", viem: monad, rpcs: ["https://rpc.monad.xyz", "https://rpc3.monad.xyz"], sponsored: true },
-  { id: 9745, name: "Plasma", alchemy: "plasma-mainnet", nativeSymbol: "XPL", viem: plasma, rpcs: ["https://rpc.plasma.to"], sponsored: true },
+  { id: 1, name: "Ethereum", alchemy: "eth-mainnet", nativeSymbol: "ETH", viem: mainnet, rpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.merkle.io"], sponsored: sponsorable(), gasReserve: coin(0.001) },
+  { id: 42161, name: "Arbitrum", alchemy: "arb-mainnet", nativeSymbol: "ETH", viem: arbitrum, rpcs: ["https://arbitrum-one.publicnode.com", "https://arb1.arbitrum.io/rpc"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 10, name: "Optimism", alchemy: "opt-mainnet", nativeSymbol: "ETH", viem: optimism, rpcs: ["https://optimism.publicnode.com", "https://mainnet.optimism.io"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 137, name: "Polygon", alchemy: "matic-mainnet", nativeSymbol: "POL", viem: polygon, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"], sponsored: false, gasReserve: coin(1) },
+  // BNB itself is never sold (Myriad and Predict.fun gas)
+  { id: 56, name: "BNB Chain", alchemy: "bnb-mainnet", nativeSymbol: "BNB", viem: bsc, rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"], sponsored: false, gasReserve: coin(0.002) },
+  { id: 43114, name: "Avalanche", alchemy: "avax-mainnet", nativeSymbol: "AVAX", viem: avalanche, rpcs: ["https://avalanche-c-chain-rpc.publicnode.com", "https://api.avax.network/ext/bc/C/rpc"], sponsored: false, gasReserve: coin(0.02) },
+  { id: 4663, name: "Robinhood Chain", alchemy: "robinhood-mainnet", nativeSymbol: "ETH", viem: robinhoodChain, rpcs: ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood.drpc.org"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 59144, name: "Linea", alchemy: "linea-mainnet", nativeSymbol: "ETH", viem: linea, rpcs: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"], sponsored: sponsorable(), gasReserve: coin(0.0008) },
+  { id: 130, name: "Unichain", alchemy: "unichain-mainnet", nativeSymbol: "ETH", viem: unichain, rpcs: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 480, name: "World Chain", alchemy: "worldchain-mainnet", nativeSymbol: "ETH", viem: worldchain, rpcs: ["https://worldchain-mainnet.g.alchemy.com/public", "https://worldchain-mainnet.gateway.tenderly.co"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 57073, name: "Ink", alchemy: "ink-mainnet", nativeSymbol: "ETH", viem: ink, rpcs: ["https://rpc-gel.inkonchain.com", "https://ink.drpc.org"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 1868, name: "Soneium", alchemy: "soneium-mainnet", nativeSymbol: "ETH", viem: soneium, rpcs: ["https://rpc.soneium.org"], sponsored: sponsorable(), gasReserve: coin(0.0002) },
+  { id: 100, name: "Gnosis", alchemy: "gnosis-mainnet", nativeSymbol: "xDAI", viem: gnosis, rpcs: ["https://rpc.gnosischain.com", "https://gnosis-rpc.publicnode.com"], sponsored: sponsorable(), gasReserve: coin(0.01) },
+  { id: 80094, name: "Berachain", alchemy: "berachain-mainnet", nativeSymbol: "BERA", viem: berachain, rpcs: ["https://rpc.berachain.com", "https://berachain-rpc.publicnode.com"], sponsored: sponsorable(), gasReserve: coin(0.02) },
+  { id: 33139, name: "ApeChain", alchemy: "apechain-mainnet", nativeSymbol: "APE", viem: apeChain, rpcs: ["https://rpc.apechain.com/http", "https://apechain.calderachain.xyz/http"], sponsored: sponsorable(), gasReserve: coin(0.5) },
+  { id: 143, name: "Monad", alchemy: "monad-mainnet", nativeSymbol: "MON", viem: monad, rpcs: ["https://rpc.monad.xyz", "https://rpc3.monad.xyz"], sponsored: sponsorable(), gasReserve: coin(0.5) },
+  // Plasma was removed on 2026-12-15: Alchemy runs a Plasma node (plasma-mainnet), but its Portfolio API never
+  // read it ("Couldn't check Plasma" stayed with Plasma switched on in the Alchemy app), so deposits there
+  // couldn't be seen. Add it back once Alchemy's Tokens By Wallet covers it.
 ];
 
 export const originChain = (id: number): OriginChain | undefined => ORIGIN_CHAINS.find((c) => c.id === id);
