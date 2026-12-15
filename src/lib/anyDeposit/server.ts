@@ -6,8 +6,9 @@
  * Settings (README "Any-coin deposits"):
  *   ALCHEMY_API_KEY        balances on the other networks (or an Alchemy BASE_RPC_URL's key)
  *   DEPOSIT_FEE_RECIPIENT  the wallet the $2 + 0.1% fee accrues to (claimed in Relay's dashboard)
- *   RELAY_API_KEY          Relay quotes (/quote/v3). Without it the old /quote is used, which
- *                          Relay throttles from 2027-01-09 and turns off on 2027-02-23.
+ *   RELAY_API_KEY          Relay quotes (/quote/v3). Without it the old keyless /quote is used,
+ *                          which Relay throttles since 2026-12-11 (tighter from 2027-01-09) and
+ *                          turns off on 2027-02-23.
  * The feature is off until the first two are set.
  */
 import { getAddress, isAddress } from "viem";

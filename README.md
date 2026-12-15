@@ -481,7 +481,7 @@ part of the Deposit popup, and `/api/deposits/convert`.
 |---|---|---|
 | `DEPOSIT_FEE_RECIPIENT` | yes | Wallet (`0x` address) the fee accrues to. Claim it by signing with that wallet at relay.link/claim-app-fees (a multisig works there too). The feature is off until it is set |
 | `ALCHEMY_API_KEY` | yes | Reads balances on the other networks (Portfolio API; enable those networks in the Alchemy app). If unset, the key in an Alchemy `BASE_RPC_URL` is used |
-| `RELAY_API_KEY` | strongly advised | Relay API key (relay.link dashboard). Without it the old quote API is used, which Relay slows from 2027-01-09 and turns off on 2027-02-23 |
+| `RELAY_API_KEY` | yes, before 2027-02-23 | Relay API key: https://dashboard.relay.link → create an App (its first key comes with it). Without it the old keyless quote API is used: Relay throttles it since 2026-12-11, cuts its limits further from 2027-01-09 and turns it off on 2027-02-23. Relay's docs also only tie the fee balance to keyed requests |
 | Privy dashboard → Fee sponsorship → **Sponsor gas fees** | yes | Switch it on, select the networks above except Polygon, BNB Chain and Avalanche, allow transactions from the client, and add credits. Needs Privy's TEE wallets |
 
 The `deposit_conversions` table is added by `prisma db push` on deploy (a new table; nothing existing changes).
