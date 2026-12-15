@@ -123,6 +123,12 @@ export interface ConvertTx {
   data: Hex;
   /** Wei of the network's own coin, decimal string. */
   value: string;
+  /**
+   * Relay's gas limit for it (decimal string), when its quote gives one. The wallet's own estimate can be
+   * too tight for a swap route: a CAKE deposit on BNB Chain failed out of gas at 591,524 where Relay
+   * suggested 730,472 (2026-12-15).
+   */
+  gas?: string;
 }
 
 export interface ConvertQuote {
@@ -174,6 +180,9 @@ const same = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCa
  * exact amount. Run by the server on Relay's answer and by the browser before
  * signing.
  */
+/** Upper bound on a deposit's gas limit (Relay's swap routes use under 1M; a wrong number mustn't drain gas). */
+export const MAX_DEPOSIT_GAS = 3_000_000;
+
 export function assertConvertQuote(q: ConvertQuote, wallet?: string): void {
   const bad: (why: string) => never = (why) => {
     throw new Error(`This conversion doesn't look right (${why}), so it wasn't sent.`);
@@ -187,6 +196,7 @@ export function assertConvertQuote(q: ConvertQuote, wallet?: string): void {
   if (!isRelayContract(q.chainId, d.to)) bad("contract");
   if (!/^0x[0-9a-fA-F]*$/.test(d.data) || d.data.length < 10) bad("data");
   if (d.value !== (q.token ? "0" : q.amount)) bad("value");
+  if (d.gas !== undefined && !(/^[1-9][0-9]{4,7}$/.test(d.gas) && Number(d.gas) <= MAX_DEPOSIT_GAS)) bad("gas");
   if (q.approval) {
     if (!q.token || !same(q.approval.token, q.token)) bad("approval token");
     if (!isRelayContract(q.chainId, q.approval.spender)) bad("approval spender");

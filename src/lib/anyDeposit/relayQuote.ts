@@ -6,7 +6,7 @@
  */
 import { decodeFunctionData, erc20Abi } from "viem";
 import type { Address, Hex } from "@/lib/contracts/trading";
-import type { ConvertTx } from "@/lib/contracts/anyDeposit";
+import { MAX_DEPOSIT_GAS, type ConvertTx } from "@/lib/contracts/anyDeposit";
 import { DEST_CHAIN_ID, NATIVE_TOKEN, isRelayContract } from "./chains";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -24,6 +24,19 @@ const isAddr = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-f
  * ("Negative USD values represent costs", docs.relay.link/references/api/get-quote-v3), so the size is used.
  * Reading only the v1 field made every keyed quote look fee-less, and those are refused (2026-12-15).
  */
+/** Relay's gas limit for a transaction (a number, or a decimal or hex string), when it's sane. */
+function gasOf(v: unknown): string | undefined {
+  let n: bigint | null = null;
+  try {
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) n = BigInt(Math.ceil(v));
+    else if (typeof v === "string" && /^(0x[0-9a-fA-F]{1,16}|[0-9]{1,16})$/.test(v)) n = BigInt(v);
+  } catch {
+    n = null;
+  }
+  if (n === null || n < BigInt(21_000) || n > BigInt(MAX_DEPOSIT_GAS)) return undefined;
+  return n.toString();
+}
+
 function appFeeUsdOf(json: any): number | null {
   const app = json?.fees?.app;
   const v = num(app?.usd ?? app?.amountUsd);
@@ -129,7 +142,8 @@ export function planFromRelayQuote(json: any, want: RelayExpect): RelayPlan {
       if (deposit) fail("more than one transaction");
       if (!isRelayContract(want.chainId, tx.to)) fail("contract");
       if (value !== (want.token ? "0" : want.amount)) fail("deposit value");
-      deposit = { chainId: want.chainId, to: tx.to.toLowerCase() as Address, data: tx.data as Hex, value };
+      const gas = gasOf(tx?.gas);
+      deposit = { chainId: want.chainId, to: tx.to.toLowerCase() as Address, data: tx.data as Hex, value, ...(gas ? { gas } : {}) };
     }
   }
   if (!deposit) fail("no deposit transaction");

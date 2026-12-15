@@ -21,7 +21,14 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { usePrivy, useSendTransaction, useWallets } from "@privy-io/react-auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPublicClient, encodeFunctionData, erc20Abi, fallback, formatUnits, http, type PublicClient } from "viem";
-import { assertConvertQuote, type AnyDepositHolding, type AnyDepositState, type ConvertStatus } from "@/lib/contracts/anyDeposit";
+import {
+  MAX_DEPOSIT_GAS,
+  assertConvertQuote,
+  type AnyDepositHolding,
+  type AnyDepositState,
+  type ConvertStatus,
+  type ConvertTx,
+} from "@/lib/contracts/anyDeposit";
 import { originChain, type OriginChain } from "@/lib/anyDeposit/chains";
 import { convertibleAmount } from "@/lib/anyDeposit/holdings";
 import { smallDepositMessage, smallDepositsToTell } from "@/lib/anyDeposit/smallNotice";
@@ -122,6 +129,22 @@ const isGasError = (e: unknown) => /insufficient funds|gas|sponsor|paymaster|fee
 
 type Send = ReturnType<typeof useSendTransaction>["sendTransaction"];
 
+/**
+ * The deposit's gas limit: the higher of Relay's (in the quote) and our own estimate + 30%, at most
+ * MAX_DEPOSIT_GAS. Left to the wallet only when neither is known. The wallet's own estimate left a CAKE swap
+ * on BNB Chain 1.3% short and it failed out of gas (591,524; Relay had said 730,472) on 2026-12-15.
+ */
+async function depositGasLimit(client: PublicClient, wallet: `0x${string}`, tx: ConvertTx): Promise<bigint | undefined> {
+  const relay = tx.gas ? BigInt(tx.gas) : BigInt(0);
+  const est = await client
+    .estimateGas({ account: wallet, to: tx.to, data: tx.data, value: BigInt(tx.value) })
+    .catch(() => null);
+  const ours = est ? (est * BigInt(13)) / BigInt(10) : BigInt(0);
+  let limit = relay > ours ? relay : ours;
+  if (limit > BigInt(MAX_DEPOSIT_GAS)) limit = BigInt(MAX_DEPOSIT_GAS);
+  return limit > BigInt(0) ? limit : undefined;
+}
+
 /* ---------------- one conversion ---------------- */
 
 /** Networks whose "gas isn't covered" message was shown in this tab: once is enough (it retries every 30 minutes). */
@@ -197,11 +220,29 @@ async function convertOne(
       }
     }
 
-    // 4. the deposit into Relay
+    // 4. the deposit into Relay, with gas to spare
     setProgress({ ...base, label, step: "sending" });
+    const gasLimit = await depositGasLimit(client, wallet, q.deposit);
     depositHandedOver = true;
-    const { hash } = await send({ to: q.deposit.to, data: q.deposit.data, value: BigInt(q.deposit.value), chainId: q.chainId }, opts);
+    const { hash } = await send(
+      { to: q.deposit.to, data: q.deposit.data, value: BigInt(q.deposit.value), chainId: q.chainId, ...(gasLimit ? { gasLimit } : {}) },
+      opts,
+    );
     setProgress({ ...base, label, step: "arriving" });
+
+    // a deposit that failed on the network never reaches Relay: say so now, not "Converting" for hours
+    const receipt = /^0x[0-9a-fA-F]{64}$/.test(hash)
+      ? await client.waitForTransactionReceipt({ hash: hash as `0x${string}`, timeout: 120_000 }).catch(() => null)
+      : null;
+    if (receipt?.status === "reverted") {
+      // the server reads the same receipt and ends the conversion (it's tried again after a short wait)
+      await tradingApi.anyDepositStatus({ id: q.id, txHash: hash }).catch(() => undefined);
+      showErrorNotification(
+        "Deposit not converted",
+        `${label}: the transaction failed on ${h.chainName}, so the coin stayed in your wallet (only the small network fee was spent). It will be tried again shortly.`,
+      );
+      return "done";
+    }
 
     // 5. follow Relay until the ETH is on Base (about a minute)
     let st: ConvertStatus | null = null;

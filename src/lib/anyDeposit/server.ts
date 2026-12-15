@@ -11,11 +11,11 @@
  *                          turns off on 2027-02-23.
  * The feature is off until the first two are set.
  */
-import { getAddress, isAddress } from "viem";
+import { createPublicClient, fallback, getAddress, http, isAddress, type Hex, type PublicClient } from "viem";
 import { baseRpcUrl } from "@/lib/trading/config";
 import { describeError } from "@/lib/http/apiError";
 import type { Address } from "@/lib/contracts/trading";
-import { DEST_CHAIN_ID, NATIVE_TOKEN, ORIGIN_CHAINS } from "./chains";
+import { DEST_CHAIN_ID, NATIVE_TOKEN, ORIGIN_CHAINS, originChain } from "./chains";
 import { coinsFromAlchemy, type FoundCoin } from "./holdings";
 import type { RelayExpect } from "./relayQuote";
 
@@ -172,6 +172,31 @@ export function scanWallet(wallet: string): Promise<WalletScan> {
 /** Forget a wallet's cached balances (after a conversion changed them). */
 export function forgetScan(wallet: string): void {
   scanCache.delete(wallet.toLowerCase());
+}
+
+/* ---------------- deposit transactions ---------------- */
+
+const txClients = new Map<number, PublicClient>();
+
+/**
+ * True when the deposit transaction is mined and failed (it never reached Relay, so Relay's status stays
+ * "waiting" and the conversion would show "Converting" for hours). False when it succeeded, isn't mined
+ * yet, or can't be read.
+ */
+export async function depositTxReverted(chainId: number, hash: string): Promise<boolean> {
+  const chain = originChain(chainId);
+  if (!chain || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return false;
+  let client = txClients.get(chainId);
+  if (!client) {
+    client = createPublicClient({ chain: chain.viem, transport: fallback(chain.rpcs.map((u) => http(u, { timeout: 8_000 }))) }) as PublicClient;
+    txClients.set(chainId, client);
+  }
+  try {
+    const r = await client.getTransactionReceipt({ hash: hash as Hex });
+    return r.status === "reverted";
+  } catch {
+    return false;
+  }
 }
 
 /* ---------------- Relay ---------------- */

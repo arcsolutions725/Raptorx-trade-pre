@@ -147,3 +147,27 @@ test("v3 (with RELAY_API_KEY): the fee is fees.app.usd, signed; a zero approval 
   assert.equal(r.approval.amount, "10000000");
   assert.equal(r.deposit.to, DEPOSITORY);
 });
+
+test("Relay's gas limit for the deposit is kept (the wallet's own estimate ran a swap out of gas)", () => {
+  const withGas = (gas) => {
+    const q = clone(ARB);
+    q.steps[1].items[0].data.gas = gas;
+    return planFromRelayQuote(q, want(ARB_ARB, "100000000000000000000")).deposit;
+  };
+  assert.equal(withGas(730472).gas, "730472", "a number, as on 2026-12-15");
+  assert.equal(withGas("730472").gas, "730472");
+  assert.equal(withGas("0xb2568").gas, "730472", "hex");
+  assert.equal(withGas(5_000_000).gas, undefined, "absurd: left to the wallet");
+  assert.equal(withGas("lots").gas, undefined);
+  assert.equal(planFromRelayQuote(ARB, want(ARB_ARB, "100000000000000000000")).deposit.gas, undefined, "none given");
+
+  const p = planFromRelayQuote(ARB, want(ARB_ARB, "100000000000000000000"));
+  const quote = (gas) => ({
+    id: "x", requestId: p.requestId, wallet: WALLET, chainId: 42161, token: ARB_ARB.toLowerCase(), symbol: "ARB", decimals: 18,
+    amount: "100000000000000000000", usdIn: 10, feeUsd: 2, ethOut: p.ethOut, ethOutUsd: null,
+    approval: p.approval, deposit: { ...p.deposit, ...(gas === undefined ? {} : { gas }) }, sponsored: false,
+  });
+  assert.doesNotThrow(() => assertConvertQuote(quote("730472"), WALLET));
+  assert.throws(() => assertConvertQuote(quote("9000000"), WALLET), /gas/);
+  assert.throws(() => assertConvertQuote(quote("12"), WALLET), /gas/);
+});

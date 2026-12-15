@@ -29,6 +29,7 @@ import { RelayQuoteError, planFromRelayQuote, quoteUsdIn, relayErrorKind, relayS
 import {
   anyDepositConfigured,
   depositFeeRecipient,
+  depositTxReverted,
   forgetScan,
   relayQuote,
   relayQuoteBody,
@@ -113,6 +114,11 @@ async function refresh(row: DepositConversion): Promise<DepositConversion> {
   }
   if (st?.state === "pending" && row.status === "PENDING") {
     return prisma.depositConversion.update({ where: { id: row.id }, data: { status: "SENT", depositTxHash: st.inTxs[0] ?? row.depositTxHash } });
+  }
+  // the deposit failed on its network (e.g. out of gas): Relay never got it, so end it now and let it be
+  // tried again, instead of "Converting" until SENT_TTL_MS
+  if (row.depositTxHash && st?.state !== "pending" && (await depositTxReverted(row.chainId, row.depositTxHash))) {
+    return finish(row.id, "FAILED", { failCode: "send" });
   }
   if (row.status === "PENDING" && age > PENDING_TTL_MS && st?.state !== "pending") {
     return finish(row.id, "FAILED", { failCode: "expired" });
