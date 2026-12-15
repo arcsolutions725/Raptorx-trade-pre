@@ -26,10 +26,10 @@ test("a $5 deposit is told once, with what to do", () => {
   assert.equal(first.fresh.length, 1);
   assert.deepEqual(first.told, { "4663:native": "1600000000000000" });
   const msg = smallDepositMessage(first.fresh, 10);
-  assert.equal(msg.title, "Deposit under the $10 minimum");
+  assert.equal(msg.title, "Below the $10 minimum");
   assert.equal(
     msg.text,
-    "0.0016 ETH on Robinhood Chain ($5.00) wasn't converted. It's safe in your wallet: send more ETH on Robinhood Chain and it converts once the total reaches $10.",
+    "0.0016 ETH on Robinhood Chain ($5.00) wasn't converted. Send more to reach $10.",
   );
   // the next check (5 minutes later, another page, a reload) says nothing
   assert.equal(smallDepositsToTell([coin()], first.told).fresh.length, 0);

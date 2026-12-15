@@ -187,7 +187,8 @@ async function convertOne(
     ...(retry ? { retry: true } : {}),
   });
   assertConvertQuote(q, wallet);
-  showInfoNotification("Converting your deposit", `${label} → ETH on Base. Fee $${q.feeUsd.toFixed(2)}.`);
+  // messages are kept short on purpose (owner, 2026-12-15: "simple, less words")
+  showInfoNotification("Converting deposit", `${label} → ETH. Fee $${q.feeUsd.toFixed(2)}.`);
   const opts = { address: signer, sponsor: q.sponsored, uiOptions: { showWalletUIs: false } } as const;
   // once the deposit is handed to the wallet it may be out even if the wallet then errors: Relay's status decides
   let depositHandedOver = false;
@@ -237,10 +238,7 @@ async function convertOne(
     if (receipt?.status === "reverted") {
       // the server reads the same receipt and ends the conversion (it's tried again after a short wait)
       await tradingApi.anyDepositStatus({ id: q.id, txHash: hash }).catch(() => undefined);
-      showErrorNotification(
-        "Deposit not converted",
-        `${label}: the transaction failed on ${h.chainName}, so the coin stayed in your wallet (only the small network fee was spent). It will be tried again shortly.`,
-      );
+      showErrorNotification("Not converted", `${label} failed on ${h.chainName}. Your coin is safe. Retrying soon.`);
       return "done";
     }
 
@@ -259,11 +257,11 @@ async function convertOne(
     }
     if (st?.status === "success") {
       const eth = st.ethOut ? `about ${fmtCoin(st.ethOut, 18)} ETH` : "ETH";
-      showSuccessNotification("Deposit converted", `${label} arrived as ${eth} on Base.`);
+      showSuccessNotification("Deposit converted", `${label} → ${eth}.`);
     } else if (st?.status === "refunded") {
-      showWarningNotification("Deposit not converted", `${label} couldn't be converted and was sent back to your wallet on ${h.chainName}.`);
+      showWarningNotification("Not converted", `${label} was sent back to your wallet.`);
     } else if (st?.status === "failed") {
-      showErrorNotification("Deposit not converted", `${label} couldn't be converted. It will be tried again later.`);
+      showErrorNotification("Not converted", `${label}. Retrying later.`);
     }
     // still running: the Deposit popup keeps following it
     return "done";
@@ -275,21 +273,18 @@ async function convertOne(
     if (gas || !depositHandedOver) {
       await tradingApi.anyDepositStatus({ id: q.id, failed: gas ? "gas" : "send" }).catch(() => undefined);
     } else {
-      showWarningNotification(
-        "Checking your deposit",
-        `${label}: the wallet didn't confirm sending. If it went out, the ETH arrives shortly; if not, it's tried again in a few minutes.`,
-      );
+      showWarningNotification("Checking deposit", `${label}: if it went out, ETH arrives soon.`);
       throw err;
     }
     if (!gas || !toldGas.has(chain.id)) {
       if (gas) toldGas.add(chain.id);
       showErrorNotification(
-        "Deposit not converted",
+        "Not converted",
         gas
           ? chain.sponsored
-            ? `The network fee on ${chain.name} isn't covered right now. RaptorX will try again later.`
-            : `Your wallet needs a little ${chain.nativeSymbol} on ${chain.name} to pay the network fee.`
-          : `${label} couldn't be converted. It will be tried again later.`,
+            ? `Network fee on ${chain.name} not covered. Retrying later.`
+            : `Add a little ${chain.nativeSymbol} on ${chain.name} for gas.`
+          : `${label}. Retrying later.`,
       );
     }
     throw err;
@@ -376,17 +371,14 @@ export function AnyCoinDepositRunner() {
       try {
         const r = await convertOne(next, wallet, raptorx.address, s.minUsd, sendTransaction, retry);
         if (r === "done") waitBeforeRetry(next, 60_000);
-        else if (retry) showWarningNotification("Not converted", `${next.symbol} on ${next.chainName} is now under the $${s.minUsd} minimum.`);
+        else if (retry) showWarningNotification("Not converted", `${next.symbol} on ${next.chainName} is below $${s.minUsd} now.`);
       } catch (err) {
         // the server records why and holds the coin back; this tab waits too
         waitBeforeRetry(next, err instanceof TradingApiError && err.status === 429 ? 60_000 : 5 * 60_000);
         if (!(err instanceof TradingApiError) || err.status >= 500) console.warn("[any-deposit]", errText(err));
         // the user pressed "Try now": say why it didn't go (the automatic tries stay quiet)
         if (retry && err instanceof TradingApiError) {
-          showErrorNotification(
-            "Couldn't convert it now",
-            err.status === 429 ? "You've tried a few times already. Please wait a few minutes." : err.message,
-          );
+          showErrorNotification("Couldn't convert now", err.status === 429 ? "Too many tries. Wait a few minutes." : err.message);
         }
       }
     }).finally(() => {

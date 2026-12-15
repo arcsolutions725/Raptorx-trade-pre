@@ -39,11 +39,12 @@ function coinText(raw: string, decimals: number): string {
 export function smallDepositMessage(fresh: readonly AnyDepositHolding[], minUsd: number): { title: string; text: string } {
   const h = fresh[0];
   const what = `${coinText(h.amount, h.decimals)} ${h.symbol} on ${h.chainName} ($${(h.usd ?? 0).toFixed(2)})`;
+  // short on purpose (owner, 2026-12-15: "simple, less words")
   return {
-    title: `Deposit under the $${minUsd} minimum`,
+    title: `Below the $${minUsd} minimum`,
     text:
       fresh.length === 1
-        ? `${what} wasn't converted. It's safe in your wallet: send more ${h.symbol} on ${h.chainName} and it converts once the total reaches $${minUsd}.`
-        : `${what} and ${fresh.length - 1} more weren't converted. They're safe in your wallet, and the Deposit window lists them.`,
+        ? `${what} wasn't converted. Send more to reach $${minUsd}.`
+        : `${what} and ${fresh.length - 1} more weren't converted. Send more to reach $${minUsd}.`,
   };
 }

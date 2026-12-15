@@ -357,8 +357,7 @@ function CwDeposit({
         </h3>
         {anyDeposit ? (
           <p>
-            Send ETH or any Base token on Base. You can also send coins on Ethereum, Arbitrum and other EVM
-            networks to this same address: they&apos;re turned into ETH on Base for you.
+            Send ETH or any token on Base. Coins from other networks turn into ETH.
           </p>
         ) : (
           <p>

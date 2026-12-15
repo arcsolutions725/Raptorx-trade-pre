@@ -43,25 +43,25 @@ function holdingBadge(
 ): { tone: "up" | "down" | "gold" | "neutral"; text: string; note: string } {
   switch (h.status) {
     case "ready":
-      return { tone: "gold", text: "Queued", note: "converts in a moment" };
+      return { tone: "gold", text: "Queued", note: "starting soon" };
     case "converting":
-      return { tone: "gold", text: "Converting", note: "on its way to Base" };
+      return { tone: "gold", text: "Converting", note: "on its way" };
     case "small":
-      return { tone: "neutral", text: "Kept", note: `under the $${minUsd} minimum, send more to convert` };
+      return { tone: "neutral", text: "Kept", note: `below $${minUsd}, send more` };
     case "needs-gas":
-      return { tone: "neutral", text: "Needs gas", note: `send a little ${gasCoin} on ${h.chainName} for the network fee` };
+      return { tone: "neutral", text: "Needs gas", note: `add a little ${gasCoin} for gas` };
     case "failed":
       return {
         tone: "down",
         text: "Retry later",
         note:
           h.failCode === "no-route"
-            ? "no buyer found right now"
+            ? "no buyer right now"
             : h.failCode === "too-small"
-              ? "under the minimum"
+              ? `below $${minUsd}`
               : h.failCode === "gas"
-                ? "the network fee couldn't be paid"
-                : "tried, will try again",
+                ? `needs ${gasCoin} for gas`
+                : "didn't go through",
       };
   }
 }
@@ -80,23 +80,26 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
   const holdings = state.holdings.filter((h) => !isLive(h));
   const conversions = state.conversions.filter(listed).slice(0, 4);
   const names = state.chains.map((c) => c.name);
-  const chainText = names.length > 6 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ");
 
+  // the owner asked for less text (2026-12-15): two short lines, the rest behind "Details"
   return (
     <section className="cw-recent cw-any" aria-label="Deposits from other networks">
       <div className="dw-field-head">
         <span className="rx-label">From other networks</span>
       </div>
       <p className="rx-help">
-        Coins sent to this address on <span title={names.join(", ")}>{chainText}</span> turn into ETH here
-        automatically while you&apos;re signed in. Fee {CONVERT_FEE_LABEL}, minimum ${state.minUsd}.
+        Coins from other networks turn into ETH automatically. Fee {CONVERT_FEE_LABEL}, min ${state.minUsd}.
+        {state.chains.some((c) => !c.sponsored) ? <> Sending a token? Add ~$1 of that network&apos;s gas coin.</> : null}
       </p>
-      {state.chains.some((c) => !c.sponsored) ? (
+      <details className="cw-any__more">
+        <summary>Details</summary>
+        <p className="rx-help">Networks: {names.join(", ")}.</p>
+        <p className="rx-help">Converts while you&apos;re signed in.</p>
         <p className="rx-help">
-          Sending a token like USDC? Also send a little of that network&apos;s own coin (for example about $1 of ETH on
-          Arbitrum) to pay the network fee. The network&apos;s own coin converts by itself.
+          Not converted: coins on Base, and your prediction-market cash (USDT, USDC, USD1, BNB on BNB Chain; USDC on
+          Polygon).
         </p>
-      ) : null}
+      </details>
 
       {live ? (
         <p className="cw-any__live" role="status">
@@ -181,12 +184,8 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
       ) : null}
 
       {state.unreadChains.length ? (
-        <p className="rx-help">Couldn&apos;t check {state.unreadChains.join(", ")} just now. Trying again shortly.</p>
+        <p className="rx-help">Couldn&apos;t check {state.unreadChains.join(", ")}. Retrying.</p>
       ) : null}
-      <p className="rx-help cw-any__kept">
-        Never converted: coins on Base, your Myriad and Predict.fun cash on BNB Chain (USDT, USD1, USDC, BNB) and your
-        Polymarket cash on Polygon (USDC).
-      </p>
     </section>
   );
 }
