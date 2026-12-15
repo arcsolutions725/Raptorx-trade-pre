@@ -55,9 +55,13 @@ function holdingBadge(h: AnyDepositHolding, minUsd: number): { tone: "up" | "dow
   }
 }
 
-/** Conversions worth listing: done, running, refunded, or sent and not filled (attempts that sent nothing show on the coin). */
+/**
+ * Conversions worth listing: done, running, refunded, or sent and not filled. Attempts that sent nothing
+ * show on the coin itself ("Retry later"): a quote that failed on the server never learnt the coin's name
+ * or decimals, and listed it as "10,606,081,030,000,000,000 coin" (2026-12-15).
+ */
 const listed = (c: AnyDepositConversion) =>
-  c.status === "success" || c.status === "sent" || c.status === "refunded" || (c.status === "failed" && c.failCode === "relay");
+  c.status === "success" || c.status === "sent" || c.status === "refunded" || (c.status === "failed" && !!c.depositTxUrl);
 
 export function AnyDepositSection({ state }: { state: AnyDepositState }) {
   const live = useAnyDepositProgress();

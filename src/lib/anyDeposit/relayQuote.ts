@@ -18,6 +18,17 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 const isAddr = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v);
+
+/**
+ * The app fee in USD. v1: `fees.app.amountUsd`. v3 (with RELAY_API_KEY): `fees.app.usd`, a signed string
+ * ("Negative USD values represent costs", docs.relay.link/references/api/get-quote-v3), so the size is used.
+ * Reading only the v1 field made every keyed quote look fee-less, and those are refused (2026-12-15).
+ */
+function appFeeUsdOf(json: any): number | null {
+  const app = json?.fees?.app;
+  const v = num(app?.usd ?? app?.amountUsd);
+  return v === null ? null : Math.abs(v);
+}
 const isUint = (v: unknown): v is string => typeof v === "string" && /^[0-9]{1,78}$/.test(v);
 
 export class RelayQuoteError extends Error {
@@ -108,6 +119,9 @@ export function planFromRelayQuote(json: any, want: RelayExpect): RelayPlan {
           fail("approval data");
         }
         if (!isRelayContract(want.chainId, spender)) fail("approval spender");
+        // v3 "IDs may repeat": coins like USDT on Ethereum get approve(spender, 0) first. Harmless, and the
+        // browser resets a leftover allowance itself, so it's skipped here.
+        if (amt === "0") continue;
         if (amt !== want.amount) fail("approval amount");
         approval = { token: want.token.toLowerCase() as Address, spender: spender.toLowerCase() as Address, amount: want.amount };
         continue;
@@ -128,7 +142,7 @@ export function planFromRelayQuote(json: any, want: RelayExpect): RelayPlan {
   return {
     requestId,
     usdIn: usdIn!,
-    appFeeUsd: num(json?.fees?.app?.amountUsd),
+    appFeeUsd: appFeeUsdOf(json),
     ethOut,
     ethOutUsd: num(d?.currencyOut?.amountUsd),
     approval,

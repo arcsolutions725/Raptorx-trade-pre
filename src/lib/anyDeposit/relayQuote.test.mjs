@@ -123,3 +123,27 @@ test("Relay status", () => {
   assert.equal(relayStatusOf({ status: "weird" }).state, "unknown");
   assert.equal(relayStatusOf({ status: "success", txHashes: ["nope"] }).fillTx, null);
 });
+
+test("v3 (with RELAY_API_KEY): the fee is fees.app.usd, signed; a zero approval first is skipped", () => {
+  // shape per docs.relay.link/references/api/get-quote-v3 (2026-12-15): flat steps, fees.app = { usd, amount, amountFormatted }
+  const v3 = clone(USDT10);
+  v3.steps = v3.steps.map((s) => ({ id: s.id, action: "", description: "", kind: s.kind, status: "incomplete", data: s.items[0].data }));
+  v3.fees = { app: { usd: "-2.008641", amount: "2008641", amountFormatted: "2.008641" } };
+  const p = planFromRelayQuote(v3, want(USDT_ARB, "10000000"));
+  assert.ok(p.appFeeUsd > 1.9 && p.appFeeUsd < 2.1, `fee read from v3: ${p.appFeeUsd}`);
+
+  v3.fees.app.usd = "2.008641";
+  assert.ok(planFromRelayQuote(v3, want(USDT_ARB, "10000000")).appFeeUsd > 1.9, "positive sign too");
+  v3.fees.app.usd = null;
+  assert.equal(planFromRelayQuote(v3, want(USDT_ARB, "10000000")).appFeeUsd, null, "unknown stays unknown (and is refused)");
+
+  // USDT-style reset: approve(spender, 0), then approve(spender, amount)
+  const reset = clone(v3);
+  const zero = clone(reset.steps[0]);
+  zero.data.data = zero.data.data.slice(0, -64) + "0".repeat(64);
+  reset.steps.unshift(zero);
+  reset.fees.app.usd = "-2.008641";
+  const r = planFromRelayQuote(reset, want(USDT_ARB, "10000000"));
+  assert.equal(r.approval.amount, "10000000");
+  assert.equal(r.deposit.to, DEPOSITORY);
+});
