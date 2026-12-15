@@ -170,6 +170,8 @@
 .rx-wn__item--point { grid-template-columns: 22px minmax(0, 1fr); }
 .rx-wn__item p { margin: 0; }
 .rx-wn__item--point p b { color: var(--rx-gold-hi); font-weight: 700; }
+/* the red pointing hand is wider than tall: it fills the 22px column and sits on the first line */
+.rx-wn__item--point .rx-wn__src { width: 22px; height: 20px; }
 .rx-wn__src { width: 20px; height: 20px; margin-top: 1px; object-fit: contain; }
 .rx-wn__by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; margin-bottom: 4px; font-size: 13px; line-height: 1.35; }
 .rx-wn__by b { min-width: 0; max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

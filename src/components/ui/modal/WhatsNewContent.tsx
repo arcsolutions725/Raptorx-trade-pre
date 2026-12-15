@@ -285,7 +285,8 @@ export function WhatsNewContent({
               const head = p.title.replace(/\.*$/, ".");
               return (
                 <li key={`${p.title}-${i}`} className="rx-wn__item rx-wn__item--point">
-                  <img className="rx-wn__src" src="/images/emoji/bolt.webp" alt="" width={18} height={18} />
+                  {/* Rex's red pointing hand, as on the live What's New (owner, 2026-12-15); 80px webp of hand.png */}
+                  <img className="rx-wn__src" src={WN("hand")} alt="" width={22} height={17} />
                   <p>
                     <b>{head}</b> {p.body}
                   </p>

@@ -94,9 +94,12 @@
   /* Phones hide Deposit (design app.css: .app-header__deposit{display:none}). */
   .rx-header .rx-header__actions .rx-hdr-deposit { display: none !important; }
 }
-/* very narrow phones: the logo, two icons, Exchange and the avatar still fit on one line */
+/* very narrow phones: the logo, the icon tiles (missions, leaderboard, search, deposit) and the avatar still
+   fit on one line: 320px needs the tiles at 36px */
 @media (max-width: 359px) {
   .rx-header .rx-header__actions { gap: 6px; }
+  .rx-header .rx-header__actions .rx-hdr-dock,
+  .rx-header .rx-header__actions .rx-us-btn { width: 36px; height: 36px; border-radius: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

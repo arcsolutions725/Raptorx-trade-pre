@@ -93,10 +93,17 @@ function missionsCountOf(t: DailyTasksStatus): { done: number; total: number } {
 }
 
 /** Daily missions (check) and Leaderboard (crown) glyphs, same strokes as the design's icon sprite. */
-function DockIcon({ kind }: { kind: "check" | "crown" }) {
+function DockIcon({ kind }: { kind: "check" | "crown" | "deposit" }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      {kind === "check" ? (
+      {kind === "deposit" ? (
+        // an arrow into a tray: Deposit (phones show the icon only)
+        <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3.5v10.5" />
+          <path d="M7.5 9.5 12 14l4.5-4.5" />
+          <path d="M4.5 14.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3" />
+        </g>
+      ) : kind === "check" ? (
         <path
           d="M5 12l5 5 9-10"
           fill="none"
@@ -681,6 +688,20 @@ export default function RexHeader({
                   title="Deposit & Withdraw"
                 >
                   Deposit
+                </button>
+                {/* Phones: Deposit as an icon tile beside the missions and leaderboard ones (the owner asked
+                    for it, 2026-12-15; the design hides Deposit on phones). Hidden on wider screens. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepositMode("deposit");
+                    setShowDepositModal(true);
+                  }}
+                  className="rx-icon-btn rx-hdr-dock rx-hdr-dock--deposit"
+                  aria-label="Deposit and withdraw"
+                  title="Deposit & Withdraw"
+                >
+                  <DockIcon kind="deposit" />
                 </button>
                 {/* Avatar opens the account popup (Profile, Portfolio, My orders, Trade history, referrals) */}
                 <button
