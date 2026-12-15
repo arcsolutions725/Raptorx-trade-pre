@@ -29,14 +29,14 @@ const STEP: Record<ConvertProgress["step"], string> = {
   arriving: "Arriving on Base",
 };
 
-function holdingBadge(h: AnyDepositHolding): { tone: "up" | "down" | "gold" | "neutral"; text: string; note: string } {
+function holdingBadge(h: AnyDepositHolding, minUsd: number): { tone: "up" | "down" | "gold" | "neutral"; text: string; note: string } {
   switch (h.status) {
     case "ready":
       return { tone: "gold", text: "Queued", note: "converts in a moment" };
     case "converting":
       return { tone: "gold", text: "Converting", note: "on its way to Base" };
     case "small":
-      return { tone: "neutral", text: "Kept", note: "under the minimum" };
+      return { tone: "neutral", text: "Kept", note: `under the $${minUsd} minimum, send more to convert` };
     case "needs-gas":
       return { tone: "neutral", text: "Needs gas", note: "send a little of the network's coin for the fee" };
     case "failed":
@@ -89,7 +89,7 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
       {holdings.length || conversions.length ? (
         <ul>
           {holdings.map((h) => {
-            const b = holdingBadge(h);
+            const b = holdingBadge(h, state.minUsd);
             return (
               <li key={`h-${h.chainId}-${h.token ?? "native"}`}>
                 <div className="cw-any__row">

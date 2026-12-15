@@ -24,6 +24,7 @@ import { createPublicClient, encodeFunctionData, erc20Abi, fallback, formatUnits
 import { assertConvertQuote, type AnyDepositHolding, type AnyDepositState, type ConvertStatus } from "@/lib/contracts/anyDeposit";
 import { originChain, type OriginChain } from "@/lib/anyDeposit/chains";
 import { convertibleAmount } from "@/lib/anyDeposit/holdings";
+import { smallDepositMessage, smallDepositsToTell } from "@/lib/anyDeposit/smallNotice";
 import { tradingApi, TradingApiError } from "@/lib/trading/client";
 import { tradingKeys } from "@/hooks/trading/useTradingWallet";
 import {
@@ -247,6 +248,33 @@ async function convertOne(
   }
 }
 
+/* ---------------- deposits under the minimum ---------------- */
+
+/** Per wallet: coin -> balance already told about, kept in this tab too in case storage is blocked. */
+const smallToldHere = new Map<string, Record<string, string>>();
+
+/** Tells once (per coin and balance) that a deposit under the minimum was kept: src/lib/anyDeposit/smallNotice.ts. */
+function warnSmallDeposits(wallet: string, holdings: AnyDepositHolding[], minUsd: number) {
+  const storeKey = `rx-any-deposit-small:${wallet}`;
+  let stored: Record<string, string> = {};
+  try {
+    const v = JSON.parse(localStorage.getItem(storeKey) ?? "{}");
+    if (v && typeof v === "object") stored = v;
+  } catch {
+    /* private window or blocked storage: smallToldHere still stops repeats in this tab */
+  }
+  const { fresh, told } = smallDepositsToTell(holdings, { ...stored, ...smallToldHere.get(wallet) });
+  if (!fresh.length) return;
+  smallToldHere.set(wallet, told);
+  try {
+    localStorage.setItem(storeKey, JSON.stringify(told));
+  } catch {
+    /* see above */
+  }
+  const { title, text } = smallDepositMessage(fresh, minUsd);
+  showWarningNotification(title, text, { duration: 15_000 });
+}
+
 /* ---------------- the runner ---------------- */
 
 /** Mounted once (root layout): converts coins found on other networks while the user is signed in. */
@@ -257,6 +285,11 @@ export function AnyCoinDepositRunner() {
   const qc = useQueryClient();
   const state = useAnyDepositState();
   const running = useRef(false);
+
+  useEffect(() => {
+    const s = state.data;
+    if (s?.enabled && s.wallet) warnSmallDeposits(s.wallet, s.holdings, s.minUsd);
+  }, [state.data]);
 
   useEffect(() => {
     const s = state.data;

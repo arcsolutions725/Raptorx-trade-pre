@@ -14,9 +14,11 @@
  *    their gas;
  *  - Polymarket cash on Polygon (USDC.e, USDC, pUSD).
  */
+import { defineChain } from "viem";
 import {
   apeChain,
   arbitrum,
+  avalanche,
   berachain,
   bsc,
   gnosis,
@@ -47,8 +49,9 @@ export interface OriginChain {
   /**
    * Gas paid by Privy (native gas sponsorship). Privy does that by upgrading
    * the wallet on that network (EIP-7702), so it is off where RaptorX's
-   * prediction markets sign orders with this same address: there the wallet
-   * pays its own gas and keeps `gasReserve` of its own coin for it.
+   * prediction markets sign orders with this same address, and on networks
+   * Privy can't sponsor: there the wallet pays its own gas and keeps
+   * `gasReserve` of its own coin for it.
    */
   sponsored: boolean;
   /** Own coin kept for gas on networks without sponsorship (base units). */
@@ -56,6 +59,18 @@ export interface OriginChain {
 }
 
 const ETHER = BigInt(10) ** BigInt(18);
+
+/**
+ * Robinhood Chain (not in viem yet). Chain id, RPC and explorer as Relay lists
+ * them (GET https://api.relay.link/chains, 2026-12-15); the RPC answered 0x1237.
+ */
+const robinhoodChain = defineChain({
+  id: 4663,
+  name: "Robinhood Chain",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.chain.robinhood.com"] } },
+  blockExplorers: { default: { name: "Robinhood Chain Explorer", url: "https://robin.etherscan.io" } },
+});
 
 export const ORIGIN_CHAINS: readonly OriginChain[] = [
   { id: 1, name: "Ethereum", alchemy: "eth-mainnet", nativeSymbol: "ETH", viem: mainnet, rpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.merkle.io"], sponsored: true },
@@ -65,6 +80,10 @@ export const ORIGIN_CHAINS: readonly OriginChain[] = [
   { id: 137, name: "Polygon", alchemy: "matic-mainnet", nativeSymbol: "POL", viem: polygon, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"], sponsored: false, gasReserve: ETHER },
   // Myriad and Predict.fun sign with this address on BNB Chain: no sponsorship (BNB itself is never sold)
   { id: 56, name: "BNB Chain", alchemy: "bnb-mainnet", nativeSymbol: "BNB", viem: bsc, rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"], sponsored: false, gasReserve: ETHER / BigInt(500) },
+  // Privy can't sponsor gas on Avalanche: the wallet pays with its own AVAX and keeps 0.02 AVAX for it
+  // (a token conversion is ~300k gas; 7.5 gwei on 2026-12-15 = 0.00225 AVAX)
+  { id: 43114, name: "Avalanche", alchemy: "avax-mainnet", nativeSymbol: "AVAX", viem: avalanche, rpcs: ["https://avalanche-c-chain-rpc.publicnode.com", "https://api.avax.network/ext/bc/C/rpc"], sponsored: false, gasReserve: ETHER / BigInt(50) },
+  { id: 4663, name: "Robinhood Chain", alchemy: "robinhood-mainnet", nativeSymbol: "ETH", viem: robinhoodChain, rpcs: ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood.drpc.org"], sponsored: true },
   { id: 59144, name: "Linea", alchemy: "linea-mainnet", nativeSymbol: "ETH", viem: linea, rpcs: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"], sponsored: true },
   { id: 130, name: "Unichain", alchemy: "unichain-mainnet", nativeSymbol: "ETH", viem: unichain, rpcs: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"], sponsored: true },
   { id: 480, name: "World Chain", alchemy: "worldchain-mainnet", nativeSymbol: "ETH", viem: worldchain, rpcs: ["https://worldchain-mainnet.g.alchemy.com/public", "https://worldchain-mainnet.gateway.tenderly.co"], sponsored: true },

@@ -453,17 +453,19 @@ part of the Deposit popup, and `/api/deposits/convert`.
   - It runs silently, like Buy/Sell.
   - Nothing happens while they are signed out; the coin waits in their wallet.
   - Nothing is ever lost: a coin Relay can't sell stays where it is.
-- **Networks** (`src/lib/anyDeposit/chains.ts`): Ethereum, Arbitrum, Optimism, Polygon, BNB Chain, Linea, Unichain,
-  World Chain, Ink, Soneium, Gnosis, Berachain, ApeChain, Monad and Plasma.
+- **Networks** (`src/lib/anyDeposit/chains.ts`): Ethereum, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche,
+  Robinhood Chain, Linea, Unichain, World Chain, Ink, Soneium, Gnosis, Berachain, ApeChain, Monad and Plasma.
 - **Fee.** $2 + 0.1% of the amount, minimum $10 (`src/lib/anyDeposit/fee.ts`).
   - It is a Relay app fee inside the same transaction.
   - It builds up as a USDC balance at Relay for `DEPOSIT_FEE_RECIPIENT`.
-  - Claim it in Relay's dashboard by signing with that wallet; Relay pays out on the network you choose.
-- **Gas.** Privy pays it (native gas sponsorship) on every network except Polygon and BNB Chain.
-  - Polymarket, Myriad and Predict.fun sign orders with this same wallet there, and sponsorship upgrades the wallet
-    (EIP-7702), which could upset those signatures.
-  - On those two networks the wallet pays its own gas: it keeps 1 POL / 0.002 BNB for it, and a coin waits until
-    the wallet has some.
+  - Claim it at https://relay.link/claim-app-fees by signing with that wallet (a multisig works there too). The
+    claim's gas comes out of the balance; Relay states no other charge.
+- **Gas.** Privy pays it (native gas sponsorship) on every network except Polygon, BNB Chain and Avalanche.
+  - Polymarket, Myriad and Predict.fun sign orders with this same wallet on Polygon and BNB Chain, and sponsorship
+    upgrades the wallet (EIP-7702), which could upset those signatures.
+  - Privy can't sponsor Avalanche.
+  - On those three networks the wallet pays its own gas: it keeps 1 POL / 0.002 BNB / 0.02 AVAX for it, and a
+    token waits until the wallet has some.
 - **Never converted.**
   - Anything on Base (the trading wallet).
   - Myriad and Predict.fun cash on BNB Chain: USDT, USD1, USDC, and BNB.
@@ -477,10 +479,10 @@ part of the Deposit popup, and `/api/deposits/convert`.
 
 | Setting | Needed | What it is |
 |---|---|---|
-| `DEPOSIT_FEE_RECIPIENT` | yes | Wallet (`0x` address) the fee accrues to. It must be a wallet you can sign with (not a Safe), to claim at Relay. The feature is off until it is set |
+| `DEPOSIT_FEE_RECIPIENT` | yes | Wallet (`0x` address) the fee accrues to. Claim it by signing with that wallet at relay.link/claim-app-fees (a multisig works there too). The feature is off until it is set |
 | `ALCHEMY_API_KEY` | yes | Reads balances on the other networks (Portfolio API; enable those networks in the Alchemy app). If unset, the key in an Alchemy `BASE_RPC_URL` is used |
 | `RELAY_API_KEY` | strongly advised | Relay API key (relay.link dashboard). Without it the old quote API is used, which Relay slows from 2027-01-09 and turns off on 2027-02-23 |
-| Privy dashboard → Fee sponsorship → **Sponsor gas fees** | yes | Switch it on, select the networks above except Polygon and BNB Chain, allow transactions from the client, and add credits. Needs Privy's TEE wallets |
+| Privy dashboard → Fee sponsorship → **Sponsor gas fees** | yes | Switch it on, select the networks above except Polygon, BNB Chain and Avalanche, allow transactions from the client, and add credits. Needs Privy's TEE wallets |
 
 The `deposit_conversions` table is added by `prisma db push` on deploy (a new table; nothing existing changes).
 

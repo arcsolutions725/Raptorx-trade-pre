@@ -86,3 +86,35 @@ test("kept coins and pinned Relay contracts", () => {
     if (!c.sponsored) assert.ok(c.gasReserve > 0n, c.name);
   }
 });
+
+test("Avalanche and Robinhood Chain (added 2026-12-15)", () => {
+  const avax = ORIGIN_CHAINS.find((c) => c.id === 43114);
+  const rh = ORIGIN_CHAINS.find((c) => c.id === 4663);
+  // Privy can't sponsor gas on Avalanche: own AVAX pays, 0.02 AVAX kept for it
+  assert.equal(avax.sponsored, false);
+  assert.equal(avax.gasReserve, 20000000000000000n);
+  assert.equal(convertibleAmount(10n ** 18n, true, avax.gasReserve), 980000000000000000n, "1 AVAX -> 0.98 converts");
+  assert.equal(rh.sponsored, true);
+  assert.equal(rh.viem.blockExplorers.default.url, "https://robin.etherscan.io");
+  // Relay's chain list gives both networks the default contracts
+  assert.equal(isRelayContract(43114, "0x4cd00e387622c35bddb9b4c962c136462338bc31"), true);
+  assert.equal(isRelayContract(4663, "0xb92fe925dc43a0ecde6c8b1a2709c170ec4fff4f"), true);
+  assert.equal(isKeptToken(43114, null), false, "AVAX converts (above the reserve)");
+  assert.equal(isKeptToken(4663, null), false);
+
+  const { coins } = coinsFromAlchemy({
+    data: {
+      tokens: [
+        tok("avax-mainnet", "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", "15000000", { decimals: 6, symbol: "USDC", name: "USD Coin" }, 1),
+        tok("robinhood-mainnet", null, "0x0b1a2bc2ec500000", { decimals: 18, symbol: "ETH", name: "Ether" }, 3000),
+      ],
+    },
+  });
+  assert.deepEqual(
+    coins.map((c) => [c.chainId, c.symbol]),
+    [
+      [43114, "USDC"],
+      [4663, "ETH"],
+    ],
+  );
+});
