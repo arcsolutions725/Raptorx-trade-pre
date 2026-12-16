@@ -517,6 +517,7 @@ async function fetchBirdeyeTokenlistUncached(opts: {
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      noteUniblockQuota(res.status, text);
       return {
         ok: false,
         error: publicTrendingError(res.status, text),
@@ -1569,6 +1570,172 @@ async function handleTokenSearch(opts: {
   }
 }
 
+/**
+ * Uniblock's monthly quota is a hard stop: Birdeye will not answer again until the plan resets.
+ * Remember it on this server and read the Base list from GeckoTerminal instead of failing the page.
+ */
+let uniblockQuotaUntil = 0;
+
+function noteUniblockQuota(status: number, raw: string) {
+  if (status === 429 && /compute unit|monthly/i.test(raw)) {
+    uniblockQuotaUntil = Date.now() + 15 * 60_000;
+  }
+}
+
+function uniblockQuotaBlocked(): boolean {
+  return Date.now() < uniblockQuotaUntil;
+}
+
+const GT_LIST = "https://api.geckoterminal.com/api/v2/networks/base/pools";
+const GT_PAGE_SIZE = 20;
+const GT_LIST_TTL_MS = 45_000;
+const gtLists = new Map<string, { at: number; tokens: any[] }>();
+
+function geckoSort(sort_by: string, sort_type: "asc" | "desc"): string {
+  const v3 = birdeyeV3SortBy(sort_by);
+  if (v3 === "recent_listing_time") return "pool_created_at_desc";
+  if (v3.startsWith("price_change")) {
+    return sort_type === "asc"
+      ? "h24_price_change_percentage_asc"
+      : "h24_price_change_percentage_desc";
+  }
+  return sort_type === "asc" ? "h24_volume_usd_asc" : "h24_volume_usd_desc";
+}
+
+/** Base tokens by pool volume, used while Birdeye's monthly quota is used up. */
+async function geckoTerminalTokens(opts: {
+  sort_by: string;
+  sort_type: "asc" | "desc";
+  min_liquidity: number;
+  need: number;
+}): Promise<any[]> {
+  const sort = geckoSort(opts.sort_by, opts.sort_type);
+  const key = `${sort}|${opts.min_liquidity}`;
+  const hit = gtLists.get(key);
+  const fresh = hit && Date.now() - hit.at < GT_LIST_TTL_MS ? hit.tokens : [];
+  if (fresh.length >= opts.need) return fresh;
+
+  const tokens = [...fresh];
+  const seen = new Set(tokens.map((t) => String(t.tokenAddress || "").toLowerCase()));
+  const maxPage = Math.min(8, Math.max(1, Math.ceil(opts.need / 12) + 1));
+
+  for (let page = Math.floor(tokens.length / GT_PAGE_SIZE) + 1; page <= maxPage && tokens.length < opts.need; page++) {
+    const url = `${GT_LIST}?include=base_token&page=${page}&sort=${encodeURIComponent(sort)}`;
+    let json: any;
+    try {
+      const res = await fetch(url, {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) break;
+      json = await res.json();
+    } catch {
+      break;
+    }
+    const included = new Map<string, any>();
+    for (const row of json?.included ?? []) {
+      if (row?.id) included.set(String(row.id), row);
+    }
+    const pools: any[] = Array.isArray(json?.data) ? json.data : [];
+    if (!pools.length) break;
+    for (const pool of pools) {
+      const tok = included.get(String(pool?.relationships?.base_token?.data?.id || ""));
+      const addr = tok?.attributes?.address;
+      if (!addr) continue;
+      const addrKey = String(addr).toLowerCase();
+      if (seen.has(addrKey)) continue;
+      const liq = Number(pool?.attributes?.reserve_in_usd);
+      if (opts.min_liquidity > 0 && Number.isFinite(liq) && liq < opts.min_liquidity) continue;
+      const created = Date.parse(String(pool?.attributes?.pool_created_at || ""));
+      const row = normalizeTokenlistToken(
+        {
+          address: addr,
+          name: tok.attributes?.name,
+          symbol: tok.attributes?.symbol,
+          decimals: tok.attributes?.decimals,
+          logoURI: tok.attributes?.image_url,
+          price: pool?.attributes?.base_token_price_usd,
+          market_cap: pool?.attributes?.market_cap_usd || pool?.attributes?.fdv_usd,
+          liquidity: pool?.attributes?.reserve_in_usd,
+          volume_24h_usd: pool?.attributes?.volume_usd?.h24,
+          price_change_24h_percent: pool?.attributes?.price_change_percentage?.h24,
+          recent_listing_time: Number.isFinite(created) ? created : undefined,
+        },
+        "base",
+      );
+      if (!row?.tokenAddress || !shouldKeepTrendingToken(row)) continue;
+      seen.add(addrKey);
+      tokens.push(row);
+    }
+    if (pools.length < GT_PAGE_SIZE) break;
+  }
+
+  const kept = filterValidMarketCap(tokens);
+  gtLists.set(key, { at: Date.now(), tokens: kept });
+  return kept;
+}
+
+function trendingListJson(args: {
+  items: any[];
+  offset: number;
+  limit: number;
+  chain: string;
+  sort_by: string;
+  sort_type: "asc" | "desc";
+  min_liquidity: number;
+  ui_amount_mode: "raw" | "scaled";
+  verified_only: boolean;
+  force_full_scan: boolean;
+  exhausted: boolean;
+}) {
+  const res = NextResponse.json(
+    {
+      items: args.items,
+      uniqueCount: args.items.length,
+      offset: args.offset,
+      limit: args.limit,
+      chain: args.chain,
+      min_liquidity: args.min_liquidity,
+      sort_by: args.sort_by,
+      sort_type: args.sort_type,
+      ui_amount_mode: args.ui_amount_mode,
+      verified_only: args.verified_only,
+      force_full_scan: args.force_full_scan,
+      exhausted: args.exhausted,
+    },
+    { status: 200 },
+  );
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+/** One page of the GeckoTerminal list, or null when that source has nothing for this request. */
+async function geckoTerminalPage(args: {
+  offset: number;
+  limit: number;
+  chain: string;
+  sort_by: string;
+  sort_type: "asc" | "desc";
+  min_liquidity: number;
+  ui_amount_mode: "raw" | "scaled";
+  verified_only: boolean;
+  force_full_scan: boolean;
+}) {
+  const tokens = await geckoTerminalTokens({
+    sort_by: args.sort_by,
+    sort_type: args.sort_type,
+    min_liquidity: args.min_liquidity,
+    need: args.offset + args.limit,
+  });
+  if (!tokens.length) return null;
+  return trendingListJson({
+    ...args,
+    items: tokens.slice(args.offset, args.offset + args.limit),
+    exhausted: args.offset + args.limit >= tokens.length,
+  });
+}
+
 // ------- Defaults -------
 const DEFAULTS = {
   chain: "base",
@@ -1642,6 +1809,9 @@ export async function POST(request: NextRequest) {
 
   // How many tokens the chain's list holds ("25/4,760 tokens")
   if (body?.count_only === true) {
+    if (uniblockQuotaBlocked()) {
+      return NextResponse.json({ total: null, capped: true, retryAfter: 90 });
+    }
     return await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
   }
 
@@ -1667,6 +1837,24 @@ export async function POST(request: NextRequest) {
   let upstreamTotal: number | undefined;
   const collected: any[] = [];
 
+  const listArgs = {
+    offset,
+    limit,
+    chain,
+    sort_by,
+    sort_type,
+    min_liquidity,
+    ui_amount_mode,
+    verified_only,
+    force_full_scan,
+  };
+
+  // Birdeye is refusing every list call. Read this page from GeckoTerminal instead of showing an error.
+  if (uniblockQuotaBlocked() && !verified_only) {
+    const fallback = await geckoTerminalPage(listArgs);
+    if (fallback) return fallback;
+  }
+
   // A deep page is read from the upstream batch that contains it. Scanning from the top
   // (dozens of list calls) is what made page 9+ stall and then fail.
   let birdeyeOffset = 0;
@@ -1686,6 +1874,10 @@ export async function POST(request: NextRequest) {
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       const status = Number(/^list-count:(\d+)$/.exec(message)?.[1]);
+      if (status === 429) {
+        const fallback = await geckoTerminalPage(listArgs);
+        if (fallback) return fallback;
+      }
       return NextResponse.json(
         { error: publicTrendingError(status || 503, message) },
         { status: 503 },
@@ -1738,6 +1930,10 @@ export async function POST(request: NextRequest) {
       ) {
         exhausted = true;
         break;
+      }
+      if (listed.status === 429 && !verified_only) {
+        const fallback = await geckoTerminalPage(listArgs);
+        if (fallback) return fallback;
       }
       return NextResponse.json(
         { error: publicTrendingError(listed.status, listed.error) },
