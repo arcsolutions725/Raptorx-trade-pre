@@ -8,6 +8,9 @@ import { prefersReducedMotion } from "./motion";
 // locked and their cards appear. Ported from design/js/landing.js.
 const TAU = Math.PI * 2;
 const PERIOD = 6200; // one sweep every 6.2s
+// 12 o'clock. The beam travels clockwise, so the first lap meets Morpho (upper right),
+// then the Fed card (lower right), then Golden (lower left).
+const START_A = (TAU - Math.PI / 2) % TAU;
 const TICKERS = ["PEPE", "WIF", "BONK", "POPCAT", "TOSHI", "MOG", "DEGEN", "GOAT", "SPX", "FARTCOIN", "AI16Z", "ZEREBRO", "MEW", "PNUT", "NEIRO", "TURBO", "KEYCAT", "SKI", "HIGHER", "BALD", "Fed cut?", "BTC $120K?", "ETH ETF flows", "Senate odds", "CPI < 2.5%?", "Super Bowl"];
 
 type Dot = { x: number; y: number; a: number; r: number; s: number; col: string; label: string | null; chg: string };
@@ -29,7 +32,7 @@ export default function HeroRadar() {
     if (!ctx) return;
     const still = prefersReducedMotion();
     const cards = Array.from(hx.querySelectorAll<HTMLElement>(".gc[data-target]"));
-    let W = 0, H = 0, cx = 0, cy = 0, raf = 0, on = true, t0 = 0, lastA = 0;
+    let W = 0, H = 0, cx = 0, cy = 0, raf = 0, on = true, t0 = 0, lastA = START_A;
     let dots: Dot[] = [];
     let targets: Target[] = [];
     const timers = new Set<number>();
@@ -74,7 +77,7 @@ export default function HeroRadar() {
     };
 
     const draw = (now: number) => {
-      const t = now - t0, a = still ? 5.2 : ((t / PERIOD) * TAU - Math.PI / 2 + TAU) % TAU;
+      const t = now - t0, a = still ? 5.2 : ((t / PERIOD) * TAU + START_A) % TAU;
       ctx.clearRect(0, 0, W, H);
       const R = Math.min(W, H) / 2;
 
@@ -121,8 +124,10 @@ export default function HeroRadar() {
       // targets: lock when the sweep crosses them, draw closing reticle and a tether to the card
       for (const tg of targets) {
         if (!tg) continue;
+        // lastA begins on the beam, so a crossing on the opening lap is real.
+        // A warmup gate here used to swallow Morpho: it sits just clockwise of 12 o'clock and was skipped until the next revolution.
         const crossed = still || (lastA <= tg.a && a >= tg.a) || (lastA > a && (tg.a >= lastA || tg.a <= a));
-        if (crossed && (still || t > 900)) {
+        if (crossed) {
           if (!tg.locked) { tg.locked = true; tg.el.classList.add("is-locked"); }
           tg.lockT = now;
           if (!still) { tg.el.classList.add("is-flash"); later(() => tg.el.classList.remove("is-flash"), 650); }
