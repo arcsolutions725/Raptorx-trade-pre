@@ -10,8 +10,8 @@ const SITE_URL =
 const DESCRIPTION =
   "RaptorX is the AI for Internet Markets: real-time research reports on crypto and prediction markets from Claw AI 5.0, then trade in one workflow.";
 const SHARE_TITLE = "RaptorX · The AI for Internet Markets";
-const OG_IMAGE = `${SITE_URL}/landing/og-image.jpg`;
-const OG_IMAGE_ALT = "RaptorX: a raptor eye radar locking onto a Golden Report and a Pump Report";
+const OG_IMAGE = `${SITE_URL}/images/og-image.jpg`;
+const OG_IMAGE_ALT = "RaptorX: The AI Engine For Internet Markets";
 
 export const metadata: Metadata = {
   // absolute: skip the layout's "%s | RaptorXchange" template, as in the prototype

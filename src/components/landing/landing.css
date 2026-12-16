@@ -819,6 +819,11 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
   :where(.lp) .hx .hx__cta{justify-content:center}
   :where(.lp) .rd{max-width:520px}
 }
+/* Phones: hero actions stack and take the full width */
+@media (max-width:767px){
+  :where(.lp) .hx .hx__cta{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:100%}
+  :where(.lp) .hx .hx__cta .rx-btn{width:100%;box-sizing:border-box}
+}
 @media (max-width:600px){
   :where(.lp) .hx{min-height:auto}
   :where(.lp) .hx__in{padding:100px 0 32px}

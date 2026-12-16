@@ -520,10 +520,11 @@
     font-size: 19px;
   }
   .rx-screener .rx-rp-card__foot .rx-btn {
-    height: 40px;
+    height: 44px;
+    font-size: 14px;
   }
   .rx-screener .rx-rp-card__foot .rx-btn.rx-rp-btn-icon {
-    width: 40px;
+    width: 44px;
   }
   .rx-screener .rx-rp-empty {
     margin: 0 14px 24px;

@@ -114,9 +114,10 @@
 @media (max-width: 1023px) { .rx-claw .claw { isolation: auto; } }
 .rx-claw .claw-scrim { display: none; }
 @media (max-width: 767px) {
-  .rx-claw .claw-side { position: fixed; top: 0; bottom: 0; left: 0; z-index: 61; width: min(300px, 86vw); padding: calc(14px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, var(--rx-pop-a), var(--rx-pop-b)); border-right: 1px solid rgba(var(--rx-hair),.08); box-shadow: var(--rx-depth-3); transform: translateX(-102%); visibility: hidden; transition: transform .22s var(--rx-ease), visibility 0s linear .22s; }
+  /* drawer and scrim start under the prediction line and the header, not over them */
+  .rx-claw .claw-side { position: fixed; top: 92px; bottom: 0; left: 0; z-index: 61; width: min(300px, 86vw); padding: 14px 14px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, var(--rx-pop-a), var(--rx-pop-b)); border-right: 1px solid rgba(var(--rx-hair),.08); box-shadow: var(--rx-depth-3); transform: translateX(-102%); visibility: hidden; transition: transform .22s var(--rx-ease), visibility 0s linear .22s; }
   .rx-claw .claw-side.is-open { transform: none; visibility: visible; transition: transform .22s var(--rx-ease), visibility 0s; }
-  .rx-claw .claw-scrim { display: block; position: fixed; inset: 0; z-index: 60; background: rgba(5,4,3,.6); opacity: 0; pointer-events: none; transition: opacity .22s; }
+  .rx-claw .claw-scrim { display: block; position: fixed; top: 92px; right: 0; bottom: 0; left: 0; z-index: 60; background: rgba(5,4,3,.6); opacity: 0; pointer-events: none; transition: opacity .22s; }
   .rx-claw .claw-scrim.is-open { opacity: 1; pointer-events: auto; }
 }
 
@@ -127,17 +128,29 @@
 .rx-claw .claw-scroll > .claw-col { min-height: 100%; display: flex; flex-direction: column; }
 .rx-claw .claw-toggle { position: absolute; top: 12px; left: 14px; z-index: 3; }
 .rx-claw .claw-bar { position: relative; z-index: 2; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 52px; padding: 10px var(--claw-gutter) 0; }
+.rx-claw .claw-bar__title { display: none; }
+.rx-claw .claw-bar.claw-bar--phone { display: none; }
 .rx-claw .claw-bar__ex .claw-ico { width: 14px; height: 14px; }
 .rx-claw .claw-status { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 48px 16px; text-align: center; font-size: 14px; color: var(--rx-text-2); }
 .rx-claw .claw-status .rx-spin { width: 22px; height: 22px; color: var(--rx-gold); }
 @media (min-width: 768px) { .rx-claw .claw-col { max-width: 1000px; } }
 @media (max-width: 767px) {
   .rx-claw .claw-col { padding: 0 14px; }
-  .rx-claw .claw-bar { justify-content: space-between; padding: 10px 14px 0; }
+  /* chats · title · new chat, under the app header */
+  .rx-claw .claw-bar { justify-content: space-between; gap: 12px; height: 52px; min-height: 52px; padding: 0 14px; border-bottom: 1px solid rgba(var(--rx-hair),.08); background: rgba(var(--rx-bg-rgb),.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .rx-claw .claw-bar.claw-bar--phone { display: flex; }
+  .rx-claw .claw-bar .claw-toggle { position: static; display: inline-flex; }
+  .rx-claw .claw-bar__title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; font-weight: 700; color: var(--rx-text); }
+  .rx-claw .claw-bar__title b { color: var(--rx-gold); font-weight: 700; }
+  .rx-claw .claw-bar__title .claw-mark { width: 24px; height: 24px; border-radius: 8px; }
+  .rx-claw .claw-bar__title .claw-ico { width: 18px; height: 18px; }
 }
 
 /* ---------- welcome ---------- */
 .rx-claw .claw-empty { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 64px 0 40px; text-align: center; }
+@media (max-width: 767px) {
+  .rx-claw .claw-empty { padding-top: 24px; }
+}
 .rx-claw .claw-empty > * { opacity: 0; animation: claw-rise .8s var(--rx-ease) forwards; }
 .rx-claw .claw-empty > h1 { margin: 0; max-width: 640px; font-family: var(--rx-display); font-stretch: 118%; font-weight: 750; font-size: clamp(24px, 2.4vw, 34px); line-height: 1.12; letter-spacing: -.01em; color: var(--rx-text); animation-delay: .35s; }
 .rx-claw .claw-empty h1 em { font-style: normal; background: linear-gradient(90deg, #FFD15C 0%, #FFB800 30%, #FF6A13 50%, #FFB800 70%, #FFD15C 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: claw-gold-flow 8s linear infinite; }

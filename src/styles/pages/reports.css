@@ -282,7 +282,7 @@ a.rx-wn__check:hover { border-color: var(--rx-gold-line); color: var(--rx-text);
   .rx-wn__chips .rx-chip { height: 40px; }
   .rx-wn__copy { height: 40px; margin: -8px -8px -6px 0; }
   .rx-wn__meta .rx-wn__copy { margin: -10px -8px -8px auto; }
-  .rx-wn-recent > .rx-btn { height: 40px; }
+  .rx-wn-recent > .rx-btn { height: 44px; font-size: 14px; box-sizing: border-box; }
 }
 
 /* =====================================================================

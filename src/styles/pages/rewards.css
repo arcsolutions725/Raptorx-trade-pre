@@ -177,7 +177,7 @@
 .bnb-mission .acct-alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.45; background: var(--rx-up-tint); border: 1px solid var(--rx-up-line); color: var(--rx-up); }
 .bnb-mission .acct-alert p { margin: 0; }
 .bnb-mission__foot { margin: 0; padding-top: 10px; border-top: 1px solid var(--rx-line); }
-@media (max-width: 767px) { .bnb-mission .rx-btn { min-height: 40px; } }
+@media (max-width: 767px) { .bnb-mission .rx-btn { min-height: 44px; height: 44px; font-size: 14px; box-sizing: border-box; } }
 
 @media (max-width: 767px) {
   .rx-acct .dm-hero { grid-template-columns: 112px minmax(0, 1fr); gap: 14px; }
@@ -185,7 +185,7 @@
   .rx-acct .dm-hero__t h3 { font-size: 18px; }
   .rx-acct .dm-how { grid-template-columns: 1fr; }
   .rx-acct .dm-card { gap: 12px; }
-  .rx-acct .dm-go, .rx-acct .dm-ref .rx-btn { height: 40px; }
+  .rx-acct .dm-go, .rx-acct .dm-ref .rx-btn { height: 44px; font-size: 14px; box-sizing: border-box; }
   .rx-acct .pd__av { width: 60px; height: 60px; }
   .rx-acct .pd__p--1 .pd__av { width: 84px; height: 84px; }
   .rx-acct .pd__pts { font-size: 14px; }

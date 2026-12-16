@@ -129,6 +129,10 @@
   .rx-swap--large .swap__cta .rx-btn { height: 56px; font-size: 16px; }
   .rx-swap--large .swap__wallet-btn { width: 56px; height: 56px; }
 }
+@media (max-width: 767px) {
+  .rx-swap .swap__cta .rx-btn,
+  .rx-swap--large .swap__cta .rx-btn { height: 44px; font-size: 14px; border-radius: 11px; box-sizing: border-box; max-width: 100%; }
+}
 
 /* ---------- inside another card (design .rail-trade .swap: no padding, no own title) ---------- */
 .rx-swap--card { height: auto; overflow: visible; }

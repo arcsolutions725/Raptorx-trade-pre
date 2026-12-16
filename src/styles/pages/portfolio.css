@@ -233,7 +233,8 @@
   .rx-pf .pf-tools .pf-wallet { grid-column: 1 / -1; }
   /* Deposit · Withdraw side by side, Share PNL the full row under them */
   .rx-pf .pf-tools .pf-share-btn { grid-column: 1 / -1; }
-  .rx-pf .pf-tools .rx-btn { width: 100%; justify-content: center; }
+  .rx-pf .pf-tools .rx-btn { width: 100%; height: 44px; font-size: 14px; border-radius: 11px; box-sizing: border-box; justify-content: center; }
+  .rx-pf .rc__foot .rx-btn { height: 44px; font-size: 14px; border-radius: 11px; box-sizing: border-box; }
   .rx-pf .pf-tools .pf-wallet .rx-btn { justify-content: space-between; }
   .rx-pf .pf-wallet .pf-menu { left: 0; right: 0; min-width: 0; }
   .rx-pf .pf-stats dd { font-size: 18px; }

@@ -105,11 +105,11 @@
 }
 @media (max-width: 767px) {
   .rx-pf .rf-tools { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-  .rx-pf .rf-tools .rx-btn { justify-content: center; }
+  .rx-pf .rf-tools .rx-btn { height: 44px; font-size: 14px; border-radius: 11px; box-sizing: border-box; justify-content: center; }
   .rx-pf .rf-side { grid-template-columns: minmax(0, 1fr); }
   .rx-pf .rf-earn { padding: 16px 14px; }
   .rx-pf .rf-claim { align-items: stretch; max-width: none; width: 100%; text-align: left; }
-  .rx-pf .rf-claim .rx-btn { width: 100%; justify-content: center; }
+  .rx-pf .rf-claim .rx-btn { width: 100%; height: 44px; font-size: 14px; border-radius: 11px; box-sizing: border-box; justify-content: center; }
   .rx-pf .rf-chart { height: 160px; }
   .rx-pf .rf-stats dd { font-size: 19px; }
   .rx-pf .rf-board .dt-bar { padding: 12px 0; gap: 10px; }

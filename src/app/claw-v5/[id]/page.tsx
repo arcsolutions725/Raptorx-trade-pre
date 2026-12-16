@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { useRouter, useParams } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
-import { ArrowLeftRight, PanelLeft, Share2 } from "lucide-react";
+import { ArrowLeftRight, PanelLeft, Plus, Share2 } from "lucide-react";
 import clsx from "clsx";
 import copy from "copy-to-clipboard";
 import ChatSidebar from "../_components/chat/ChatSidebar";
@@ -1365,13 +1365,28 @@ export default function ChatDetailPage() {
             <button
               type="button"
               onClick={() => setIsSidebarOpen(true)}
-              className="rx-icon-btn md:hidden"
+              className="rx-icon-btn claw-toggle md:hidden"
               aria-label="Open chats"
               aria-expanded={isSidebarOpen}
             >
               <PanelLeft className="size-[18px]" aria-hidden="true" />
             </button>
-            <div className="flex items-center gap-2">
+            <span className="claw-bar__title">
+              <span className="claw-mark">
+                <img className="claw-ico" src="/images/claw-logo-96.webp" width={18} height={18} alt="" />
+              </span>
+              Claw <b>5.0</b>
+            </span>
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className="rx-icon-btn md:hidden"
+              aria-label="New chat"
+              title="New chat"
+            >
+              <Plus className="size-[18px]" aria-hidden="true" />
+            </button>
+            <div className="hidden items-center gap-2 md:flex">
               {showClawExchangeButton && (
                 <button
                   type="button"

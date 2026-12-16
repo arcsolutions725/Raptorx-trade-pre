@@ -21,7 +21,7 @@ import {
   saveChatToStorage,
   Chat,
 } from "@/lib/storage/chatStorage";
-import { ArrowRight, Clock, PanelLeft, TrendingUp } from "lucide-react";
+import { ArrowRight, Clock, PanelLeft, Plus, TrendingUp } from "lucide-react";
 import clsx from "clsx";
 import { PaywallModal, type PaywallLimitCode } from "@/components/ui/modal/PaywallModal";
 
@@ -405,16 +405,33 @@ export default function ClawV5Page() {
           className={clsx("claw-main", isSending && "is-thinking")}
           aria-label="Claw AI conversation"
         >
-          {/* Mobile: open the chats drawer */}
-          <button
-            type="button"
-            onClick={() => setIsSidebarOpen(true)}
-            className="rx-icon-btn claw-toggle md:hidden"
-            aria-label="Open chats"
-            aria-expanded={isSidebarOpen}
-          >
-            <PanelLeft className="size-[18px]" aria-hidden="true" />
-          </button>
+          {/* Phones: chats, title, new chat. The drawer opens below the header. */}
+          <div className="claw-bar claw-bar--phone">
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen(true)}
+              className="rx-icon-btn claw-toggle"
+              aria-label="Open chats"
+              aria-expanded={isSidebarOpen}
+            >
+              <PanelLeft className="size-[18px]" aria-hidden="true" />
+            </button>
+            <span className="claw-bar__title">
+              <span className="claw-mark">
+                <img className="claw-ico" src="/images/claw-logo-96.webp" width={18} height={18} alt="" />
+              </span>
+              Claw <b>5.0</b>
+            </span>
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className="rx-icon-btn"
+              aria-label="New chat"
+              title="New chat"
+            >
+              <Plus className="size-[18px]" aria-hidden="true" />
+            </button>
+          </div>
 
           {/* Scroll matches chat thread: custom scrollbar + min-h-0 flex fix */}
           <div

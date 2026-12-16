@@ -149,11 +149,11 @@ export const metadata: Metadata = {
     locale: "en_US",
     images: [
       {
-        url: `${SITE_BASE_URL}/images/x_banner.png`,
+        url: `${SITE_BASE_URL}/images/og-image.jpg`,
         width: 1200,
         height: 630,
-        alt: "RaptorXchange - AI Crypto Trading Platform on Base",
-        type: "image/png",
+        alt: "RaptorX: The AI Engine For Internet Markets",
+        type: "image/jpeg",
       },
     ],
   },
@@ -162,7 +162,7 @@ export const metadata: Metadata = {
     title: "RaptorX - The Intelligent Pro Terminal for Prediction Markets & Crypto",
     description:
       "We are the AI Bloomberg Terminal for Crypto & Prediction markets. Hunt intelligently, hunt with Raptor.",
-    images: [`${SITE_BASE_URL}/images/x_banner.png`],
+    images: [`${SITE_BASE_URL}/images/og-image.jpg`],
     creator: "@huntonraptor",
     site: "@huntonraptor",
   },

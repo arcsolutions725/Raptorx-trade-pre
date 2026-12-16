@@ -113,19 +113,19 @@
   .rx-mk-top .mk-head__main{flex-basis:100%}
   .rx-mk-top .mk-head__title{font-size:19px}
   .rx-mk-top .mk-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 0}
-  .rx-mk-top .mk-stats > div{padding:0 10px;border-left:1px solid var(--rx-line)}
+  .rx-mk-top .mk-stats > div{padding:0 8px;border-left:1px solid var(--rx-line)}
   .rx-mk-top .mk-stats > div:nth-child(3n+1){padding-left:0;border-left:0}
   .rx-mk-top .mk-stats dd,.rx-mk-top .mk-stats dt{overflow:hidden;text-overflow:ellipsis}
   .rx-mk-top .mk-stats dd{font-size:13px}
   .rx-mk-top .mk-stats dt,.rx-mk-top .mk-stats dd{line-height:normal}
   .rx-mk-top .mk-head__tools{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;width:100%}
-  /* design (market.html on a phone): 32px buttons, the report one on its own row */
-  .rx-mk-top .mk-head__tools > .mk-gen{grid-column:1 / -1;justify-content:center;width:100%;height:32px}
-  .rx-mk-top .mk-head__tools .rx-btn--claw{justify-content:center;height:32px}
+  /* phones: the report row and Claw action are full-width and at least 44px */
+  .rx-mk-top .mk-head__tools > .mk-gen{grid-column:1 / -1;justify-content:center;width:100%;height:44px;font-size:14px;box-sizing:border-box}
+  .rx-mk-top .mk-head__tools .rx-btn--claw{justify-content:center;height:44px;font-size:14px;box-sizing:border-box}
 }
 @container mkhead (max-width:360px){
   .rx-mk-top .mk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .rx-mk-top .mk-stats > div:nth-child(3n+1){padding-left:10px;border-left:1px solid var(--rx-line)}
+  .rx-mk-top .mk-stats > div:nth-child(3n+1){padding-left:8px;border-left:1px solid var(--rx-line)}
   .rx-mk-top .mk-stats > div:nth-child(2n+1){padding-left:0;border-left:0}
 }
 
