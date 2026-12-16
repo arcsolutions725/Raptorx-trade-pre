@@ -114,6 +114,7 @@ export function ExchangeWhatsNew({
         ticker={ticker}
         projectName={projectName}
         links={meta?.links}
+        marketFacts={facts}
         afterLead={
           error ? (
             <button type="button" className="rx-btn rx-btn--secondary rx-btn--s ex-wn-retry" onClick={retry}>

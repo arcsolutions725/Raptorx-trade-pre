@@ -128,10 +128,13 @@
 .rx-acct .rx-dw .cw-any__live { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--rx-text); }
 .rx-acct .rx-dw .cw-any__live .rx-spin { width: 14px; height: 14px; flex-shrink: 0; color: var(--rx-gold); }
 /* "Details" matches the "From other networks" label. The three notes are spaced bullets. */
-.rx-acct .rx-dw .cw-any__more { display: grid; gap: 10px; margin-top: 10px; }
-.rx-acct .rx-dw .cw-any__more > summary { width: max-content; cursor: pointer; list-style: none; text-decoration: none; }
+.rx-acct .rx-dw .cw-any__more { margin-top: 10px; }
+.rx-acct .rx-dw .cw-any__more > summary { display: inline-flex; align-items: center; gap: 6px; width: max-content; cursor: pointer; list-style: none; text-decoration: none; }
 .rx-acct .rx-dw .cw-any__more > summary::-webkit-details-marker { display: none; }
 .rx-acct .rx-dw .cw-any__more > summary:hover { color: var(--rx-text); }
 .rx-acct .rx-dw .cw-any__more > summary:focus-visible { outline: 2px solid var(--rx-gold); outline-offset: 2px; border-radius: 4px; }
+.rx-acct .rx-dw .cw-any__chev { flex-shrink: 0; transition: transform .15s ease; }
+.rx-acct .rx-dw .cw-any__more[open] > summary .cw-any__chev { transform: rotate(180deg); }
+.rx-acct .rx-dw .cw-any__more > .cw-any__points { margin-top: 10px; }
 .rx-acct .rx-dw .cw-any__points { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0 0 0 1.15em; list-style: disc; }
 .rx-acct .rx-dw .cw-any__points li { font-size: 12px; line-height: 1.45; color: var(--rx-text-3); }

@@ -211,7 +211,16 @@ export function useTrendingTokens(
       if (!res.ok) {
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
         const detail = errBody?.error || res.statusText || String(res.status);
-        throw new Error(`Trending fetch failed: ${detail}`);
+        const raw = detail.trim();
+        const friendly =
+          res.status === 429 ||
+          /compute unit|uniblock|statusCode"\s*:\s*429/i.test(raw) ||
+          raw.startsWith("{")
+            ? "The token list is busy right now. Try this page again in a moment."
+            : raw.length > 180
+              ? "Couldn't load this page. Try again."
+              : raw;
+        throw new Error(friendly);
       }
       return res.json();
     },
@@ -221,7 +230,8 @@ export function useTrendingTokens(
     // component would unmount/remount mid-stream). 20s keeps the table's Mcap
     // visibly matching the DexScreener chart while leaving the chat undisturbed.
     staleTime: isSearch ? 30_000 : 15_000,
-    refetchInterval: isSearch ? false : 20_000,
+    // A failed page (the last one, once the list is rate-limited) must not keep asking.
+    refetchInterval: (q) => (isSearch || q.state.status === "error" ? false : 20_000),
     // Don't burn requests on a hidden tab.
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,

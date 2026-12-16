@@ -210,9 +210,9 @@ export default function ExchangeView({
         <main className="rx-ex" id="main" data-page="exchange">
           <div className="ex-head">
             <span className="rx-eyebrow">Rex Markets</span>
-            <h1 className="ex-h1">Enter the Exchange</h1>
+            <h1 className="ex-h1">Research &amp; Trade</h1>
             <p className="ex-lede">
-              Swap tokens on Base in one step. Pick a token from Markets, or search for it there.
+              Research millions of tokens on Base in real time with Claw AI, and trade with confidence backed by data.
             </p>
           </div>
 

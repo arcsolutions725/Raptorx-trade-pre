@@ -439,7 +439,19 @@ async function applyLiveMarketData(
     sortTrendingRowsForV3(overlaid, sortV3, sort_type);
   }
   return overlaid;
-}// ------- Upstream fetchers -------
+}/** What a person sees when a list call fails. Never the upstream JSON or a billing link. */
+function publicTrendingError(status: number, raw: string): string {
+  if (status === 429 || /compute unit|uniblock|statusCode"\s*:\s*429/i.test(raw)) {
+    return "The token list is busy right now. Try this page again in a moment.";
+  }
+  const text = raw.trim();
+  if (!text || text.startsWith("{") || text.length > 160) {
+    return "Couldn't load this page. Try again.";
+  }
+  return text;
+}
+
+// ------- Upstream fetchers -------
 async function fetchBirdeyeTokenlistUncached(opts: {
   chain: string;
   limit: number;
@@ -490,8 +502,12 @@ async function fetchBirdeyeTokenlistUncached(opts: {
         ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
       });
       if (res.status === 429 && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-        continue;
+        const peek = await res.clone().text().catch(() => "");
+        // A monthly quota will not clear in a few seconds. Retrying only spends more of it.
+        if (!/compute unit|monthly/i.test(peek)) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
       }
       break;
     }
@@ -503,7 +519,7 @@ async function fetchBirdeyeTokenlistUncached(opts: {
       const text = await res.text().catch(() => "");
       return {
         ok: false,
-        error: text || `Birdeye HTTP ${res.status}`,
+        error: publicTrendingError(res.status, text),
         status: res.status,
       };
     }
@@ -724,8 +740,28 @@ const countListBatchCached = unstable_cache(
   { revalidate: LIST_COUNT_TTL_S, tags: ["trending-list-count"] }
 );
 
+/** One in-flight count per batch, so a deep page and the total count share a single upstream call. */
+const countBatchInflight = new Map<string, Promise<{ passed: number; ended: boolean; cut?: boolean }>>();
+
 /** One batch, tried again while there is time. `cut`: the upstream lists no further than this. */
 async function countListBatch(
+  k: ListCountKey,
+  batch: number,
+  deadline: number
+): Promise<{ passed: number; ended: boolean; cut?: boolean }> {
+  const flightKey = `${listCountKey(k)}|${batch}`;
+  const existing = countBatchInflight.get(flightKey);
+  if (existing) return existing;
+  const run = countListBatchOnce(k, batch, deadline);
+  countBatchInflight.set(flightKey, run);
+  try {
+    return await run;
+  } finally {
+    countBatchInflight.delete(flightKey);
+  }
+}
+
+async function countListBatchOnce(
   k: ListCountKey,
   batch: number,
   deadline: number
@@ -745,6 +781,8 @@ async function countListBatch(
       if (batch > 0 && LIST_COUNT_END_STATUSES.has(status)) {
         return { passed: 0, ended: true, cut: true };
       }
+      // Monthly quota does not clear on a retry. Stop this page instead of calling again.
+      if (status === 429) throw e;
       const wait = LIST_COUNT_BACKOFF_MS[attempt];
       if (wait === undefined || Date.now() + wait >= deadline) throw e;
       await new Promise((r) => setTimeout(r, wait));
@@ -1646,8 +1684,12 @@ export async function POST(request: NextRequest) {
       pageStart = located.pageStart;
       locatedPastEnd = located.listEnded;
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Could not open this page";
-      return NextResponse.json({ error: message }, { status: 503 });
+      const message = e instanceof Error ? e.message : "";
+      const status = Number(/^list-count:(\d+)$/.exec(message)?.[1]);
+      return NextResponse.json(
+        { error: publicTrendingError(status || 503, message) },
+        { status: 503 },
+      );
     }
   }
   const targetListLen = pageStart + limit;
@@ -1689,13 +1731,17 @@ export async function POST(request: NextRequest) {
     });
     if (!listed.ok) {
       // Past the first batch, "offset too far" means the list ended — return the rows we have.
-      if (birdeyeOffset > 0 && LIST_COUNT_END_STATUSES.has(listed.status)) {
+      // A rate limit on a later batch does the same: the last page keeps the rows already read.
+      if (
+        birdeyeOffset > 0 &&
+        (LIST_COUNT_END_STATUSES.has(listed.status) || collected.length > pageStart)
+      ) {
         exhausted = true;
         break;
       }
       return NextResponse.json(
-        { error: listed.error },
-        { status: listed.status }
+        { error: publicTrendingError(listed.status, listed.error) },
+        { status: listed.status === 429 ? 503 : listed.status }
       );
     }
 
