@@ -106,10 +106,5 @@
   "overrides": {
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3"
-  },
-  "pnpm": {
-    "patchedDependencies": {
-      "@lifi/widget@3.38.1": "patches/@lifi__widget@3.38.1.patch"
-    }
   }
 }
