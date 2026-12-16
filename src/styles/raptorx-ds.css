@@ -254,6 +254,7 @@ html{overflow-x:clip}
 /* Full Report and What's New buttons carry a 3D emoji instead of a line icon */
 .rx-emo{width:16px;height:16px;flex-shrink:0;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
 .rx-btn--s .rx-emo{width:15px;height:15px}
+.rx-emo--hand,.rx-btn--s .rx-emo--hand{width:18px;height:14px}
 /* Full Report on gold: a black report icon that matches the black label */
 .rx-emo--ink,.rx-btn--s .rx-emo--ink{width:17px;height:17px;filter:none}
 /* real token logo covers the initials when we have one */
@@ -280,7 +281,7 @@ html{overflow-x:clip}
 .rx-header{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:20px;height:72px;
   padding:0 max(var(--rx-gutter),calc((100% - var(--rx-content-max))/2 + var(--rx-gutter)));
   background:rgba(var(--rx-bg-rgb),.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(var(--rx-hair),.08)}
-.rx-header__logo{display:flex;align-items:center;flex-shrink:0;border-radius:10px}
+.rx-header__logo{display:flex;align-items:center;flex-shrink:0;border-radius:10px;cursor:pointer}
 .rx-header__logo:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:2px}
 .rx-header__logo img{height:50px;width:auto;display:block}
 .rx-header__nav{display:flex;align-items:stretch;align-self:stretch;gap:4px;margin-left:16px}
@@ -319,7 +320,8 @@ html{overflow-x:clip}
   padding:0 max(var(--rx-gutter),calc((100% - var(--rx-content-max))/2 + var(--rx-gutter)))}
 .rx-footer__dock{flex-shrink:0;display:flex;align-items:center;gap:8px;padding-right:18px;border-right:1px solid var(--rx-line)}
 .rx-ticker{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:14px;height:100%}
-.rx-ticker__viewport{flex:1 1 auto;min-width:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 32px,#000 calc(100% - 32px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+.rx-ticker__viewport{flex:1 1 auto;min-width:0;overflow:hidden;cursor:grab;touch-action:pan-y;mask-image:linear-gradient(90deg,transparent,#000 32px,#000 calc(100% - 32px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+.rx-ticker__viewport:active{cursor:grabbing}
 /* both feeds move left to right and pause while the pointer (or focus) is on them */
 .rx-ticker__track{display:flex;align-items:center;gap:26px;width:max-content;animation:rx-ticker-ltr var(--rx-ticker-dur,90s) linear infinite}
 .rx-pm-bar:hover .rx-ticker__track,.rx-pm-bar:focus-within .rx-ticker__track,.rx-ticker:hover .rx-ticker__track,.rx-ticker:focus-within .rx-ticker__track{animation-play-state:paused}
@@ -374,6 +376,21 @@ html{overflow-x:clip}
 .rx-pgr__gap{min-width:20px;text-align:center;color:var(--rx-text-3)}
 .rx-pgr__mobile{display:none;font-size:14px;color:var(--rx-text-2);padding:0 8px;white-space:nowrap}
 .rx-pgr__mobile--always{display:block}
+/* Mini page list in the list toolbar (same slots as the pager below, kept on phones). */
+.rx-mini-pages{display:flex;align-items:center;gap:2px;min-width:0;flex:1 1 auto;margin:0;padding:0;list-style:none;overflow-x:auto;scrollbar-width:none}
+.rx-mini-pages::-webkit-scrollbar{display:none}
+.rx-mini-pages > li{flex:none}
+.rx-mini-pages button{min-width:28px;height:28px;padding:0 6px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--rx-text-2);font-size:12px;font-weight:600;cursor:pointer}
+.rx-mini-pages button:hover{background:var(--rx-surface-2);color:var(--rx-text)}
+.rx-mini-pages button[aria-current="page"]{background:var(--rx-gold-tint);border-color:var(--rx-gold-line);color:var(--rx-gold-hi);cursor:default}
+.rx-mini-pages button:focus-visible{outline:2px solid var(--rx-gold-hi);outline-offset:2px}
+.rx-mini-pages__gap{min-width:16px;flex:none;text-align:center;color:var(--rx-text-3);font-size:12px}
+@media (min-width:768px){.rx-mini-pages{flex:0 1 auto;max-width:320px}}
+@media (max-width:767px){
+  .rx-mini-pages{gap:1px}
+  .rx-mini-pages button{min-width:22px;height:26px;padding:0 3px;font-size:11px;border-radius:7px}
+  .rx-mini-pages__gap{min-width:10px;font-size:11px}
+}
 /* phones: one compact row (the list area has a fixed height): [25 ▾]  ‹ Previous · Page X of N · Next › */
 @media (max-width:767px){
   .rx-pgr{flex-wrap:nowrap;gap:8px}

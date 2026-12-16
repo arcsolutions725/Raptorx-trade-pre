@@ -368,7 +368,7 @@ export function TokenActionsCard({
           {whatsNewBusy ? (
             <span className="rx-spin" aria-hidden="true" />
           ) : (
-            <img className="rx-emo" src="/images/emoji/bolt.webp" alt="" width={16} height={16} />
+            <img className="rx-emo rx-emo--hand" src="/images/whats-new/hand.webp" alt="" width={18} height={14} />
           )}
           What&apos;s New
         </button>
@@ -567,7 +567,7 @@ export function WhatsNewModal({
             <TokenAvatar src={logoSrc} symbol={ticker || projectName || "?"} className="rx-wn__ava" />
             <div className="min-w-0">
               <h2 id={titleId}>
-                <img className="rx-emo" src="/images/emoji/bolt.webp" alt="" width={18} height={18} />
+                <img className="rx-emo rx-emo--hand" src="/images/whats-new/hand.webp" alt="" width={20} height={16} />
                 <span>What&apos;s New{ticker ? ` · ${ticker}` : ""}</span>
               </h2>
               <p>{subtitle}</p>
@@ -608,6 +608,7 @@ export function WhatsNewModal({
               ticker={ticker}
               projectName={projectName}
               links={links}
+              marketFacts={facts}
               afterLead={tradeInline}
               footer={sideInline}
             />

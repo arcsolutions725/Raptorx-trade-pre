@@ -208,7 +208,11 @@ export function useTrendingTokens(
           creation_concurrency: 6,
         }),
       });
-      if (!res.ok) throw new Error(`Trending fetch failed: ${res.statusText}`);
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        const detail = errBody?.error || res.statusText || String(res.status);
+        throw new Error(`Trending fetch failed: ${detail}`);
+      }
       return res.json();
     },
     // Keep the Market Overview table near live DexScreener prices — but NOT at 5s.

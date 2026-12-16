@@ -3,12 +3,12 @@
  * Columns (DOM order): # · Token · AI reports · Mcap · 24h · Trend · Price · Volume · Liquidity · Age
  *
  * Phones (< 768px): the list still scrolls sideways, but the key numbers come first:
- * Token · Price · 24h · AI reports · the rest (CSS `order`), the rank column is hidden and only a
- * slim token column (logo + ticker, 112px) stays pinned, flush to the screen edge. Price 81px and 24h 85px as
- * in the design (screener.html on a phone), so "Full Report" shows whole.
+ * Token · Mcap · 24h · AI reports · Price · the rest (CSS `order`). Price is the first column
+ * past the fold. The rank column is hidden and only a slim token column (logo + ticker, 112px)
+ * stays pinned, flush to the screen edge. Mcap 88px and 24h 85px so "What's New" and "Full Report" show whole.
  */
 export const SCREENER_GRID_COLS =
-  "grid-cols-[112px_81px_85px_236px_88px_84px_96px_88px_56px] md:grid-cols-[44px_minmax(240px,2.2fr)_248px_minmax(100px,0.9fr)_minmax(92px,0.7fr)_minmax(88px,0.6fr)_minmax(100px,0.9fr)_minmax(108px,0.9fr)_minmax(100px,0.9fr)_minmax(56px,0.5fr)]";
+  "grid-cols-[112px_88px_85px_236px_81px_84px_96px_88px_56px] md:grid-cols-[44px_minmax(240px,2.2fr)_248px_minmax(100px,0.9fr)_minmax(92px,0.7fr)_minmax(88px,0.6fr)_minmax(100px,0.9fr)_minmax(108px,0.9fr)_minmax(100px,0.9fr)_minmax(56px,0.5fr)]";
 
 /** Sum of the column minimums above; below this the table scrolls sideways. */
 export const SCREENER_ROW_MIN_W = "min-w-[926px] md:min-w-[1176px]";
@@ -16,10 +16,10 @@ export const SCREENER_ROW_MIN_W = "min-w-[926px] md:min-w-[1176px]";
 /** Phone column order (desktop keeps the DOM order). */
 export const SCREENER_ORDER = {
   token: "max-md:order-1",
-  price: "max-md:order-2",
+  mcap: "max-md:order-2",
   chg: "max-md:order-3",
   ai: "max-md:order-4",
-  mcap: "max-md:order-5",
+  price: "max-md:order-5",
   trend: "max-md:order-6",
   volume: "max-md:order-7",
   liquidity: "max-md:order-8",

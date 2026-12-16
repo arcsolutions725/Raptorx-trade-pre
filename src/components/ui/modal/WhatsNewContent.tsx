@@ -170,12 +170,48 @@ function CopyUpdateButton({ text, what }: { text: string; what: string }) {
   );
 }
 
-type UpdateKind = "all" | "summary" | "posts";
+type UpdateKind = "all" | "summary" | "posts" | "market";
 const UPDATE_KINDS: { key: UpdateKind; label: string }[] = [
   { key: "all", label: "All updates" },
   { key: "summary", label: "Summary" },
   { key: "posts", label: "Posts on X" },
+  { key: "market", label: "Market" },
 ];
+
+/** The same 24h market line the full What's New page shows under its Market filter. */
+export type WhatsNewMarketFacts = {
+  change24h?: number | null;
+  volume24h?: number | null;
+  liquidityUsd?: number | null;
+  marketCap?: number | null;
+};
+
+function marketUsd(n: number): string {
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(2)}`;
+}
+
+function marketUpdate(ticker: string, facts?: WhatsNewMarketFacts | null): { title: string; body: string } | null {
+  if (!facts) return null;
+  const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const { change24h: chg, volume24h: vol } = facts;
+  if (!isNum(chg) && !isNum(vol)) return null;
+  const sym = ticker || "This token";
+  const title = isNum(chg)
+    ? Math.abs(chg) < 0.01
+      ? `${sym} held its price over 24 hours`
+      : `${sym} ${chg > 0 ? "rose" : "fell"} ${Math.abs(chg).toFixed(2)}% in 24 hours`
+    : `${sym} traded ${marketUsd(vol as number)} in 24 hours`;
+  const bits: string[] = [];
+  if (isNum(vol)) bits.push(`Trading volume reached ${marketUsd(vol)} in 24 hours`);
+  if (isNum(facts.liquidityUsd)) bits.push(`with ${marketUsd(facts.liquidityUsd)} of liquidity behind the price`);
+  let body = bits.join(", ");
+  if (isNum(facts.marketCap)) body += `${body ? ". " : ""}Market cap stands at ${marketUsd(facts.marketCap)}`;
+  return { title, body: body ? `${body}.` : "" };
+}
 
 /** "We're digging into what the market is saying…" (loading). */
 export function WhatsNewLoading() {
@@ -197,6 +233,7 @@ export function WhatsNewContent({
   ticker,
   projectName,
   links,
+  marketFacts = null,
   afterLead = null,
   footer = null,
 }: {
@@ -207,6 +244,8 @@ export function WhatsNewContent({
   ticker: string;
   projectName: string;
   links?: ProjectSocialLinks;
+  /** 24h figures for the Market section, the same read as the full What's New page. */
+  marketFacts?: WhatsNewMarketFacts | null;
   /** Right after the lead (or the loading / error state), e.g. the popup's Trade card on phones. */
   afterLead?: ReactNode;
   /** After everything else, e.g. the popup's side cards on phones. */
@@ -243,8 +282,11 @@ export function WhatsNewContent({
 
   const paragraphs = paragraphsFromResult(result);
   const tweets = result.tweets ?? [];
-  const showSummary = kind !== "posts";
-  const showPosts = kind !== "summary";
+  const market = marketUpdate(ticker, marketFacts);
+  const kinds = UPDATE_KINDS.filter((k) => k.key !== "market" || market);
+  const showSummary = kind === "all" || kind === "summary";
+  const showPosts = kind === "all" || kind === "posts";
+  const showMarket = !!market && (kind === "all" || kind === "market");
 
   return (
     <>
@@ -265,7 +307,7 @@ export function WhatsNewContent({
 
       {/* kind filter (design whats-new.html #newsChips): the two kinds this read has */}
       <div className="rx-wn__chips" role="group" aria-label="Filter updates">
-        {UPDATE_KINDS.map((k) => (
+        {kinds.map((k) => (
           <button
             key={k.key}
             type="button"
@@ -298,6 +340,20 @@ export function WhatsNewContent({
         ) : kind === "summary" ? (
           <p className="rx-wn__empty">No summary for {ticker || "this token"} yet.</p>
         ) : null
+      ) : null}
+
+      {showMarket && market ? (
+        <ol className="rx-wn__list" aria-label="Market">
+          <li className="rx-wn__item rx-wn__item--point">
+            <img className="rx-wn__src" src={WN("hand")} alt="" width={22} height={17} />
+            <p>
+              <b>{market.title}</b> {market.body}
+            </p>
+            <CopyUpdateButton text={`${market.title} ${market.body}`} what="the market update" />
+          </li>
+        </ol>
+      ) : kind === "market" ? (
+        <p className="rx-wn__empty">No market update for {ticker || "this token"} yet.</p>
       ) : null}
 
       {showPosts ? <h3 className="rx-wn__sub">Top posts on X</h3> : null}

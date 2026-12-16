@@ -92,13 +92,15 @@ export function AnyDepositSection({ state }: { state: AnyDepositState }) {
         {state.chains.some((c) => !c.sponsored) ? <> Sending a token? Add ~$1 of that network&apos;s gas coin.</> : null}
       </p>
       <details className="cw-any__more">
-        <summary>Details</summary>
-        <p className="rx-help">Networks: {names.join(", ")}.</p>
-        <p className="rx-help">Converts while you&apos;re signed in.</p>
-        <p className="rx-help">
-          Not converted: coins on Base, and your prediction-market cash (USDT, USDC, USD1, BNB on BNB Chain; USDC on
-          Polygon).
-        </p>
+        <summary className="rx-label">Details</summary>
+        <ul className="cw-any__points">
+          <li>Networks: {names.join(", ")}.</li>
+          <li>Converts while you&apos;re signed in.</li>
+          <li>
+            Not converted: coins on Base, and your prediction-market cash (USDT, USDC, USD1, BNB on BNB Chain; USDC on
+            Polygon).
+          </li>
+        </ul>
       </details>
 
       {live ? (

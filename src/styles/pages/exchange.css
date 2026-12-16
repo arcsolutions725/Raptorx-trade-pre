@@ -4,12 +4,74 @@
    under .rx-ex-shell (page shell) or .rx-ex (page body). The What's New column reuses the popup's
    .rx-wn__* rules (styles/pages/reports.css); the swap card is styles/pages/swap.css. */
 
-/* header: "Enter the Exchange" is the current page here (aria-current) */
+/* header: "Research & Trade" is the current page here (aria-current) */
 .rx-ex-shell .rx-header .rx-btn--exchange[aria-current="page"] {
   border-color: #FFD15C;
   background: linear-gradient(180deg, rgba(255, 209, 92, .18), rgba(255, 184, 0, .06));
   color: #FFE7A8;
   cursor: default;
+}
+
+/* Black rail with the same short gold grip as the chart resize handles. */
+.rx-ex-shell .rx-ex-scroll,
+.rx-ex .rx-wn__body,
+.rx-ex .ex-mk__list,
+.rx-ex .ex-mk__preview {
+  scrollbar-width: auto;
+}
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar,
+.rx-ex .rx-wn__body::-webkit-scrollbar,
+.rx-ex .ex-mk__list::-webkit-scrollbar,
+.rx-ex .ex-mk__preview::-webkit-scrollbar {
+  width: 18px;
+  height: 18px;
+  background: #0a0908;
+}
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar-track,
+.rx-ex .rx-wn__body::-webkit-scrollbar-track,
+.rx-ex .ex-mk__list::-webkit-scrollbar-track,
+.rx-ex .ex-mk__preview::-webkit-scrollbar-track,
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar-corner,
+.rx-ex .rx-wn__body::-webkit-scrollbar-corner,
+.rx-ex .ex-mk__list::-webkit-scrollbar-corner,
+.rx-ex .ex-mk__preview::-webkit-scrollbar-corner {
+  background: #0a0908;
+  border-left: 1px solid #1a1814;
+}
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar-thumb,
+.rx-ex .rx-wn__body::-webkit-scrollbar-thumb,
+.rx-ex .ex-mk__list::-webkit-scrollbar-thumb,
+.rx-ex .ex-mk__preview::-webkit-scrollbar-thumb {
+  background-color: #0a0908;
+  background-image: var(--rx-grip-y);
+  background-repeat: no-repeat;
+  background-size: 4px 48px;
+  background-position: center;
+  border-radius: 0;
+  box-shadow: var(--rx-grip-glow);
+}
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar-thumb:hover,
+.rx-ex .rx-wn__body::-webkit-scrollbar-thumb:hover,
+.rx-ex .ex-mk__list::-webkit-scrollbar-thumb:hover,
+.rx-ex .ex-mk__preview::-webkit-scrollbar-thumb:hover {
+  background-image: linear-gradient(180deg, #fff1c2, #ffd15c 55%, #e0a000);
+}
+.rx-ex-shell .rx-ex-scroll::-webkit-scrollbar-button,
+.rx-ex .rx-wn__body::-webkit-scrollbar-button,
+.rx-ex .ex-mk__list::-webkit-scrollbar-button,
+.rx-ex .ex-mk__preview::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .rx-ex-shell .rx-ex-scroll,
+  .rx-ex .rx-wn__body,
+  .rx-ex .ex-mk__list,
+  .rx-ex .ex-mk__preview {
+    scrollbar-width: thin;
+    scrollbar-color: #ffb800 #0a0908;
+  }
 }
 
 /* ---------- page ---------- */
@@ -51,12 +113,16 @@
 
 /* ---------- Markets ---------- */
 .rx-ex .ex-mk .panel__body { padding: 8px; }
-.rx-ex .ex-mk__search { height: 38px; margin: 4px 4px 8px; }
+.rx-ex .ex-mk__find { margin: 4px 4px 8px; }
+.rx-ex .ex-mk__search { height: 38px; margin: 0; }
+.rx-ex .ex-mk__preview { list-style: none; margin: 6px 0 0; padding: 4px; max-height: 320px; overflow-y: auto; border-radius: 12px; border: 1px solid var(--rx-line-strong); background: #141312; box-shadow: var(--rx-depth-3); }
+.rx-ex .ex-mk__preview .ex-tok { min-height: 46px; }
+.rx-ex .ex-mk__preview-note { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px; font-size: 12px; color: var(--rx-text-3); text-align: center; }
 .rx-ex .ex-mk__search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); cursor: pointer; }
 /* position: the rows' screen-reader text (.sr-only, absolute) is placed in the list, so it scrolls and is clipped
    with it; placed in the panel, the last rows' text sat ~1400px down and the page scrolled into empty space
    (owner, 8 Dec: "a lot of empty space at the bottom") */
-.rx-ex .ex-mk__list { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 560px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rx-line-strong) transparent; }
+.rx-ex .ex-mk__list { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 560px; overflow-y: auto; overscroll-behavior: contain; }
 .rx-ex .ex-tok { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--rx-text); font: inherit; text-align: left; cursor: pointer; transition: background .12s var(--rx-ease), border-color .12s var(--rx-ease); }
 .rx-ex .ex-tok:hover { background: var(--rx-surface-2); }
 .rx-ex .ex-tok[aria-pressed="true"] { background: var(--rx-gold-tint); border-color: var(--rx-gold-line); }

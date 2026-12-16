@@ -398,9 +398,23 @@ export function PnlShareDialog({
 
   const download = () =>
     run("download", async () => {
-      const url = URL.createObjectURL(await cardImage());
+      const blob = await cardImage();
+      const name = `raptorx-pnl-${(scope === "ALL" ? "portfolio" : (card?.title.slice(1) ?? "token")).toLowerCase()}-${period.toLowerCase()}.png`;
+      const file = new File([blob], name, { type: "image/png" });
+      const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+      if (phone && typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "RaptorX P&L" });
+          setToast("Save the image to Photos");
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.download = `raptorx-pnl-${(scope === "ALL" ? "portfolio" : (card?.title.slice(1) ?? "token")).toLowerCase()}-${period.toLowerCase()}.png`;
+      a.download = name;
       a.href = url;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);

@@ -1,16 +1,13 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import {
   change24h,
   dedupeTokens,
-  looksLikeAddress,
-  sameAddress,
-  searchTrending,
   tokenKey,
 } from "./exchangeData";
 
@@ -120,9 +117,8 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /**
- * Markets column (design exchange.html .ex-mk): Base tokens by 24h volume from the screener's
- * list, searchable. The search filters the loaded list right away and asks the list API for
- * tickers or contracts beyond it.
+ * Markets column. The search previews any Base token (name, ticker, or contract). Choosing a
+ * preview pins it at the top of the list and selects it for the swap.
  */
 export function ExchangeMarkets({
   items,
@@ -140,38 +136,47 @@ export function ExchangeMarkets({
   onSelect: (t: TrendingToken) => void;
 }) {
   const titleId = useId();
+  const listId = useId();
   const [q, setQ] = useState("");
+  const [pinned, setPinned] = useState<TrendingToken[]>([]);
   const query = q.trim();
-  const dq = useDebounced(query, 450);
+  const dq = useDebounced(query, 300);
+  const canSearch = /^0x[a-fA-F0-9]{40}$/.test(dq) || dq.length >= 2;
 
   const remote = useQuery({
-    queryKey: ["exchange-market-search", "base", dq.toLowerCase()],
-    queryFn: ({ signal }) => searchTrending({ chain: "base", query: dq, signal }),
-    enabled: dq.length >= 2,
-    staleTime: 60_000,
+    queryKey: ["exchange-token-preview", dq.toLowerCase()],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/exchange/search?q=${encodeURIComponent(dq)}`, { signal, cache: "no-store" });
+      if (!res.ok) throw new Error(`Search failed (${res.status})`);
+      const json = (await res.json()) as { items?: TrendingToken[] };
+      return Array.isArray(json.items) ? json.items : [];
+    },
+    enabled: canSearch,
+    staleTime: 30_000,
     retry: false,
   });
 
-  const rows = useMemo(() => {
-    const ql = query.toLowerCase();
-    if (!ql) {
-      // a token opened by link that isn't in the top list stays visible (and highlighted) on top
-      if (selected && !items.some((t) => tokenKey(t) === tokenKey(selected))) return [selected, ...items];
-      return items;
-    }
-    const isAddr = looksLikeAddress(query);
-    const local = items.filter((t) =>
-      isAddr
-        ? sameAddress(t.tokenAddress, query)
-        : (t.symbol || "").toLowerCase().includes(ql) ||
-          (t.name || "").toLowerCase().includes(ql) ||
-          (ql.startsWith("0x") && ql.length >= 6 && (t.tokenAddress || "").toLowerCase().startsWith(ql)),
-    );
-    const extra = dq.toLowerCase() === ql ? (remote.data ?? []) : [];
-    return dedupeTokens([...local, ...extra]);
-  }, [items, selected, query, dq, remote.data]);
+  const preview = canSearch && dq.toLowerCase() === query.toLowerCase() ? (remote.data ?? []) : [];
+  const showPreview = /^0x[a-fA-F0-9]{40}$/.test(query) || query.length >= 2;
+  const searching = showPreview && (dq !== query || remote.isFetching);
 
-  const searching = query.length >= 2 && (dq !== query || remote.isFetching);
+  const listRef = useRef<HTMLUListElement>(null);
+  const choose = (t: TrendingToken) => {
+    if (!t.tokenAddress || !t.symbol) return;
+    setPinned((prev) => dedupeTokens([t, ...prev]));
+    onSelect(t);
+    setQ("");
+    listRef.current?.scrollTo({ top: 0 });
+  };
+
+  const rows = useMemo(() => {
+    const rest = items.filter((t) => !pinned.some((p) => tokenKey(p) === tokenKey(t)));
+    const head = pinned.filter((t) => t.tokenAddress && t.symbol);
+    if (selected && !head.some((t) => tokenKey(t) === tokenKey(selected)) && !rest.some((t) => tokenKey(t) === tokenKey(selected))) {
+      return dedupeTokens([selected, ...head, ...rest]);
+    }
+    return dedupeTokens([...head, ...rest]);
+  }, [items, pinned, selected]);
   const selKey = selected ? tokenKey(selected) : "";
 
   return (
@@ -183,25 +188,67 @@ export function ExchangeMarkets({
         </div>
       </div>
       <div className="panel__body">
-        <label className="rx-input ex-mk__search">
-          <IconSearch />
-          <span className="sr-only">Search tokens</span>
-          <input
-            id="exMarketSearch"
-            type="search"
-            placeholder="Search token"
-            autoComplete="off"
-            spellCheck={false}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && q) {
-                e.preventDefault();
-                setQ("");
-              }
-            }}
-          />
-        </label>
+        <div className="ex-mk__find">
+          <label className="rx-input ex-mk__search">
+            <IconSearch />
+            <span className="sr-only">Search tokens</span>
+            <input
+              id="exMarketSearch"
+              type="search"
+              role="combobox"
+              aria-expanded={showPreview}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              placeholder="Search token"
+              autoComplete="off"
+              spellCheck={false}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && q) {
+                  e.preventDefault();
+                  setQ("");
+                } else if (e.key === "Enter" && preview[0]) {
+                  e.preventDefault();
+                  choose(preview[0]);
+                }
+              }}
+            />
+          </label>
+          {showPreview ? (
+            <ul className="ex-mk__preview" id={listId} role="listbox" aria-label={`Base tokens matching ${query}`}>
+              {searching && !preview.length ? (
+                <li className="ex-mk__preview-note" role="status">
+                  <span className="rx-spin" aria-hidden="true" />
+                  Searching Base…
+                </li>
+              ) : remote.isError ? (
+                <li className="ex-mk__preview-note" role="alert">Couldn&apos;t search Base. Try again.</li>
+              ) : preview.length ? (
+                preview.map((t) => {
+                  const sym = (t.symbol || "").replace(/^\$/, "");
+                  return (
+                    <li key={tokenKey(t)} role="presentation">
+                      <button type="button" className="ex-tok" role="option" onClick={() => choose(t)}>
+                        <ExchangeTokenLogo token={t} size={28} />
+                        <span className="ex-tok__id">
+                          <b>{sym}</b>
+                          <span>{t.name || sym}</span>
+                        </span>
+                        <span className="ex-tok__px">
+                          <TokenPrice value={t.usdPrice} />
+                          <ChangeText token={t} />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })
+              ) : (
+                <li className="ex-mk__preview-note" role="status">No Base token matches “{query}”.</li>
+              )}
+            </ul>
+          ) : null}
+        </div>
 
         {loading && !rows.length ? (
           <ul className="ex-mk__list" aria-busy="true" aria-label="Loading markets">
@@ -217,7 +264,7 @@ export function ExchangeMarkets({
             ))}
           </ul>
         ) : rows.length ? (
-          <ul className="ex-mk__list" aria-label={query ? `Tokens matching ${query}` : "Base tokens by 24h volume"}>
+          <ul ref={listRef} className="ex-mk__list" aria-label="Base tokens by 24h volume">
             {rows.map((t) => {
               const sym = (t.symbol || "").replace(/^\$/, "");
               const on = tokenKey(t) === selKey;
@@ -237,23 +284,7 @@ export function ExchangeMarkets({
                 </li>
               );
             })}
-            {searching ? (
-              <li className="ex-mk__more" role="status">
-                <span className="rx-spin" aria-hidden="true" />
-                Searching Base…
-              </li>
-            ) : null}
           </ul>
-        ) : query && searching ? (
-          <div className="empty" role="status">
-            <span className="rx-spin" aria-hidden="true" />
-            <p>Searching Base for “{query}”…</p>
-          </div>
-        ) : query ? (
-          <div className="empty" role="status">
-            <b>No token found</b>
-            <p>Check the ticker or paste the contract address.</p>
-          </div>
         ) : error ? (
           <div className="empty" role="alert">
             <b>Couldn&apos;t load markets</b>

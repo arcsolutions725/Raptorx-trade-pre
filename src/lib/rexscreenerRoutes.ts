@@ -30,6 +30,18 @@ export function slugToChain(slug: string): Chain | null {
 /** RexScreener default page: Base trending (`/` is the marketing landing page; `/screener` redirects here). */
 export const REX_SCREENER_ALL_HREF = "/base";
 
+/** The header logo (and the RexScreener tab) asked to leave a token and show this list. */
+let screenerListLeaveAt = 0;
+
+export function markScreenerListLeave(): void {
+  screenerListLeaveAt = Date.now();
+}
+
+/** True for a short moment after that click, so the token page is not put back in the address bar. */
+export function isScreenerListLeave(): boolean {
+  return Date.now() - screenerListLeaveAt < 2500;
+}
+
 /** Map `Chain` → single URL segment (`all` uses {@link REX_SCREENER_ALL_HREF}, not a chain slug). */
 export function chainToSlug(chain: Chain): ScreenerChainSlug | null {
   return chain === "all" ? null : chain;

@@ -130,7 +130,7 @@ export function ExchangeWhatsNew({
       <div className="panel__head">
         <div className="panel__title">
           <b id={titleId}>
-            <img className="rx-emo" src="/images/emoji/bolt.webp" alt="" width={16} height={16} />
+            <img className="rx-emo rx-emo--hand" src="/images/whats-new/hand.webp" alt="" width={18} height={14} />
             What&apos;s New
             {sym ? (
               <>

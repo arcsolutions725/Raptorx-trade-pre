@@ -31,11 +31,14 @@ export default function Compare() {
         </p>
         <p className="cmp__mog">RaptorX mogs them all.</p>
       </div>
-      {/* keyboard users can focus the table and scroll it sideways on phones */}
-      <div className="cmp reveal" tabIndex={0} role="region" aria-label="RaptorX compared with other tools, scrolls sideways">
-        <table>
-          <caption>RaptorX Competitive Comparison</caption>
-          <thead>
+      <div className="cmp reveal">
+        {/* stays put while the columns scroll sideways on phones */}
+        <h3 className="cmp__title" id="cmp-table-title">
+          RaptorX Competitive Comparison
+        </h3>
+        <div className="cmp__scroll" tabIndex={0} role="region" aria-labelledby="cmp-table-title">
+          <table>
+            <thead>
             <tr>
               <th scope="col">Capabilities</th>
               <th scope="col" className="cmp__us">
@@ -46,8 +49,8 @@ export default function Compare() {
               <th scope="col">Social Trading Apps</th>
               <th scope="col">Terminals</th>
             </tr>
-          </thead>
-          <tbody>
+            </thead>
+            <tbody>
             {ROWS.map(([feature, ...cells]) => (
               <tr key={feature}>
                 <th scope="row">{feature}</th>
@@ -58,8 +61,9 @@ export default function Compare() {
                 ))}
               </tr>
             ))}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
         <p className="cmp__key">
           <span>
             <i className="y" aria-hidden="true" />

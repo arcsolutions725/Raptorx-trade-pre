@@ -222,7 +222,8 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
   :where(.lp) .feats__grid{grid-template-columns:1fr}
   :where(.lp) .feat--wide{grid-column:auto;grid-template-columns:1fr;padding:24px 0 0 24px}
   :where(.lp) .pillars{grid-template-columns:1fr}
-  :where(.lp) .cmp{padding:4px;overflow-x:auto}
+  :where(.lp) .cmp{padding:4px}
+  :where(.lp) .cmp__scroll{overflow-x:auto;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}
   :where(.lp) .cmp table{min-width:620px;font-size:13.5px}
   :where(.lp) .cmp tbody th{position:sticky;left:0;background:#121009;z-index:1}
   :where(.lp) .tiers{grid-template-columns:repeat(5,minmax(96px,1fr));overflow-x:auto;scrollbar-width:none}
@@ -1029,7 +1030,7 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 @media (max-width:1100px){:where(.lp) .viz-news{display:flex;flex-direction:column;gap:8px}:where(.lp) .viz-news .mk-new{position:static;align-self:flex-end;order:-1}}
 /* rows that scroll sideways show a fade at the edge so it's clear there's more */
 @media (max-width:820px){
-  :where(.lp) .tiers,:where(.lp) .cmp{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}
+  :where(.lp) .tiers{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}
 }
 /* minimum 11px for text in the product mockups (phone mockups are scaled pictures and stay as they are) */
 :where(.lp) .jv-up{font-size:11px}
@@ -1070,7 +1071,7 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
 :where(.lp) .ph-claw > .claw-logo{width:34px;height:34px;object-fit:contain}
 
 /* comparison: client's table, caption and the closing line */
-:where(.lp) .cmp caption{caption-side:top;text-align:left;padding:18px 20px 6px;font-family:var(--rx-display);font-stretch:110%;font-size:18px;font-weight:720;color:#F7F4EE}
+:where(.lp) .cmp__title{margin:0;padding:18px 16px 8px;text-align:center;font-family:var(--rx-display);font-stretch:110%;font-size:18px;font-weight:720;line-height:1.2;color:#F7F4EE}
 :where(.lp) .cmp thead th:first-child{text-align:left;color:#EDE7DA;font-weight:600}
 :where(.lp) .cmp tbody th{color:#F2EDE2;font-weight:600}
 :where(.lp) .cmp__mog{margin-top:14px !important;font-family:var(--rx-display);font-stretch:112%;font-weight:760;color:#FFD15C !important}

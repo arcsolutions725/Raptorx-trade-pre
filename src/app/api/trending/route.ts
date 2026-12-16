@@ -490,7 +490,7 @@ async function fetchBirdeyeTokenlistUncached(opts: {
         ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
       });
       if (res.status === 429 && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
         continue;
       }
       break;
@@ -819,12 +819,86 @@ function getListCount(k: ListCountKey): Promise<ListCount | null> {
   return running;
 }
 
-/** The count if it is at hand within `ms` (it goes on in the background otherwise). */
-function getListCountSoon(k: ListCountKey, ms: number): Promise<ListCount | null> {
-  return Promise.race([
-    getListCount(k),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
+/** A finished count still in this process. Batch numbers themselves live in the data cache. */
+function freshListCount(k: ListCountKey): ListCount | null {
+  const hit = listCounts.get(listCountKey(k));
+  if (hit?.value && Date.now() - hit.at < LIST_COUNT_TTL_S * 1000) return hit.value;
+  return null;
+}
+
+type PageLocate = {
+  /** Upstream list offset (a multiple of 100) whose filtered rows contain `offset`. */
+  birdeyeOffset: number;
+  /** Index of this page inside the filtered rows read from `birdeyeOffset` forward. */
+  pageStart: number;
+  /** `offset` is past the last token that passes the filters. */
+  listEnded: boolean;
+};
+
+function locateInPassed(passed: number[], offset: number): PageLocate {
+  let before = 0;
+  for (let b = 0; b < passed.length; b++) {
+    const here = passed[b] ?? 0;
+    if (before + here > offset) {
+      return {
+        birdeyeOffset: b * BIRDEYE_V3_LIST_MAX,
+        pageStart: offset - before,
+        listEnded: false,
+      };
+    }
+    before += here;
+  }
+  return {
+    birdeyeOffset: Math.max(0, passed.length - 1) * BIRDEYE_V3_LIST_MAX,
+    pageStart: Math.max(0, offset - before),
+    listEnded: true,
+  };
+}
+
+/**
+ * Which upstream batch holds filtered `offset`. Counts batches only until that offset is covered
+ * (cached counts return immediately). Does not scan the list from the top for the page itself.
+ */
+async function locateFilteredOffset(k: ListCountKey, offset: number): Promise<PageLocate> {
+  if (offset <= 0) {
+    return { birdeyeOffset: 0, pageStart: 0, listEnded: false };
+  }
+  const ready = freshListCount(k);
+  if (ready) return locateInPassed(ready.passed, offset);
+
+  let before = 0;
+  const deadline = Date.now() + 50_000;
+  for (let start = 0; start < LIST_COUNT_MAX_BATCHES; start += LIST_COUNT_CONCURRENCY) {
+    if (Date.now() >= deadline) break;
+    const size = Math.min(LIST_COUNT_CONCURRENCY, LIST_COUNT_MAX_BATCHES - start);
+    const rows = await Promise.all(
+      Array.from({ length: size }, (_, i) => countListBatch(k, start + i, deadline)),
+    );
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const b = start + i;
+      if (before + row.passed > offset) {
+        return {
+          birdeyeOffset: b * BIRDEYE_V3_LIST_MAX,
+          pageStart: offset - before,
+          listEnded: false,
+        };
+      }
+      before += row.passed;
+      if (row.ended) {
+        return {
+          birdeyeOffset: b * BIRDEYE_V3_LIST_MAX,
+          pageStart: Math.max(0, offset - before),
+          listEnded: true,
+        };
+      }
+    }
+  }
+  return {
+    birdeyeOffset: Math.floor(offset / BIRDEYE_V3_LIST_MAX) * BIRDEYE_V3_LIST_MAX,
+    pageStart: offset % BIRDEYE_V3_LIST_MAX,
+    listEnded: false,
+  };
 }
 
 /** `{ total, capped }` of a chain's list (total null: not counted yet, ask again in `retryAfter` seconds). */
@@ -1278,6 +1352,67 @@ async function tokenFromChainAndDex(address: string, chain: string): Promise<any
   }
 }
 
+/**
+ * Base tokens DexScreener already lists, when Birdeye's ticker search comes back empty
+ * (Venice / VVV and other real Base tickers). One row per contract, deepest pool first,
+ * exact ticker before a name match.
+ */
+async function dexTickerRows(query: string, limit: number): Promise<any[]> {
+  const needle = query.trim().toLowerCase().replace(/^\$/, "");
+  if (needle.length < 2) return [];
+  try {
+    const res = await fetch(
+      `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(needle)}`,
+      { headers: { accept: "application/json" }, cache: "no-store" },
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    const pairs = Array.isArray(json?.pairs) ? json.pairs : [];
+    const best = new Map<string, any>();
+    for (const p of pairs) {
+      if (String(p?.chainId) !== "base") continue;
+      const base = p?.baseToken;
+      const addr = String(base?.address ?? "").toLowerCase();
+      if (!/^0x[a-f0-9]{40}$/.test(addr)) continue;
+      const symbol = String(base?.symbol ?? "").trim();
+      const name = String(base?.name ?? "").trim();
+      const sym = symbol.toLowerCase();
+      const nm = name.toLowerCase();
+      if (sym !== needle && !nm.includes(needle) && addr !== needle) continue;
+      const liq = Number(p?.liquidity?.usd) || 0;
+      const prev = best.get(addr);
+      if (prev && (Number(prev.liquidityUsd) || 0) >= liq) continue;
+      const price = Number(p?.priceUsd);
+      const change = Number(p?.priceChange?.h24);
+      const vol = Number(p?.volume?.h24);
+      const cap = Number(p?.marketCap) || Number(p?.fdv);
+      best.set(addr, {
+        chainId: "base",
+        tokenAddress: String(base.address),
+        name: name || symbol,
+        symbol,
+        logo: p?.info?.imageUrl || undefined,
+        usdPrice: Number.isFinite(price) && price > 0 ? price : undefined,
+        marketCap: Number.isFinite(cap) && cap > 0 ? cap : undefined,
+        liquidityUsd: liq > 0 ? liq : undefined,
+        pricePercentChange: { "24h": Number.isFinite(change) ? change : undefined },
+        totalVolume: { "24h": Number.isFinite(vol) ? vol : undefined },
+      });
+    }
+    return [...best.values()]
+      .sort((a, b) => {
+        const ae = String(a.symbol).toLowerCase() === needle ? 0 : 1;
+        const be = String(b.symbol).toLowerCase() === needle ? 0 : 1;
+        if (ae !== be) return ae - be;
+        return (Number(b.liquidityUsd) || 0) - (Number(a.liquidityUsd) || 0);
+      })
+      .slice(0, Math.max(1, limit));
+  } catch (error) {
+    console.warn("DexScreener ticker fallback failed:", error);
+    return [];
+  }
+}
+
 // ------- Search Handler -------
 async function handleTokenSearch(opts: {
   search_query: string;
@@ -1344,19 +1479,24 @@ async function handleTokenSearch(opts: {
       searchExhausted = !page.hasMore;
 
       if (!searchResults.length) {
-        return NextResponse.json({
-          items: [],
-          uniqueCount: 0,
-          offset,
-          limit,
-          chain,
-          upstreamTotal: offset,
-          exhausted: true,
-          searchQuery: search_query,
-          searchType: search_type,
-          searchResults: true,
-          message: `No tokens found for: ${search_query}`,
-        });
+        const dex = await dexTickerRows(search_query, limit);
+        if (!dex.length) {
+          return NextResponse.json({
+            items: [],
+            uniqueCount: 0,
+            offset,
+            limit,
+            chain,
+            upstreamTotal: offset,
+            exhausted: true,
+            searchQuery: search_query,
+            searchType: search_type,
+            searchResults: true,
+            message: `No tokens found for: ${search_query}`,
+          });
+        }
+        searchResults = dex;
+        searchExhausted = true;
       }
     }
 
@@ -1489,41 +1629,40 @@ export async function POST(request: NextRequest) {
   let upstreamTotal: number | undefined;
   const collected: any[] = [];
 
-  // Walk Birdeye pages until we have enough FILTERED items to satisfy offset+limit,
-  // or until exhausted (or keep going if force_full_scan is true).
+  // A deep page is read from the upstream batch that contains it. Scanning from the top
+  // (dozens of list calls) is what made page 9+ stall and then fail.
   let birdeyeOffset = 0;
   /** Position of this page inside `collected` (the batches we read, not always from the first one). */
   let pageStart = offset;
-  // Past the first batch: start reading where this page is instead of at the top of the list.
+  let locatedPastEnd = false;
+  // The first batch (pages before offset 100) is read from the top. Deeper pages jump to their batch.
   if (!verified_only && offset >= BIRDEYE_V3_LIST_MAX) {
-    const count = await getListCountSoon(
-      { chain, sort_by, sort_type, min_liquidity, ui_amount_mode },
-      1500
-    );
-    if (count) {
-      let before = 0;
-      const lastBatch = Math.max(0, count.passed.length - 1);
-      for (let b = 0; b <= lastBatch; b++) {
-        const here = count.passed[b] ?? 0;
-        // a page past the end reads the last batch only (and comes back empty)
-        if (b === lastBatch || before + here > offset) {
-          birdeyeOffset = b * BIRDEYE_V3_LIST_MAX;
-          pageStart = offset - before;
-          break;
-        }
-        before += here;
-      }
+    try {
+      const located = await locateFilteredOffset(
+        { chain, sort_by, sort_type, min_liquidity, ui_amount_mode },
+        offset,
+      );
+      birdeyeOffset = located.birdeyeOffset;
+      pageStart = located.pageStart;
+      locatedPastEnd = located.listEnded;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not open this page";
+      return NextResponse.json({ error: message }, { status: 503 });
     }
   }
   const targetListLen = pageStart + limit;
-  // About half of a batch can be filtered out: enough batches to fill the page either way.
-  const maxBatches = needVerifiedTotal
-    ? 9999
-    : include_creation
-      ? 40
-      : Math.min(40, Math.max(2, Math.ceil(targetListLen / 50) + 1));
+  // The page starts at its own batch, so a handful of batches fills it even after filters.
+  const maxBatches = locatedPastEnd
+    ? 0
+    : needVerifiedTotal
+      ? 9999
+      : verified_only
+        ? include_creation
+          ? 40
+          : Math.min(40, Math.max(2, Math.ceil(targetListLen / 50) + 1))
+        : 8;
   let batches = 0;
-  let exhausted = false;
+  let exhausted = locatedPastEnd;
 
   while (batches < maxBatches) {
     if (!needVerifiedTotal && collected.length >= targetListLen) break;
@@ -1549,6 +1688,11 @@ export async function POST(request: NextRequest) {
       apiKey,
     });
     if (!listed.ok) {
+      // Past the first batch, "offset too far" means the list ended — return the rows we have.
+      if (birdeyeOffset > 0 && LIST_COUNT_END_STATUSES.has(listed.status)) {
+        exhausted = true;
+        break;
+      }
       return NextResponse.json(
         { error: listed.error },
         { status: listed.status }

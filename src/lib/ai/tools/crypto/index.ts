@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { OpenRouter } from "@openrouter/sdk";
 import { POST as trendingPOST } from "@/app/api/trending/route";
 import { POST as technicalAnalysisPOST } from "@/app/api/technical-analysis/route";
 import { POST as generateReportPOST } from "@/app/api/generate-report/route";
@@ -556,79 +555,7 @@ export async function getCryptoToolOutputsForQuery(opts: {
   return { kind: "indicator", intent, token, analysis };
 }
 
-// Placeholder exports for future OpenRouter tool-calling wiring (optional)
-export function getCryptoOpenRouterTools() {
-  return [
-    {
-      type: "function",
-      function: {
-        name: "resolve_token",
-        description:
-          "Resolve a crypto token ticker/name/address to a canonical tokenAddress and chainId using RaptorX trending search.",
-        parameters: {
-          type: "object",
-          properties: {
-            query: {
-              type: "string",
-              description:
-                "Ticker like VVV, a name, or a Base contract address.",
-            },
-            chain: {
-              type: "string",
-              enum: ["base"],
-            },
-          },
-          required: ["query"],
-        },
-      },
-    },
-    {
-      type: "function",
-      function: {
-        name: "generate_indicator_analysis",
-        description:
-          "Generate technical indicator analysis (MACD/RSI/CupHandle/All) for a token address using RaptorX's /api/technical-analysis endpoint.",
-        parameters: {
-          type: "object",
-          properties: {
-            indicatorType: {
-              type: "string",
-              enum: ["macd", "rsi", "cuphandle", "all"],
-            },
-            tokenAddress: { type: "string" },
-            timeframe: {
-              type: "string",
-              description: "1m/5m/15m/1h/4h/D/W",
-              default: "15m",
-            },
-          },
-          required: ["indicatorType", "tokenAddress"],
-        },
-      },
-    },
-    {
-      type: "function",
-      function: {
-        name: "generate_technical_report",
-        description:
-          "Generate a full crypto technical report using RaptorX's /api/generate-report endpoint (document-style markdown).",
-        parameters: {
-          type: "object",
-          properties: {
-            contractAddress: { type: "string" },
-            ticker: { type: "string" },
-            projectName: { type: "string" },
-          },
-          required: ["contractAddress", "ticker"],
-        },
-      },
-    },
-  ];
-}
-
 export async function runCryptoToolAgent(_opts: {
-  openRouter: OpenRouter;
-  model: string;
   baseUrl: string;
   userId: string;
   userText: string;

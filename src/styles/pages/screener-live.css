@@ -115,11 +115,10 @@
 .rx-screener .rx-live.is-down {
   color: var(--rx-down);
 }
-/* unchanged: bright gold at 77% reads as dark gold (#c7a555, 8:1) on the list; the shine takes it to
-   full strength and back, figure after figure (liveWave SHINE_KF) */
+/* unchanged figures stay full gold so the number stays readable (the old 77% read as too dark) */
 .rx-screener .rx-live.is-flat {
   color: #ffd36b;
-  opacity: 0.77;
+  opacity: 1;
 }
 /* the change badge while unchanged */
 .rx-screener .rx-live-badge {

@@ -1,4 +1,5 @@
-import type { OpenRouter } from "@openrouter/sdk";
+import { getDeepseekClient } from "@/lib/ai/deepseekClient";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 
 export type QuestionDomain = "market" | "crypto" | "other";
 
@@ -154,17 +155,13 @@ function safeJsonParse(input: string | undefined): any {
   }
 }
 
-export async function classifyQuestionDomain(params: {
-  openRouter: OpenRouter;
-  model: string;
-  text: string;
-}): Promise<QuestionDomain> {
-  const text = params.text || "";
+export async function classifyQuestionDomain(textInput: string): Promise<QuestionDomain> {
+  const text = textInput || "";
   if (maybeCryptoHeuristic(text)) return "crypto";
 
   try {
-    const resp: any = await params.openRouter.chat.send({
-      model: params.model,
+    const resp = await getDeepseekClient().chat.completions.create({
+      model: DEFAULT_CHAT_MODEL,
       stream: false,
       messages: [
         {

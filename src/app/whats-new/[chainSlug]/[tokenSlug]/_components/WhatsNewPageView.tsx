@@ -491,7 +491,7 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
             <section className="wnp-main" aria-labelledby="wnpH">
               <div className="wnp-tools">
                 <h2 id="wnpH">
-                  <img className="rx-emo" src="/images/emoji/bolt.webp" alt="" width={18} height={18} />
+                  <img className="rx-emo rx-emo--hand" src="/images/whats-new/hand.webp" alt="" width={20} height={16} />
                   What&apos;s New
                 </h2>
                 <div className="wnp-chips" role="group" aria-label="Filter updates">

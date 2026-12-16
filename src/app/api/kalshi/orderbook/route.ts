@@ -2,33 +2,13 @@
  * GET /api/kalshi/orderbook?market_ticker=...&depth=...
  *
  * Fetches the order book for a Kalshi market using the official Kalshi Trade API.
- * Auth: KALSHI-ACCESS-KEY, KALSHI-ACCESS-TIMESTAMP, KALSHI-ACCESS-SIGNATURE (handled by kalshi-typescript SDK).
- * Required env: KALSHI_API_KEY, KALSHI_PRIVATE_KEY. Optional: KALSHI_BASE_PATH (default: api.elections.kalshi.com/trade-api/v2).
+ * Public order book (no API key). Optional: KALSHI_BASE_PATH (default: api.elections.kalshi.com/trade-api/v2).
  * Docs: https://docs.kalshi.com/api-reference/market/get-market-orderbook
  * Auth guide: https://docs.kalshi.com/getting_started/quick_start_authenticated_requests
  */
 
-import { Configuration, MarketsApi } from "kalshi-typescript";
 import { NextRequest, NextResponse } from "next/server";
 import type { OrderBookEntry } from "@/types/polymarketTrading";
-
-function getKalshiConfig() {
-  const apiKey = process.env.KALSHI_API_KEY;
-  const privateKeyPem = process.env.KALSHI_PRIVATE_KEY;
-  const basePath =
-    process.env.KALSHI_BASE_PATH ||
-    "https://api.elections.kalshi.com/trade-api/v2";
-
-  if (!apiKey || !privateKeyPem) {
-    throw new Error("Kalshi API credentials are not configured");
-  }
-
-  return new Configuration({
-    apiKey,
-    privateKeyPem,
-    basePath,
-  });
-}
 
 /** Raw level from API: [price_cents_or_dollars, count] - API returns yes/no bids only */
 type RawLevel = [number | string, number | string];
@@ -106,11 +86,23 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const config = getKalshiConfig();
-    const marketsApi = new MarketsApi(config);
+    const basePath =
+      process.env.KALSHI_BASE_PATH ||
+      "https://api.elections.kalshi.com/trade-api/v2";
+    const url = new URL(
+      `${basePath.replace(/\/$/, "")}/markets/${encodeURIComponent(marketTicker)}/orderbook`,
+    );
+    if (depth != null && depth > 0) url.searchParams.set("depth", String(depth));
 
-    const response = await marketsApi.getMarketOrderbook(marketTicker, depth);
-    const data = response.data as {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      return NextResponse.json(
+        { error: detail || `Kalshi order book returned ${response.status}` },
+        { status: response.status },
+      );
+    }
+    const data = (await response.json()) as {
       orderbook?: {
         yes?: RawLevel[];
         no?: RawLevel[];

@@ -18,7 +18,7 @@ type GlossyButtonProps = {
 /**
  * Full Report / What's New (RaptorX design `.rx-btn--report` / `.rx-btn--news`): the token bar
  * uses the dark report style with the white 3D report emoji; rows and cards use the gold style with
- * the black report mark. What's New carries the 3D lightning bolt.
+ * the black report mark. What's New carries Rex's red pointing hand.
  */
 export function GlossyReportButton({
   label,
@@ -35,7 +35,7 @@ export function GlossyReportButton({
     ? gold
       ? "/images/emoji/report-ink.svg"
       : "/images/emoji/report.webp"
-    : "/images/emoji/bolt.webp";
+    : "/images/whats-new/hand.webp";
   return (
     <button
       type="button"
@@ -55,11 +55,11 @@ export function GlossyReportButton({
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          className={clsx("rx-emo", report && gold && "rx-emo--ink")}
+          className={clsx("rx-emo", report && gold && "rx-emo--ink", !report && "rx-emo--hand")}
           src={icon}
           alt=""
-          width={16}
-          height={16}
+          width={report ? 16 : 18}
+          height={report ? 16 : 14}
         />
       )}
       {label}

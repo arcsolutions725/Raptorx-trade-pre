@@ -15,8 +15,6 @@ export default function LandingFooter() {
           <Link href="/base">RexScreener</Link>
           <Link href="/claw-v5">Claw AI 5.0</Link>
           <Link href="/rexmarkets">Rex Predictions</Link>
-          {/* Golden Reports is a filter inside RexScreener, with no URL of its own */}
-          <Link href="/base">Golden Reports</Link>
         </nav>
         <nav aria-label="Community">
           <b>Community</b>

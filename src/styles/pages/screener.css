@@ -152,6 +152,37 @@
   gap: 14px;
   padding: 16px 18px;
 }
+.rx-screener .rx-rp-intro.is-min {
+  align-items: center;
+  padding: 10px 14px;
+}
+.rx-screener .rx-rp-intro__label {
+  font-weight: 600;
+  color: var(--rx-text);
+}
+.rx-screener .rx-rp-intro__toggle {
+  margin-left: auto;
+  align-self: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rx-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rx-gold-hi);
+  cursor: pointer;
+}
+.rx-screener .rx-rp-intro__toggle:hover {
+  border-color: var(--rx-gold-line);
+  color: var(--rx-gold);
+}
+.rx-screener .rx-rp-intro__toggle:focus-visible {
+  outline: 2px solid var(--rx-gold-hi);
+  outline-offset: 2px;
+}
 .rx-screener .rx-rp-intro__ico {
   flex-shrink: 0;
   width: 36px;

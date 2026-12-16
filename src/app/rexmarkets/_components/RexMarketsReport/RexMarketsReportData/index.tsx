@@ -108,6 +108,7 @@ export default function RexMarketsReportData({
         setInternalSelectedReportId(generatedReport.id);
       }
       setAiReportMinimized(false);
+      setMarketsDataMinimized(true);
     }
   }, [generatedReport?.id, onReportSelect]);
 
@@ -301,6 +302,7 @@ export default function RexMarketsReportData({
   useEffect(() => {
     if (!marketReportGenActive || !selectedMarketTicker?.trim()) return;
     setAiReportMinimized(false);
+    setMarketsDataMinimized(true);
   }, [marketReportGenActive, selectedMarketTicker]);
 
   const showPilotEmpty =

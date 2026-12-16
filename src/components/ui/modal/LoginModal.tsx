@@ -83,7 +83,8 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
     if (!privyReady) return;
     setIsConnecting(true);
     try {
-      await privyLogin();
+      // Email only. X stays on the first screen; this window is the Privy login the user already chose.
+      await privyLogin({ loginMethods: ["email"] });
       onSuccess?.();
       onClose();
     } catch (error) {

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest } from "next/server";
-import { OpenRouter } from "@openrouter/sdk";
+import { getDeepseekClient } from "@/lib/ai/deepseekClient";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getTweetsSearch } from "@/lib/api/tweet";
 import {
   formatTweetsForPrompt,
@@ -8,10 +9,6 @@ import {
   selectTopQualityTweets,
   toWhatsNewTweet,
 } from "@/lib/api/tweetQuality";
-
-const openRouter = new OpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY,
-});
 
 function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/\S+|www\.\S+/gi) || [];
@@ -105,7 +102,7 @@ Latest-developments instructions:
 
     const systemPrompt = `
       You are an expert crypto token analyst.
-      Use the following data plus live web search context to answer the user's question in detail.
+      Use the technical report and any live tweets included below to answer the user's question in detail.
       
       Project Name: ${projectName || "Not provided"}
       Contract Address: ${contractAddress || "Not provided"}
@@ -118,9 +115,9 @@ Latest-developments instructions:
       Requirements:
       - This assistant is crypto-only. Never refer to stocks, equities, or the stock market.
       - When you use a section/title for the asset overview, use "Market information" (never "Stock market information").
-      - Prioritize current, real-time information where available.
-      - Cross-check report context with current web data.
-      - Add clickable markdown links to sources for time-sensitive claims.
+      - Use the technical report and the live tweets when they are included.
+      - Do not invent prices, tweets, partnerships, or links.
+      - Add clickable markdown links only for URLs that appear in the report or the tweets.
       - Always end with a short "Sources:" section with 2-6 links when available.
       ${
         wantsLatest
@@ -135,15 +132,11 @@ Latest-developments instructions:
       { role: "user", content: message },
     ];
 
-    const responseStream = await openRouter.chat.send({
-      // Search-enabled model for real-time follow-up answers (RexScreener chat).
-      // `:online` = OpenRouter web plugin; the old openai/*-search-preview ids
-      // were removed from OpenRouter and returned 404 on every request.
-      model: "google/gemini-3.6-flash:online",
+    const responseStream = await getDeepseekClient().chat.completions.create({
+      model: DEFAULT_CHAT_MODEL,
       messages,
       temperature: 0.2,
       stream: true,
-      streamOptions: { includeUsage: true },
     });
 
     const encoder = new TextEncoder();

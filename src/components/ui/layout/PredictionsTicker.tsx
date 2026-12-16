@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRexmarketsDetailHref } from "@/lib/rexmarkets/marketRoutes";
+import { useTickerDrag } from "@/components/ui/layout/useTickerDrag";
 
 /**
  * Live prediction markets bar above the header (RaptorX design: `.pm-bar`).
@@ -80,6 +81,8 @@ export default function PredictionsTicker({
     return out;
   }, [data]);
 
+  const drag = useTickerDrag();
+
   // Nothing to show once loaded (error / empty list): take no space at all.
   if (!isPending && items.length === 0) return null;
 
@@ -98,7 +101,16 @@ export default function PredictionsTicker({
         <i aria-hidden="true" />
         Predictions
       </span>
-      <div className="rx-ticker__viewport">
+      <div
+        ref={drag.viewportRef}
+        className="rx-ticker__viewport"
+        onPointerDown={drag.onPointerDown}
+        onPointerMove={drag.onPointerMove}
+        onPointerUp={drag.onPointerUp}
+        onPointerCancel={drag.onPointerCancel}
+        onPointerLeave={drag.onPointerLeave}
+        onClickCapture={drag.onClickCapture}
+      >
         {items.length > 0 ? (
           <div className="rx-ticker__track" style={trackStyle}>
             {[0, 1].map((copy) =>

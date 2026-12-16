@@ -1,10 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest } from "next/server";
-import { OpenRouter } from "@openrouter/sdk";
-
-const openRouter = new OpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY,
-});
+import { getDeepseekClient } from "@/lib/ai/deepseekClient";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 
 function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/\S+|www\.\S+/gi) || [];
@@ -44,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     const systemPrompt = `
       You are an expert prediction market analyst specializing in political and economic forecasting.
-      Use the following data plus live web search context to answer the user's question in detail:
+      Use the market data and the analysis report below to answer the user's question in detail:
       
       Market Title: ${marketTitle || "Not provided"}
       Market Ticker: ${marketTicker || "Not provided"}
@@ -59,8 +56,8 @@ export async function POST(request: NextRequest) {
       - Recent developments
       - Risk assessment
       - Public sentiment analysis
-      - Include live, time-sensitive context when available
-      - Add clickable markdown links to sources for current claims
+      - Include time-sensitive context only when it is in the market data or the report
+      - Add clickable markdown links only for URLs already present in that data
       - Always end with a short "Sources:" section with 2-6 links when available
     `;
 
@@ -70,15 +67,11 @@ export async function POST(request: NextRequest) {
       { role: "user", content: message },
     ];
 
-    const responseStream = await openRouter.chat.send({
-      // Search-enabled model for real-time follow-up answers (RexMarkets chat).
-      // `:online` = OpenRouter web plugin; the old openai/*-search-preview ids
-      // were removed from OpenRouter and returned 404 on every request.
-      model: "google/gemini-3.6-flash:online",
+    const responseStream = await getDeepseekClient().chat.completions.create({
+      model: DEFAULT_CHAT_MODEL,
       messages,
       temperature: 0.2,
       stream: true,
-      streamOptions: { includeUsage: true },
     });
 
     const encoder = new TextEncoder();

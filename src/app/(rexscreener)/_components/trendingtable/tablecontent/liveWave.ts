@@ -18,12 +18,10 @@ const VIEW_MS = 500;
 const LOOP_MS = 4600;
 const ITEM_STEP_MS = 460;
 const COL_STEP_MS = 110;
-/** Shine: dark gold (the 0.77 of screener-live.css) to full strength and back, then rest. */
+/** Shine stays at full gold so the figure never dims below readable. */
 const SHINE_KF: Keyframe[] = [
-  { opacity: 0.77, offset: 0, easing: "ease-in-out" },
-  { opacity: 1, offset: 0.12, easing: "ease-in-out" },
-  { opacity: 0.77, offset: 0.26 },
-  { opacity: 0.77, offset: 1 },
+  { opacity: 1, offset: 0 },
+  { opacity: 1, offset: 1 },
 ];
 /** Chart: the window slides in from the left while its content slides the other way, then rests. */
 const drawKf = (from: string): Keyframe[] => [

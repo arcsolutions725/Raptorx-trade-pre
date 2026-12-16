@@ -28,6 +28,7 @@ import { useResolveScreenerTokenSlug } from "@/hooks/useResolveScreenerTokenSlug
 import {
   hrefForScreenerChain,
   isScreenerChainSlug,
+  isScreenerListLeave,
   parseRexScreenerPath,
   pushScreenerTokenPathThenNavigate,
   slugToChain,
@@ -348,7 +349,9 @@ export function RexScreenerShellProvider({ children }: { children: ReactNode }) 
 
     if (pendingScreenerTokenPathRef.current) return;
 
-    if (screenerPopStateRef.current || leftToken) {
+    // Header logo: stay on the list. A token click that has not reached its own URL yet
+    // is the only case that puts the token path back.
+    if (screenerPopStateRef.current || leftToken || isScreenerListLeave()) {
       screenerPopStateRef.current = false;
       setSelectedToken(null);
       setSelectedTokenAddress(null);

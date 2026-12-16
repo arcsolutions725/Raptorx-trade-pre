@@ -24,6 +24,7 @@ import { useEthereumWalletAddress } from "@/hooks/useEthereumWalletAddress";
 import {
   hrefForScreenerChain,
   isRexScreenerPathname,
+  markScreenerListLeave,
   parseRexScreenerPath,
   REX_SCREENER_ALL_HREF,
 } from "@/lib/rexscreenerRoutes";
@@ -546,7 +547,9 @@ export default function RexHeader({
           <Link
             href={REX_SCREENER_ALL_HREF}
             className="rx-header__logo"
-            aria-label="RaptorX home"
+            aria-label="RexScreener"
+            title="RexScreener"
+            onClick={() => markScreenerListLeave()}
           >
             <Image
               src="/images/raptorx-logo.svg"
@@ -659,11 +662,7 @@ export default function RexHeader({
                 if (isExchangePage) e.preventDefault();
               }}
             >
-              {/* one label, so the button's 8px gap only sits before the arrow (a plain space
-                  between "the" and "Exchange"; narrow headers hide "Enter the") */}
-              <span>
-                <span className="rx-hdr-long">Enter the </span>Exchange
-              </span>
+              <span>Research &amp; Trade</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
 

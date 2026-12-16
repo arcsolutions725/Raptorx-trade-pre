@@ -71,6 +71,12 @@ export function mergeRichScreenerRow(
   };
 }
 
+function filled(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.trim();
+  return s || undefined;
+}
+
 function hideBirdeyeMarketFields<
   T extends {
     marketCap?: number;
@@ -95,6 +101,8 @@ export function mergeScreenerTokenMarket<
     usdPrice?: number;
     pairAddress?: string;
     quoteSymbol?: string;
+    name?: string;
+    symbol?: string;
     dexWindows?: unknown;
     dexId?: string;
   },
@@ -118,6 +126,8 @@ export function mergeScreenerTokenMarket<
       usdPrice: o.usdPrice,
       pairAddress: o.pairAddress ?? row.pairAddress,
       quoteSymbol: o.quoteSymbol ?? row.quoteSymbol,
+      name: filled(row.name) ?? filled(o.name),
+      symbol: filled(row.symbol) ?? filled(o.symbol),
       // the pair's 5m / 1h / 6h / 24h figures (RexScreener timeframes) and its dex
       dexWindows: o.dexWindows ?? row.dexWindows,
       dexId: o.dexId ?? row.dexId,

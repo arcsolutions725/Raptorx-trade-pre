@@ -206,7 +206,7 @@ export default function ExchangeView({
         <RexHeader />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="rx-ex-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
         <main className="rx-ex" id="main" data-page="exchange">
           <div className="ex-head">
             <span className="rx-eyebrow">Rex Markets</span>

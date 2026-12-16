@@ -66,18 +66,11 @@ export function IconCheck({ size = 14 }: IconProps) {
   );
 }
 
-/** Gold bolt used on every What's New button (prototype i-news). */
-export function IconNews({ size = 12 }: IconProps) {
+/** Rex's red pointing hand on every What's New button. */
+export function IconNews() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M13.6 1.8 4.3 13.4c-.3.4 0 .9.5.9h5.6l-1.3 7.6c-.1.6.6.9 1 .5l9.4-11.7c.3-.4 0-.9-.5-.9h-5.6l1.2-7.5c.1-.6-.6-.9-1-.5Z"
-        fill="#FFD15C"
-        stroke="#B87400"
-        strokeWidth="1"
-        strokeLinejoin="round"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="rx-emo rx-emo--hand" src="/images/whats-new/hand.webp" alt="" width={18} height={14} />
   );
 }
 

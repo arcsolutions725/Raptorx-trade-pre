@@ -14,7 +14,6 @@ import {
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import clsx from "clsx";
-import { dexDisplayName } from "@/lib/screenerFrames";
 import { gtNetwork } from "@/lib/api/geckoterminal";
 import {
   DEFAULT_CHART_FRAME,
@@ -383,7 +382,6 @@ export default function DexscreenerView({
 
   /** The chart's pool: its quote token and dex (market overlay, else DexScreener's own pair lookup). */
   const pairQuote = token?.quoteSymbol || dexPair?.quoteToken?.symbol || undefined;
-  const dexName = dexDisplayName(token?.dexId ?? dexPair?.dexId);
   const priceChange24h = pct24h(token?.pricePercentChange);
   const stats: { label: string; value: string; tone?: "up" | "down" }[] = [
     { label: "Price", value: formatUsd(token?.usdPrice) },
@@ -707,13 +705,11 @@ export default function DexscreenerView({
           }
         >
         <section ref={chartSecRef} className="rx-tk__chart" aria-label="Price chart">
-          {/* design token.html: "SOL / USDC  on Aerodrome · 15m" — the pool the chart shows */}
           <div className="rx-tk__head">
             <b>
               {displaySymbol}
               {pairQuote ? ` / ${pairQuote}` : ""}
             </b>
-            {dexName ? <span className="rx-small rx-tk__sub">on {dexName}</span> : null}
             {/* owner: every timeframe from 1s to ALL, in one list (no "Chart by" credit here) */}
             <ChartFrameMenu value={frame.id} onChange={pickFrame} />
             {/* `group` + `relative` anchor the tooltip; no native `title` here or

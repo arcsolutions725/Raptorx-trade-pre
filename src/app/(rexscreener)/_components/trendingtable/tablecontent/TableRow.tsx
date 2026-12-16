@@ -45,7 +45,7 @@ import {
 } from "./tokenMeta";
 
 /* AI report buttons (client feedback 24 Nov): antique-gold Full Report with a black report icon,
-   graphite What's New with a soft gold edge and a 3D bolt. Colours live in raptorx-ds.css. */
+   graphite What's New with a soft gold edge and Rex's pointing hand. Colours live in raptorx-ds.css. */
 const FULL_REPORT_BTN =
   "rx-btn rx-btn--report rx-btn--gold rx-btn--s px-2.5 font-bold hover:-translate-y-px disabled:translate-none disabled:filter-none sm:px-3";
 const WHATS_NEW_BTN =
@@ -85,16 +85,16 @@ function ExtIcon() {
   );
 }
 
-/** What's New: the 3D lightning bolt. */
+/** What's New: Rex's red pointing hand. */
 function NewsIcon() {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      className="rx-emo"
-      src="/images/emoji/bolt.webp"
+      className="rx-emo rx-emo--hand"
+      src="/images/whats-new/hand.webp"
       alt=""
-      width={16}
-      height={16}
+      width={18}
+      height={14}
     />
   );
 }
@@ -133,8 +133,8 @@ type Props = {
   /** Which report program the card belongs to (badge + layout). */
   cardKind?: "golden" | "pump";
   /**
-   * Pump Reports (design/reports.html): Full Report + Trade, with What's New kept as a compact bolt
-   * button after them. Trade opens this token's view with the Exchange on top of the side column.
+   * Pump Reports (design/reports.html): What's New as a compact hand button, then Full Report and Trade.
+   * Trade opens this token's view with the Exchange on top of the side column.
    */
   showTrade?: boolean;
 };
@@ -433,10 +433,27 @@ function TableRowBase({
     ? hrefForExchange({ to: token.tokenAddress })
     : null;
 
-  /** Full Report + What's New: same controls in rows and cards.
-   *  Pump Reports: Full Report + Trade, What's New as a compact bolt button. */
+  /** What's New, then Full Report. Pump Reports add Trade after those. */
   const reportButtons = (
     <>
+      <button
+        type="button"
+        className={clsx(
+          WHATS_NEW_BTN,
+          showTrade && "rx-rp-btn-icon",
+        )}
+        onClick={!authenticated ? handleSignIn : onWhatsNewClick}
+        disabled={!ready || whatsNewLoading}
+        aria-label={`What's New for ${displayName}`}
+        title="What's New"
+      >
+        {whatsNewLoading ? (
+          <span className="rx-spin size-3 border-[1.5px]" aria-hidden />
+        ) : (
+          <NewsIcon />
+        )}
+        {showTrade ? null : <>What&apos;s New</>}
+      </button>
       {reportHref ? (
         <a
           href={reportHref}
@@ -462,24 +479,6 @@ function TableRowBase({
           Trade
         </a>
       ) : null}
-      <button
-        type="button"
-        className={clsx(
-          WHATS_NEW_BTN,
-          showTrade && "rx-rp-btn-icon",
-        )}
-        onClick={!authenticated ? handleSignIn : onWhatsNewClick}
-        disabled={!ready || whatsNewLoading}
-        aria-label={`What's New for ${displayName}`}
-        title="What's New"
-      >
-        {whatsNewLoading ? (
-          <span className="rx-spin size-3 border-[1.5px]" aria-hidden />
-        ) : (
-          <NewsIcon />
-        )}
-        {showTrade ? null : <>What&apos;s New</>}
-      </button>
     </>
   );
 

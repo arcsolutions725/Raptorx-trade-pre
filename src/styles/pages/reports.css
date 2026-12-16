@@ -169,7 +169,13 @@
 .rx-wn__item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .05); font-size: 14px; line-height: 1.45; color: var(--rx-text); }
 .rx-wn__item--point { grid-template-columns: 22px minmax(0, 1fr); }
 .rx-wn__item p { margin: 0; }
-.rx-wn__item--point p b { color: var(--rx-gold-hi); font-weight: 700; }
+.rx-wn__item--point p b {
+  font-weight: 700;
+  background: linear-gradient(100deg, #FFE29A, #FFB800 45%, #F04A2C);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 /* the red pointing hand is wider than tall: it fills the 22px column and sits on the first line */
 .rx-wn__item--point .rx-wn__src { width: 22px; height: 20px; }
 .rx-wn__src { width: 20px; height: 20px; margin-top: 1px; object-fit: contain; }

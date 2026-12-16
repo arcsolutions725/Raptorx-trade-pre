@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { OpenRouter } from "@openrouter/sdk";
+import { getDeepseekClient } from "@/lib/ai/deepseekClient";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import {
   alwaysSearchAddendumPrompt,
@@ -45,10 +45,6 @@ import {
   buildTopMarketsSuggestMessage,
   type TopMarketsEmbedPayload,
 } from "@/lib/ai/tools/market";
-
-const openRouter = new OpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY,
-});
 
 function extractUrls(text: string): string[] {
   // Match http(s) URLs and www.* URLs. Keep simple to avoid false positives.
@@ -109,7 +105,7 @@ function normalizeAndDedupeUrls(urls: string[], limit = 12): string[] {
   return out;
 }
 
-async function streamOpenRouterDeltasToClient(
+async function streamThinkingDeltasToClient(
   stream: AsyncIterable<any>,
   controller: ReadableStreamDefaultController<Uint8Array>,
   encoder: TextEncoder,
@@ -273,19 +269,19 @@ export async function POST(
                   : ("user" as const),
               content: m.content,
             }))
-        : chat.messages.map((msg) => ({
+        : chat.messages.map((msg: { role?: string; content?: string }) => ({
             role:
               msg.role === "assistant"
                 ? ("assistant" as const)
                 : ("user" as const),
-            content: msg.content,
+            content: msg.content ?? "",
           }));
 
-    // Always-on 3-pass workflow:
+    // Always-on 3-pass workflow, every pass on DeepSeek:
     // 0) (Conditional) Market lookup via tool-calling agent (Kalshi/Polymarket)
-    // 1) Web research with openai/gpt-4o-mini-search-preview (always)
-    // 2) Draft answer with DEFAULT_CHAT_MODEL
-    // 3) Synthesize both (streamed to client) with DEFAULT_CHAT_MODEL
+    // 1) Research notes from the conversation and attached data
+    // 2) Draft answer
+    // 3) Synthesize both (streamed to client)
 
     const urlsInUserMessage = extractUrls(content);
 
@@ -370,11 +366,7 @@ export async function POST(
             ? "market"
             : marketMode === "Crypto"
               ? "crypto"
-              : await classifyQuestionDomain({
-                  openRouter,
-                  model: DEFAULT_CHAT_MODEL,
-                  text: content,
-                });
+              : await classifyQuestionDomain(content);
           const basePrompt = (() => {
             if (marketMode === "Crypto") {
               const chainAdd = cryptoChain ? baseChainAddendum() : "";
@@ -482,8 +474,6 @@ export async function POST(
                   uiRexProvider ??
                   marketsSinglePlatformProvider;
                 const agentOut = await runMarketToolAgent(
-                  openRouter,
-                  DEFAULT_CHAT_MODEL,
                   content,
                   baseUrl,
                   onlyProvider ? { onlyProvider } : undefined
@@ -683,8 +673,6 @@ export async function POST(
                   sendStatus("report");
                 }
                 const out = await runCryptoToolAgent({
-                  openRouter,
-                  model: DEFAULT_CHAT_MODEL,
                   baseUrl,
                   userId: chat.userId,
                   userText: content,
@@ -732,11 +720,8 @@ export async function POST(
           if (!isTopMarketsOnly) {
             sendStatus("research");
             try {
-              const researchStream = await openRouter.chat.send({
-                // `:online` = OpenRouter web plugin; the old openai/*-search-preview
-                // ids were removed from OpenRouter, so this pass 404'd and returned
-                // no research notes at all.
-                model: "google/gemini-3.6-flash:online",
+              const researchStream = await getDeepseekClient().chat.completions.create({
+                model: DEFAULT_CHAT_MODEL,
                 messages: [
                   {
                     role: "system" as const,
@@ -746,10 +731,9 @@ export async function POST(
                   { role: "user" as const, content },
                 ] as any,
                 stream: true,
-                streamOptions: { includeUsage: true },
               });
               webResearchNotes = (
-                await streamOpenRouterDeltasToClient(
+                await streamThinkingDeltasToClient(
                   researchStream,
                   controller,
                   encoder,
@@ -767,7 +751,7 @@ export async function POST(
           if (!isTopMarketsOnly) {
             sendStatus("draft");
             try {
-              const draftStream = await openRouter.chat.send({
+              const draftStream = await getDeepseekClient().chat.completions.create({
                 model: DEFAULT_CHAT_MODEL,
                 messages: [
                   { role: "system" as const, content: basePrompt },
@@ -775,10 +759,9 @@ export async function POST(
                   { role: "user" as const, content },
                 ] as any,
                 stream: true,
-                streamOptions: { includeUsage: true },
               });
               modelDraft = (
-                await streamOpenRouterDeltasToClient(
+                await streamThinkingDeltasToClient(
                   draftStream,
                   controller,
                   encoder,
@@ -906,11 +889,10 @@ export async function POST(
               },
             ];
 
-            const synthesisStream = await openRouter.chat.send({
+            const synthesisStream = await getDeepseekClient().chat.completions.create({
               model: DEFAULT_CHAT_MODEL,
               messages: synthesisMessages as any,
               stream: true,
-              streamOptions: { includeUsage: true },
             });
 
             for await (const chunk of synthesisStream) {

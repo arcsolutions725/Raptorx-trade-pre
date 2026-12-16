@@ -249,7 +249,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const card = await getCard((await params).id);
     if (!card) throw new ApiError(404, "NOT_FOUND", "This card doesn't exist or was deleted.");
     const [brand, logo, avatar] = await Promise.all([
-      publicImage("raptorx.png", 176, 150),
+      publicImage("raptorx-logo.svg", 176, 150),
       logoImage(card.token?.logoUrl ?? null),
       publicImage(`avatars/${avatarFor(card.username)}.webp`, 186, 186),
     ]);

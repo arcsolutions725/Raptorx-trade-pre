@@ -17,9 +17,9 @@ interface TableHeaderProps {
   frame?: ScreenerFrame;
 }
 
-/** Column label: mono, uppercase, quiet (RaptorX table header). */
+/** Column label: mono, uppercase, gold (the screener header). */
 const TH =
-  "flex items-center whitespace-nowrap px-2.5 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-rx-text-3";
+  "flex items-center whitespace-nowrap px-2.5 py-3.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-rx-gold-hi";
 
 /**
  * The header row sits outside the horizontal scroller and follows it with a transform,
@@ -82,7 +82,7 @@ export function TableHeader({
           active ? (sortDirection === "asc" ? ", ascending" : ", descending") : ""
         }`}
         className={clsx(
-          "-mx-1.5 -my-2 inline-flex items-center gap-1.5 rounded-md px-1.5 py-2 uppercase tracking-[0.08em] transition-colors hover:text-rx-text focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-rx-gold-hi",
+          "-mx-1.5 -my-2 inline-flex items-center gap-1.5 rounded-md px-1.5 py-2 uppercase tracking-[0.08em] transition-colors hover:text-rx-gold focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-rx-gold-hi",
           active && "text-rx-gold-hi hover:text-rx-gold-hi",
         )}
       >

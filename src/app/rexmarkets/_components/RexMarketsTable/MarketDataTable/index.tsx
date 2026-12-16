@@ -115,6 +115,38 @@ const mapCategoryToType = (category: string | null): CategoryType | string => {
   return normalized;
 };
 
+function marketVolume(market: any): number {
+  return Number(market?.volume_24h ?? market?.volume24hr ?? market?.volume ?? 0);
+}
+
+/** Round-robin the tradeable lists, then one Kalshi card after every four of those. */
+function mixTradeableMajority(tradeableGroups: any[][], kalshi: any[]): any[] {
+  const byVolume = (a: any, b: any) => marketVolume(b) - marketVolume(a);
+  const queues = tradeableGroups.map((group) => [...group].sort(byVolume));
+  const kalshiQueue = [...kalshi].sort(byVolume);
+  const out: any[] = [];
+  let placed = 0;
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const queue of queues) {
+      const next = queue.shift();
+      if (!next) continue;
+      out.push(next);
+      placed += 1;
+      progressed = true;
+      if (placed % 4 === 0) {
+        const kalshiCard = kalshiQueue.shift();
+        if (kalshiCard) out.push(kalshiCard);
+      }
+    }
+  }
+  if (placed === 0) return kalshiQueue;
+  const cap = Math.ceil(placed / 4);
+  const already = out.length - placed;
+  return out.concat(kalshiQueue.slice(0, Math.max(0, cap - already)));
+}
+
 type MarketDataTableProps = {
   onReportGenerated?: (report: any) => void;
   currentUserId: string;
@@ -340,13 +372,17 @@ export default function MarketDataTable({
     [venuesOn.kalshi, venuesOn.polymarket, limitlessOn],
   );
 
+  // Unfiltered "All" also loads Myriad and Predict.fun. A category or a venue-prefixed tag stays on the venues that own it.
+  const allBrowse =
+    isAllMode && !allModeCategory && !(typeof tag === "string" && tag.includes(":"));
+
   const myriadTopic =
     dataSource === "myriad" ? (originalCategoryName ?? undefined) : undefined;
 
   const myriadMarkets = useMyriadMarkets(
     myriadTopic ?? null,
     searchQuery ?? null,
-    dataSource === "myriad"
+    dataSource === "myriad" || allBrowse
   );
 
   const { nameToTagId: predictFunNameToTagId } = usePredictFunNavigation(
@@ -376,9 +412,9 @@ export default function MarketDataTable({
   }, [dataSource, tag, originalCategoryName, predictFunNameToTagId]);
 
   const predictFunMarkets = usePredictFunMarkets(
-    predictfunTagId,
+    allBrowse ? null : predictfunTagId,
     searchQuery ?? null,
-    dataSource === "predictfun"
+    dataSource === "predictfun" || allBrowse
   );
 
   // Merge markets when in "all" mode, or add source identifier when in single-source mode
@@ -434,18 +470,31 @@ export default function MarketDataTable({
       })),
     );
 
-    // Sort by volume (24h) descending — coerce to number for correct ordering
-    const combined = [...kalshiMarketsWithSource, ...polymarketMarketsWithSource, ...limitlessMarketsWithSource];
-    combined.sort((a, b) => {
-      const volumeA = Number(a.volume_24h ?? a.volume24hr ?? a.volume ?? 0);
-      const volumeB = Number(b.volume_24h ?? b.volume24hr ?? b.volume ?? 0);
-      return volumeB - volumeA;
-    });
-    
-    return combined;
+    const myriadMarketsWithSource = (allBrowse ? myriadMarkets.markets : []).map((market: any) => ({
+      ...market,
+      _source: "myriad" as const,
+    }));
+
+    const predictFunMarketsWithSource = (allBrowse ? predictFunMarkets.markets : []).map((market: any) => ({
+      ...market,
+      _source: "predictfun" as const,
+    }));
+
+    // Tradeable venues (Polymarket, Limitless, Myriad, Predict.fun) fill most of All.
+    // Kalshi is one card after every four tradeable cards, so it stays a small mix.
+    return mixTradeableMajority(
+      [
+        polymarketMarketsWithSource,
+        limitlessMarketsWithSource,
+        myriadMarketsWithSource,
+        predictFunMarketsWithSource,
+      ],
+      kalshiMarketsWithSource,
+    );
   }, [
     isAllMode,
     dataSource,
+    allBrowse,
     allOn,
     kalshiMarkets.markets,
     polymarketMarkets.markets,
@@ -503,11 +552,19 @@ export default function MarketDataTable({
           kalshiMarkets.nextPage();
           polymarketMarkets.nextPage();
           limitlessMarkets.nextPage();
+          if (allBrowse) {
+            myriadMarkets.nextPage();
+            predictFunMarkets.nextPage();
+          }
         },
         prevPage: () => {
           kalshiMarkets.prevPage();
           polymarketMarkets.prevPage();
           limitlessMarkets.prevPage();
+          if (allBrowse) {
+            myriadMarkets.prevPage();
+            predictFunMarkets.prevPage();
+          }
         },
         setPageIndex: (idx: number) => {
           kalshiMarkets.setPageIndex(idx);

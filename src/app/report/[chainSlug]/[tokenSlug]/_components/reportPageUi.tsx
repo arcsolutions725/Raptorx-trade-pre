@@ -41,7 +41,10 @@ export const IcoExt = ({ size = 12 }: IcoProps) => (
 );
 export const IcoX = ({ size = 12 }: IcoProps) => (
   <Svg size={size}>
-    <path d="M4 4l16 16M20 4L4 20" {...stroke} strokeWidth={2} />
+    <path
+      fill="currentColor"
+      d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
+    />
   </Svg>
 );
 export const IcoGlobe = ({ size = 12 }: IcoProps) => (
@@ -168,9 +171,9 @@ export function ReportHeadLinks({
   return (
     <div className="rep-head__links">
       {items.map((it) => (
-        <a key={it.key} href={it.href} target="_blank" rel="noopener noreferrer">
+        <a key={it.key} href={it.href} target="_blank" rel="noopener noreferrer" aria-label={it.label}>
           {it.icon}
-          {it.label}
+          {it.key === "x" ? null : it.label}
         </a>
       ))}
     </div>

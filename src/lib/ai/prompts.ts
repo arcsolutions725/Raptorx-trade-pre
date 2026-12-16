@@ -162,11 +162,11 @@ export function baseChainAddendum(): string {
 **RaptorX tool data:** When a technical report or embed is provided for this chat, it is for a **Base** token—ground your answer in that data only.`;
 }
 
-// Applied when the user includes URLs. This pairs with the Search Preview model.
+// Applied when the user includes URLs. DeepSeek cannot open pages, so it may only use the URL text given.
 export const urlSearchAddendumPrompt = `### Web/URL requests
 When the user message contains a URL (or asks to analyze a link):
-- Use web search / browsing to validate claims and extract key facts.
-- Cross-check important points across multiple sources when possible.
+- Use only the URL and any page text the user already included. You cannot open the page.
+- Do not invent what the page says.
 - Do not cite sources you did not use.
 
 ### Citations requirement (mandatory)
@@ -177,15 +177,14 @@ Sources:
 - [Another Source](https://example.com/other)
 `;
 
-// Always-on research pass prompt. Used with openai/gpt-4o-mini-search-preview.
-export const alwaysSearchAddendumPrompt = `### Always-on web research (mandatory)
-Use web search to gather up-to-date facts and URLs relevant to the user's question.
+// Research-notes pass. Runs on DeepSeek using only the conversation and attached data.
+export const alwaysSearchAddendumPrompt = `### Research notes (mandatory)
+You do not have a web browser. Use only the conversation and any market, report, or tweet data already attached to the question. Do not invent facts, prices, or URLs.
 
 Priorities:
-- Prefer **official sources** first (official websites, government domains, primary press releases, official docs).
-- For news/current events, include 2–5 reputable sources and at least one official link when available.
-- If the user provides URLs, open and use them.
-- Do not cite sources you did not use.
+- Prefer facts that come from the attached report, market data, or tweets.
+- If the user included URLs, you may cite those URLs. Do not cite any other link.
+- If no URL was provided, write "None provided." under Official links and Other sources.
 
 ### Output format (strict)
 Return **research notes**, not a final user-facing answer. Use exactly these sections:
@@ -203,19 +202,19 @@ Open questions / uncertainty:
 - ...
 `;
 
-// Final synthesis prompt. Used with DEFAULT_CHAT_MODEL to merge web research + model reasoning.
+// Final synthesis prompt. DeepSeek merges the research notes and the draft.
 export const synthesisAddendumPrompt = `### Synthesis task (mandatory)
 You will receive:
-1) Web research notes (with links)
+1) Research notes drawn from the attached data
 2) A separate model draft (may be missing citations)
 
 Your job:
 - Produce the **final** answer for the user, combining both.
-- If there is a conflict, prefer the web research (and reflect uncertainty when appropriate).
+- If there is a conflict, prefer the attached market data and report, and say what is uncertain.
 - Keep the response well-structured (headings + bullets) and high-signal.
 
 ### Sources (mandatory)
 End with a **Sources** section as Markdown links.
 - Put **official links first** when available.
-- Include only links present in the provided web research notes (plus any user-provided URLs).
+- Include only links present in the research notes (plus any user-provided URLs).
 `;

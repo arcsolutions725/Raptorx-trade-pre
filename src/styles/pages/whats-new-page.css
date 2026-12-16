@@ -35,7 +35,7 @@
 .rx-wnp .wnp-feed__dot{position:relative;z-index:1;width:12px;height:12px;margin:20px 0 0 3px;border-radius:50%;background:var(--rx-surface-3);border:2px solid var(--rx-line-strong)}
 .rx-wnp .wnp-feed__item.is-key .wnp-feed__dot{background:var(--rx-gold);border-color:var(--rx-gold-hi);box-shadow:0 0 0 4px rgba(255,184,0,.15)}
 .rx-wnp .wnp-feed__card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px 18px}
-.rx-wnp .wnp-feed__card h3{margin:0;font-family:var(--rx-ui);font-size:15px;font-weight:600;line-height:1.4;letter-spacing:0;color:var(--rx-text)}
+.rx-wnp .wnp-feed__card h3{margin:0;font-family:var(--rx-ui);font-size:15px;font-weight:700;line-height:1.4;letter-spacing:0;background:linear-gradient(100deg,#FFE29A,#FFB800 45%,#F04A2C);-webkit-background-clip:text;background-clip:text;color:transparent}
 .rx-wnp .wnp-feed__card p{margin:0;font-size:14px;line-height:1.55;color:var(--rx-text-2);overflow-wrap:anywhere}
 .rx-wnp .wnp-feed__card p a{color:var(--rx-gold-hi);text-decoration:none;border-bottom:1px solid var(--rx-gold-line)}
 .rx-wnp .wnp-feed__tweet{white-space:pre-wrap;color:var(--rx-text) !important}

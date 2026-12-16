@@ -1,4 +1,5 @@
-import type { OpenRouter } from "@openrouter/sdk";
+import { getDeepseekClient } from "@/lib/ai/deepseekClient";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import {
   fetchLimitlessMarketDocument,
   limitlessApiDocumentToRexMarketDetails,
@@ -1119,8 +1120,6 @@ async function getPolymarketEventDetails(args: { slug?: string; event_id?: strin
 }
 
 export async function runMarketToolAgent(
-  openRouter: OpenRouter,
-  model: string,
   question: string,
   baseUrl?: string,
   options?: { onlyProvider?: RexmarketsProvider }
@@ -1375,12 +1374,11 @@ Be concise and do not include any prose outside the JSON.`;
 
   const maxIterations = 6;
   for (let i = 0; i < maxIterations; i++) {
-    const resp: any = await openRouter.chat.send({
-      model,
+    const resp: any = await getDeepseekClient().chat.completions.create({
+      model: DEFAULT_CHAT_MODEL,
       messages,
       tools: filteredTools,
       stream: false,
-      parallel_tool_calls: false,
     } as any);
 
     const assistantMsg = resp?.choices?.[0]?.message ?? resp?.message;

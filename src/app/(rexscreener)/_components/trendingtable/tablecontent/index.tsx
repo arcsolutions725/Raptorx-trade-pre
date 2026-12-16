@@ -225,8 +225,8 @@ function ScreenerPager({
 }
 
 /**
- * The list toolbar's pages (owner request): 25 / 50 tokens per page and Previous / Next, so traders don't
- * have to go to the end of the list. The full pager stays there.
+ * The list toolbar's pages: 25 / 50 per page, the same page list as the pager at the bottom
+ * (1 2 3 … N, smaller), and Previous / Next. Shown on phones too. The full pager stays at the end.
  */
 function ToolbarPager({
   page,
@@ -250,8 +250,10 @@ function ToolbarPager({
 }) {
   const of =
     typeof totalPages === "number" ? ` of ${totalPages.toLocaleString("en-US")}` : "";
+  const last = typeof totalPages === "number" && totalPages > 1 ? totalPages : null;
+  const cur = last ? Math.min(Math.max(1, page), last) : page;
   return (
-    <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Pages">
+    <div className="flex min-w-0 items-center gap-2 max-md:w-full" role="group" aria-label="Pages">
       <div className="rx-seg rx-seg--mono shrink-0" role="group" aria-label="Tokens per page">
         {SCREENER_PAGE_SIZES.map((n) => (
           <button
@@ -270,7 +272,7 @@ function ToolbarPager({
       </div>
       <button
         type="button"
-        className="rx-btn rx-btn--secondary rx-btn--s size-9 p-0"
+        className="rx-btn rx-btn--secondary rx-btn--s size-9 shrink-0 p-0"
         onClick={() => onPage(page - 1)}
         disabled={!hasPrev || busy}
         aria-label={`Previous page (now on page ${page.toLocaleString("en-US")}${of})`}
@@ -280,9 +282,33 @@ function ToolbarPager({
           <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
+      {last ? (
+        <ol className="rx-mini-pages">
+          {pageSlots(cur, last).map((n, i) =>
+            n === "gap" ? (
+              <li key={`gap-${i}`} className="rx-mini-pages__gap" aria-hidden="true">
+                …
+              </li>
+            ) : (
+              <li key={n}>
+                <button
+                  type="button"
+                  className="rx-num"
+                  onClick={() => onPage(n)}
+                  disabled={busy}
+                  aria-current={n === cur ? "page" : undefined}
+                  aria-label={`Page ${n}${n === last ? ", last page" : ""}`}
+                >
+                  {n}
+                </button>
+              </li>
+            ),
+          )}
+        </ol>
+      ) : null}
       <button
         type="button"
-        className="rx-btn rx-btn--secondary rx-btn--s h-9"
+        className="rx-btn rx-btn--secondary rx-btn--s h-9 shrink-0"
         onClick={() => onPage(page + 1)}
         disabled={!hasNext || busy}
         aria-busy={busy || undefined}
@@ -691,6 +717,12 @@ function withListPrices(
   });
 }
 
+function textOr(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.trim();
+  return s || undefined;
+}
+
 /** Golden / Pump rows with the Dex overlay's live Mcap / Price (their own figures where it has none). */
 function mergeReportMarket(
   rows: TrendingToken[],
@@ -707,6 +739,8 @@ function mergeReportMarket(
       usdPrice: o.usdPrice ?? row.usdPrice,
       pairAddress: o.pairAddress ?? row.pairAddress,
       quoteSymbol: o.quoteSymbol ?? row.quoteSymbol,
+      name: textOr(row.name) ?? textOr(o.name),
+      symbol: textOr(row.symbol) ?? textOr(o.symbol),
       dexWindows: o.dexWindows ?? row.dexWindows,
       dexId: o.dexId ?? row.dexId,
     };
@@ -861,6 +895,7 @@ function ReportsViewHead({
   onSort: (key: ReportsSortKey) => void;
   panelId: string;
 }) {
+  const [introOpen, setIntroOpen] = useState(true);
   const tabs: { key: ReportsType; label: string; icon: string; count: number | null }[] = [
     { key: "golden", label: "Golden Reports", icon: ICO_DOC, count: goldenCount },
     { key: "pump", label: "Pump Reports", icon: ICO_TREND, count: pumpCount },
@@ -917,11 +952,35 @@ function ReportsViewHead({
         })}
       </div>
 
-      <div className={clsx("rx-raised rx-rp-intro", `is-${type}`)}>
+      <div className={clsx("rx-raised rx-rp-intro", `is-${type}`, !introOpen && "is-min")}>
         <span className="rx-rp-intro__ico" aria-hidden="true">
           <HeadIco d={type === "golden" ? ICO_DOC : ICO_TREND} size={17} />
         </span>
-        <p>{type === "golden" ? GOLDEN_REPORTS_INFO_TEXT : PUMP_REPORTS_INFO_TEXT}</p>
+        {introOpen ? (
+          <p>{type === "golden" ? GOLDEN_REPORTS_INFO_TEXT : PUMP_REPORTS_INFO_TEXT}</p>
+        ) : (
+          <p className="rx-rp-intro__label">
+            {type === "golden" ? "Golden Reports" : "Pump Reports"}
+          </p>
+        )}
+        <button
+          type="button"
+          className="rx-rp-intro__toggle"
+          aria-expanded={introOpen}
+          aria-label={introOpen ? "Minimize this description" : "Show this description"}
+          onClick={() => setIntroOpen((open) => !open)}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d={introOpen ? "M6 14l6-6 6 6" : "M6 10l6 6 6-6"}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
       </div>
 
       <div className="rx-rp-tools">
@@ -2808,10 +2867,10 @@ export function TrendingTableContent({
             />
           ) : null}
 
-          {/* Column header: the list only (cards carry their own labels; hidden with no matches). Phones:
-              it scrolls away with the rows, as in the design (screener.html on a phone). */}
+          {/* Column header: the list only (cards carry their own labels; hidden with no matches).
+              It stays put while the rows scroll, including on phones, so the column names stay in view. */}
           <div
-            className="sticky top-0 z-40 overflow-hidden bg-[rgba(9,9,9,0.86)] backdrop-blur-md max-md:static max-md:bg-transparent max-md:backdrop-blur-none"
+            className="sticky top-0 z-40 overflow-hidden bg-[rgba(9,9,9,0.92)] backdrop-blur-md"
             hidden={showReportCards || reportsNoMatch}
           >
             <div

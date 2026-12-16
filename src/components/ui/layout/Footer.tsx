@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { TermsOfServiceModal } from "@/components/ui/modal/TermsOfServiceModal";
+import { useTickerDrag } from "@/components/ui/layout/useTickerDrag";
 import {
   isRexScreenerPathname,
   REX_SCREENER_ALL_HREF,
@@ -190,6 +191,7 @@ export default function Footer({
 
   // Duplicated once for a seamless loop
   const loop = cryptoTokens.length > 0 ? [...cryptoTokens, ...cryptoTokens] : [];
+  const drag = useTickerDrag();
 
   const pct = (v: number) => (
     <span className={v < 0 ? "rx-down" : "rx-up"}>
@@ -206,7 +208,16 @@ export default function Footer({
 
         <div className="rx-ticker" role="region" aria-label="Live token prices">
           <span className="rx-badge rx-badge--live shrink-0">Live</span>
-          <div className="rx-ticker__viewport">
+          <div
+            ref={drag.viewportRef}
+            className="rx-ticker__viewport"
+            onPointerDown={drag.onPointerDown}
+            onPointerMove={drag.onPointerMove}
+            onPointerUp={drag.onPointerUp}
+            onPointerCancel={drag.onPointerCancel}
+            onPointerLeave={drag.onPointerLeave}
+            onClickCapture={drag.onClickCapture}
+          >
             {loop.length > 0 ? (
               <div className="rx-ticker__track">
                 {loop.map((t, index) => (

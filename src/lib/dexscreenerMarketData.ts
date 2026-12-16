@@ -55,6 +55,9 @@ export type DexMarketRow = {
   usdPrice?: number;
   pairAddress?: string;
   quoteSymbol?: string;
+  /** Base token identity. Filled when the registry row has no name or ticker (Golden / Pump stubs). */
+  name?: string;
+  symbol?: string;
   logo?: string;
   /** The pair's price change % and USD volume per window (RexScreener timeframes). */
   windows?: {
@@ -68,6 +71,12 @@ export type DexMarketRow = {
 };
 
 /** DexScreener's m5 / h1 / h6 / h24 blocks → 5m / 1h / 6h / 24h (signed numbers kept). */
+function label(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.trim();
+  return s || undefined;
+}
+
 function windowsOf(block: unknown, signed: boolean): Partial<Record<Window, number>> | undefined {
   if (!block || typeof block !== "object") return undefined;
   const b = block as Record<string, unknown>;
@@ -236,6 +245,8 @@ async function fetchBatchInto(
         typeof p?.quoteToken?.symbol === "string"
           ? p.quoteToken.symbol
           : undefined,
+      name: label(p?.baseToken?.name),
+      symbol: label(p?.baseToken?.symbol),
       logo: imageUrl,
       windows: {
         priceChange: windowsOf(p?.priceChange, true),
@@ -461,6 +472,10 @@ export async function applyDexMarketOverlay(
       usdPrice: dexOnly ? row.usdPrice : (row.usdPrice ?? it?.usdPrice),
       pairAddress: row.pairAddress ?? it?.pairAddress,
       quoteSymbol: row.quoteSymbol ?? it?.quoteSymbol,
+      // Registry stubs have an address and a logo, but no name. The pair's base token is that identity,
+      // and the report cannot be generated without a ticker.
+      name: label(it?.name) ?? row.name,
+      symbol: label(it?.symbol) ?? row.symbol,
       logo: it?.logo || row.logo,
       dexWindows: row.windows ?? it?.dexWindows,
       dexId: row.dexId ?? it?.dexId,
