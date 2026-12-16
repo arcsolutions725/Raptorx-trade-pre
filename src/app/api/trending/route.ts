@@ -499,7 +499,7 @@ async function fetchBirdeyeTokenlistUncached(opts: {
           "x-api-key": apiKey,
         },
         cache: "no-store",
-        ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
       });
       if (res.status === 429 && attempt < 2) {
         const peek = await res.clone().text().catch(() => "");
@@ -1799,8 +1799,8 @@ export async function POST(request: NextRequest) {
   const search_query = body?.search_query as string | undefined;
   const search_type = body?.search_type as "ticker" | "address" | undefined;
 
-  const apiKey = process.env.UNIBLOCK_API_KEY;
-  if (!apiKey) {
+  const apiKey = process.env.UNIBLOCK_API_KEY || "";
+  if (!apiKey && (body?.count_only === true || (body?.search_query && body?.search_type))) {
     return NextResponse.json(
       { error: "Missing UNIBLOCK_API_KEY" },
       { status: 500 }
@@ -1931,7 +1931,7 @@ export async function POST(request: NextRequest) {
         exhausted = true;
         break;
       }
-      if (listed.status === 429 && !verified_only) {
+      if (!verified_only) {
         const fallback = await geckoTerminalPage(listArgs);
         if (fallback) return fallback;
       }
