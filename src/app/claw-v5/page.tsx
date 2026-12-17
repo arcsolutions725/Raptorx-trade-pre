@@ -58,51 +58,13 @@ export default function ClawV5Page() {
   const [showPaywall, setShowPaywall] = useState(false);
   const [paywallLimitCode, setPaywallLimitCode] = useState<PaywallLimitCode | null>(null);
   const welcomeScrollRef = useRef<HTMLDivElement | null>(null);
-  const scrollIntentRef = useRef<{ read: boolean; toInput: boolean }>({
-    read: false,
-    toInput: false,
-  });
-
-  // Where the mobile welcome screen lands on arrival:
-  //   - via the header's "Claw AI 5.0" button → bottom (prompt cards + input)
-  //   - refresh / direct visit               → top (logo + title)
-  // (Not gated on `isLoading` — that only tracks the sidebar's chat fetch and
-  // never resolves when signed out, but the welcome content renders regardless.)
+  // The welcome screen always opens at the top (logo + title), also from the Claw AI button
+  // (owner feedback 15 Dec, slide 22). The button's "scroll to input" flag is cleared unused.
   useEffect(() => {
     if (isSending) return;
-    if (typeof window === "undefined") return;
-
+    consumeClawV5ScrollToInput();
     const el = welcomeScrollRef.current;
-    if (!el) return;
-
-    // Consume once per mount — StrictMode re-runs this effect, and the flag is
-    // cleared on first read.
-    if (!scrollIntentRef.current.read) {
-      scrollIntentRef.current = {
-        read: true,
-        toInput: consumeClawV5ScrollToInput(),
-      };
-    }
-
-    // Mobile only — on md+ the content fits and the centered layout looks right.
-    const isMobile = !window.matchMedia("(min-width: 768px)").matches;
-    if (!isMobile || !scrollIntentRef.current.toInput) {
-      el.scrollTop = 0;
-      return;
-    }
-
-    const toBottom = () => {
-      el.scrollTop = el.scrollHeight;
-    };
-    toBottom();
-    // Images/fonts settle after first paint and grow the content — re-pin.
-    const rafId = requestAnimationFrame(toBottom);
-    const timerId = window.setTimeout(toBottom, 300);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.clearTimeout(timerId);
-    };
+    if (el) el.scrollTop = 0;
   }, [isSending]);
 
   // Fetch user ID
