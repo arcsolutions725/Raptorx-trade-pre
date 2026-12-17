@@ -441,6 +441,7 @@ function TableRowBase({
         className={clsx(
           WHATS_NEW_BTN,
           showTrade && "rx-rp-btn-icon",
+          layout === "row" && "rx-row-btn",
         )}
         onClick={!authenticated ? handleSignIn : onWhatsNewClick}
         disabled={!ready || whatsNewLoading}
@@ -459,7 +460,7 @@ function TableRowBase({
           href={reportHref}
           target="_blank"
           rel="noopener"
-          className={FULL_REPORT_BTN}
+          className={clsx(FULL_REPORT_BTN, layout === "row" && "rx-row-btn")}
           aria-label={`Full Report for ${displayName}, opens in a new tab`}
           title="Full Report (opens in a new tab)"
         >

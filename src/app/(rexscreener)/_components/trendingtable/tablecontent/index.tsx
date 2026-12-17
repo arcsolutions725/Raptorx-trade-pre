@@ -2833,7 +2833,7 @@ export function TrendingTableContent({
                 />
               )}
               {tableCountLabel ? (
-                <div className="rx-num shrink-0 whitespace-nowrap text-[13px] text-rx-text-3" aria-live="polite">
+                <div className="rx-num shrink-0 whitespace-nowrap pl-2.5 text-[13px] text-rx-text-3 md:pl-0" aria-live="polite">
                   {tableTotalLabel ? (
                     <>
                       <span aria-hidden="true">
