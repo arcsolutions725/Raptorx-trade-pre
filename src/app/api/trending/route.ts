@@ -1587,8 +1587,8 @@ function uniblockQuotaBlocked(): boolean {
 }
 
 const GT_LIST = "https://api.geckoterminal.com/api/v2/networks/base/pools";
-const GT_PAGE_SIZE = 20;
-const GT_LIST_TTL_MS = 45_000;
+const GT_MAX_PAGES = 10;
+const GT_LIST_TTL_MS = 300_000;
 const gtLists = new Map<string, { at: number; tokens: any[] }>();
 
 function geckoSort(sort_by: string, sort_type: "asc" | "desc"): string {
@@ -1602,43 +1602,88 @@ function geckoSort(sort_by: string, sort_type: "asc" | "desc"): string {
   return sort_type === "asc" ? "h24_volume_usd_asc" : "h24_volume_usd_desc";
 }
 
-/** Base tokens by pool volume, used while Birdeye's monthly quota is used up. */
+const gtRunning = new Map<string, Promise<any[]>>();
+
+/** GeckoTerminal refuses bursts: two pages at a time, one wait and retry on a 429, stop at the deadline. */
+async function geckoTerminalPagesJson(sort: string): Promise<any[]> {
+  const deadline = Date.now() + 20_000;
+  const pageJson = async (page: number): Promise<any> => {
+    const url = `${GT_LIST}?include=base_token&page=${page}&sort=${encodeURIComponent(sort)}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          headers: { accept: "application/json" },
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok) return await res.json();
+        if (res.status !== 429 || Date.now() + 2_500 >= deadline) return null;
+      } catch {
+        return null;
+      }
+      await new Promise((r) => setTimeout(r, 2_500));
+    }
+    return null;
+  };
+  const out: any[] = [];
+  for (let page = 1; page <= GT_MAX_PAGES && Date.now() < deadline; page += 2) {
+    const pair = await Promise.all(
+      [page, page + 1].filter((p) => p <= GT_MAX_PAGES).map(pageJson),
+    );
+    out.push(...pair);
+    if (pair.some((j) => Array.isArray(j?.data) && j.data.length < 20)) break;
+    if (pair.every((j) => !j)) break;
+  }
+  return out;
+}
+
+/**
+ * The whole GeckoTerminal Base list (its pools endpoint stops at 10 pages), so the pager and
+ * "25/N tokens" have a total. Used while Birdeye's monthly quota is used up.
+ */
 async function geckoTerminalTokens(opts: {
   sort_by: string;
   sort_type: "asc" | "desc";
   min_liquidity: number;
-  need: number;
 }): Promise<any[]> {
   const sort = geckoSort(opts.sort_by, opts.sort_type);
   const key = `${sort}|${opts.min_liquidity}`;
   const hit = gtLists.get(key);
-  const fresh = hit && Date.now() - hit.at < GT_LIST_TTL_MS ? hit.tokens : [];
-  if (fresh.length >= opts.need) return fresh;
+  if (hit && Date.now() - hit.at < GT_LIST_TTL_MS) return hit.tokens;
+  const running = gtRunning.get(key);
+  if (running) return running;
+  const run = geckoTerminalTokensCached(sort, opts.min_liquidity)
+    .catch(() => [] as any[])
+    .then((tokens) => {
+      if (tokens.length) gtLists.set(key, { at: Date.now(), tokens });
+      return tokens.length ? tokens : (hit?.tokens ?? []);
+    })
+    .finally(() => gtRunning.delete(key));
+  gtRunning.set(key, run);
+  return run;
+}
 
-  const tokens = [...fresh];
-  const seen = new Set(tokens.map((t) => String(t.tokenAddress || "").toLowerCase()));
-  const maxPage = Math.min(8, Math.max(1, Math.ceil(opts.need / 12) + 1));
+/** Shared across server instances, so the rate-limited pages are read once per 5 minutes, not per instance. */
+const geckoTerminalTokensCached = unstable_cache(
+  async (sort: string, min_liquidity: number): Promise<any[]> => {
+    const tokens = await buildGeckoTerminalTokens(sort, min_liquidity);
+    if (!tokens.length) throw new Error("gt-list-empty"); // not cached
+    return tokens;
+  },
+  ["gt-base-token-list-v1"],
+  { revalidate: 300, tags: ["gt-base-token-list"] },
+);
 
-  for (let page = Math.floor(tokens.length / GT_PAGE_SIZE) + 1; page <= maxPage && tokens.length < opts.need; page++) {
-    const url = `${GT_LIST}?include=base_token&page=${page}&sort=${encodeURIComponent(sort)}`;
-    let json: any;
-    try {
-      const res = await fetch(url, {
-        headers: { accept: "application/json" },
-        cache: "no-store",
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!res.ok) break;
-      json = await res.json();
-    } catch {
-      break;
-    }
+async function buildGeckoTerminalTokens(sort: string, min_liquidity: number): Promise<any[]> {
+  const tokens: any[] = [];
+  const seen = new Set<string>();
+  for (const json of await geckoTerminalPagesJson(sort)) {
+    if (!json) continue;
     const included = new Map<string, any>();
     for (const row of json?.included ?? []) {
       if (row?.id) included.set(String(row.id), row);
     }
     const pools: any[] = Array.isArray(json?.data) ? json.data : [];
-    if (!pools.length) break;
     for (const pool of pools) {
       const tok = included.get(String(pool?.relationships?.base_token?.data?.id || ""));
       const addr = tok?.attributes?.address;
@@ -1646,7 +1691,7 @@ async function geckoTerminalTokens(opts: {
       const addrKey = String(addr).toLowerCase();
       if (seen.has(addrKey)) continue;
       const liq = Number(pool?.attributes?.reserve_in_usd);
-      if (opts.min_liquidity > 0 && Number.isFinite(liq) && liq < opts.min_liquidity) continue;
+      if (min_liquidity > 0 && Number.isFinite(liq) && liq < min_liquidity) continue;
       const created = Date.parse(String(pool?.attributes?.pool_created_at || ""));
       const row = normalizeTokenlistToken(
         {
@@ -1668,12 +1713,8 @@ async function geckoTerminalTokens(opts: {
       seen.add(addrKey);
       tokens.push(row);
     }
-    if (pools.length < GT_PAGE_SIZE) break;
   }
-
-  const kept = filterValidMarketCap(tokens);
-  gtLists.set(key, { at: Date.now(), tokens: kept });
-  return kept;
+  return filterValidMarketCap(tokens);
 }
 
 function trendingListJson(args: {
@@ -1688,10 +1729,12 @@ function trendingListJson(args: {
   verified_only: boolean;
   force_full_scan: boolean;
   exhausted: boolean;
+  upstreamTotal?: number;
 }) {
   const res = NextResponse.json(
     {
       items: args.items,
+      upstreamTotal: args.upstreamTotal,
       uniqueCount: args.items.length,
       offset: args.offset,
       limit: args.limit,
@@ -1726,13 +1769,13 @@ async function geckoTerminalPage(args: {
     sort_by: args.sort_by,
     sort_type: args.sort_type,
     min_liquidity: args.min_liquidity,
-    need: args.offset + args.limit,
   });
   if (!tokens.length) return null;
   return trendingListJson({
     ...args,
     items: tokens.slice(args.offset, args.offset + args.limit),
     exhausted: args.offset + args.limit >= tokens.length,
+    upstreamTotal: tokens.length,
   });
 }
 
@@ -1809,10 +1852,15 @@ export async function POST(request: NextRequest) {
 
   // How many tokens the chain's list holds ("25/4,760 tokens")
   if (body?.count_only === true) {
-    if (uniblockQuotaBlocked()) {
-      return NextResponse.json({ total: null, capped: true, retryAfter: 90 });
-    }
-    return await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
+    const backupTotal = async () => {
+      const tokens = await geckoTerminalTokens({ sort_by, sort_type, min_liquidity });
+      return tokens.length
+        ? NextResponse.json({ total: tokens.length, capped: false })
+        : NextResponse.json({ total: null, capped: true, retryAfter: 90 });
+    };
+    if (uniblockQuotaBlocked()) return await backupTotal();
+    const counted = await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
+    return uniblockQuotaBlocked() ? await backupTotal() : counted;
   }
 
   // Handle search functionality
