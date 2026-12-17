@@ -211,12 +211,15 @@ export type OrdersVenue =
   | "myriad"
   | "predictfun";
 
-export const ORDERS_VENUES: readonly {
+type VenueInfo = {
   key: OrdersVenue;
   label: string;
   short?: string;
   logo: string;
-}[] = [
+};
+
+/** Every venue a row can name (old Kalshi rows still need their tag). */
+const VENUE_INFO: readonly VenueInfo[] = [
   { key: "crypto", label: "Crypto", logo: "/images/brands/base.webp" },
   { key: "polymarket", label: "Polymarket", logo: "/images/brands/polymarket.webp" },
   { key: "kalshi", label: "Kalshi", logo: "/images/brands/kalshi.webp" },
@@ -225,7 +228,10 @@ export const ORDERS_VENUES: readonly {
   { key: "predictfun", label: "Predict.fun", logo: "/images/brands/predictfun.webp" },
 ];
 
-const venueOf = (v: OrdersVenue) => ORDERS_VENUES.find((x) => x.key === v)!;
+/** The venue tabs. Kalshi trading has ended, so it has no tab. */
+export const ORDERS_VENUES: readonly VenueInfo[] = VENUE_INFO.filter((v) => v.key !== "kalshi");
+
+const venueOf = (v: OrdersVenue) => VENUE_INFO.find((x) => x.key === v)!;
 
 /** Segmented venue picker (rx-seg) with each venue's logo, in the bar's right slot.
  *  Phones: it scrolls sideways, fades at the right edge until the end, and keeps the

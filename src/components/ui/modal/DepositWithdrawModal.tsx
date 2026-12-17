@@ -109,10 +109,13 @@ export default function DepositWithdrawModal({
   // The header passes "polymarket" as its fallback on every page outside the market venues; there the
   // popup opens on the Crypto wallet, as in the design.
   const pathname = usePathname();
+  // Kalshi trading has ended, so it has no tab: a Kalshi page opens on Polymarket.
   const initialPlatform: PlatformTab =
     defaultPlatform === "polymarket" && !pathname?.startsWith("/rexmarkets")
       ? "crypto"
-      : defaultPlatform;
+      : defaultPlatform === "kalshi"
+        ? "polymarket"
+        : defaultPlatform;
   const [platformTab, setPlatformTab] = useState<PlatformTab>(initialPlatform);
   const [activeTab, setActiveTab] = useState<"deposit" | "withdraw">(initialMode);
   // the popup stays mounted while closed: each opening starts on the side it was asked for
@@ -1829,14 +1832,13 @@ const DW_VENUES: {
   icon: string;
 }[] = [
   { key: "crypto", label: "Crypto wallet", icon: "/images/brands/base.webp" },
-  { key: "kalshi", label: "Kalshi", icon: "/images/brands/kalshi.webp" },
   { key: "polymarket", label: "Polymarket", icon: "/images/brands/polymarket.webp" },
   { key: "limitless", label: "Limitless", icon: "/images/brands/limitless.webp" },
   { key: "myriad", label: "Myriad", icon: "/images/brands/myriad.webp" },
   { key: "predictfun", label: "Predict.fun", icon: "/images/brands/predictfun.webp" },
 ];
 
-/** Account tabs: Crypto wallet, then the market venues — three per row, logo beside the name. */
+/** Account tabs: Crypto wallet, then the market venues — three on top, two under them from the left. */
 export function DwKindTabs({
   active,
   onChange,

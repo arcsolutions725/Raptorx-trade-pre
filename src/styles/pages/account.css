@@ -123,7 +123,8 @@
 .rx-acct .o-bar .rx-tab { margin-bottom: -1px; }
 .rx-acct .o-bar__right { position: relative; margin-left: auto; padding-bottom: 10px; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .rx-acct .o-bar__right::-webkit-scrollbar { display: none; }
-.rx-acct .o-venue { white-space: nowrap; }
+/* max-content: the segment's background runs under every venue when the row scrolls sideways */
+.rx-acct .o-venue { white-space: nowrap; width: max-content; }
 .rx-acct .o-venue .rx-seg__item { flex-shrink: 0; }
 .rx-acct .o-venue img { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; background: #0E0E10; flex-shrink: 0; }
 .rx-acct .o-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }

@@ -236,7 +236,7 @@ export default function PortfolioView() {
         </Link>
       ) : null}
       <button
-        className="rx-icon-btn panel-ctl"
+        className={big ? "rx-btn rx-btn--secondary rx-btn--s" : "rx-icon-btn panel-ctl"}
         type="button"
         aria-label={`Share PNL for ${r.token.symbol}`}
         title={r.avgCostUsd != null ? "Share PNL" : "Buy it on RaptorX to share its PNL"}
