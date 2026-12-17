@@ -405,33 +405,26 @@ export default function ClawV5Page() {
           className={clsx("claw-main", isSending && "is-thinking")}
           aria-label="Claw AI conversation"
         >
-          {/* Phones: chats, title, new chat. The drawer opens below the header. */}
-          <div className="claw-bar claw-bar--phone">
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(true)}
-              className="rx-icon-btn claw-toggle"
-              aria-label="Open chats"
-              aria-expanded={isSidebarOpen}
-            >
-              <PanelLeft className="size-[18px]" aria-hidden="true" />
-            </button>
-            <span className="claw-bar__title">
-              <span className="claw-mark">
-                <img className="claw-ico" src="/images/claw-logo-96.webp" width={18} height={18} alt="" />
-              </span>
-              Claw <b>5.0</b>
-            </span>
-            <button
-              type="button"
-              onClick={handleNewChat}
-              className="rx-icon-btn"
-              aria-label="New chat"
-              title="New chat"
-            >
-              <Plus className="size-[18px]" aria-hidden="true" />
-            </button>
-          </div>
+          {/* Mobile: open the chats drawer */}
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(true)}
+            className="rx-icon-btn claw-toggle md:hidden"
+            aria-label="Open chats"
+            aria-expanded={isSidebarOpen}
+          >
+            <PanelLeft className="size-[18px]" aria-hidden="true" />
+          </button>
+          {/* Mobile: new chat, top right */}
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="rx-icon-btn claw-new md:hidden"
+            aria-label="New chat"
+            title="New chat"
+          >
+            <Plus className="size-[18px]" aria-hidden="true" />
+          </button>
 
           {/* Scroll matches chat thread: custom scrollbar + min-h-0 flex fix */}
           <div

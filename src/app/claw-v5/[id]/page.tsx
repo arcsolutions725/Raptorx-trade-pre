@@ -1365,28 +1365,13 @@ export default function ChatDetailPage() {
             <button
               type="button"
               onClick={() => setIsSidebarOpen(true)}
-              className="rx-icon-btn claw-toggle md:hidden"
+              className="rx-icon-btn md:hidden"
               aria-label="Open chats"
               aria-expanded={isSidebarOpen}
             >
               <PanelLeft className="size-[18px]" aria-hidden="true" />
             </button>
-            <span className="claw-bar__title">
-              <span className="claw-mark">
-                <img className="claw-ico" src="/images/claw-logo-96.webp" width={18} height={18} alt="" />
-              </span>
-              Claw <b>5.0</b>
-            </span>
-            <button
-              type="button"
-              onClick={handleNewChat}
-              className="rx-icon-btn md:hidden"
-              aria-label="New chat"
-              title="New chat"
-            >
-              <Plus className="size-[18px]" aria-hidden="true" />
-            </button>
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="flex items-center gap-2">
               {showClawExchangeButton && (
                 <button
                   type="button"
@@ -1408,6 +1393,15 @@ export default function ChatDetailPage() {
               >
                 <Share2 className="size-3.5" aria-hidden="true" />
                 <span>Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="rx-icon-btn md:hidden"
+                aria-label="New chat"
+                title="New chat"
+              >
+                <Plus className="size-[18px]" aria-hidden="true" />
               </button>
             </div>
           </div>
