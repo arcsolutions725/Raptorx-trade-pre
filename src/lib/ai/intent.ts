@@ -158,6 +158,14 @@ function safeJsonParse(input: string | undefined): any {
 export async function classifyQuestionDomain(textInput: string): Promise<QuestionDomain> {
   const text = textInput || "";
   if (maybeCryptoHeuristic(text)) return "crypto";
+  // A $TICKER, a contract address, or "<name> token/coin" is a token question.
+  if (
+    /\$[A-Za-z][A-Za-z0-9]{1,14}\b/.test(text) ||
+    /0x[a-fA-F0-9]{40}/.test(text) ||
+    /\b[A-Za-z][A-Za-z0-9]{1,20}\s+(token|coin|memecoin)\b/i.test(text)
+  ) {
+    return "crypto";
+  }
 
   try {
     const resp = await getDeepseekClient().chat.completions.create({
@@ -167,8 +175,8 @@ export async function classifyQuestionDomain(textInput: string): Promise<Questio
         {
           role: "system",
           content: `Classify the user's message into ONE domain:
-- "crypto": crypto assets/chains/tokens/on-chain/price movers, technical analysis (RSI/MACD), risk checks (rug/honeypot/liquidity), sentiment, order flow
-- "market": prediction markets + event outcomes/probabilities (Kalshi/Polymarket), politics/econ forecasting questions likely to exist as prediction markets
+- "crypto": crypto assets/chains/tokens/on-chain/price movers, technical analysis (RSI/MACD), risk checks (rug/honeypot/liquidity), sentiment, order flow. A bare ticker or project name asked about as an asset (e.g. "VVV", "is AERO good", "what is Virtuals") is crypto.
+- "market": prediction markets + event outcomes/probabilities (Polymarket/Limitless/Myriad), politics/econ forecasting questions likely to exist as prediction markets
 - "other": everything else
 
 Return ONLY valid JSON with shape: {"domain":"crypto"|"market"|"other"}. No extra keys, no prose.`,

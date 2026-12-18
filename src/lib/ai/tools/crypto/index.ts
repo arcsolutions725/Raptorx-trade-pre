@@ -2,6 +2,9 @@
 import { POST as trendingPOST } from "@/app/api/trending/route";
 import { POST as technicalAnalysisPOST } from "@/app/api/technical-analysis/route";
 import { POST as generateReportPOST } from "@/app/api/generate-report/route";
+import { searchBaseToken } from "./dexToken";
+
+export { fetchBaseTokenSnapshot, searchBaseToken, type DexTokenSnapshot } from "./dexToken";
 
 export type CryptoIndicatorType = "macd" | "rsi" | "cuphandle" | "all";
 
@@ -203,6 +206,45 @@ export function detectCryptoToolIntent(
   return null;
 }
 
+/** Upper-case words that are not tokens (or are majors Claw answers from knowledge, not Base pools). */
+const NON_TOKEN_WORDS = new Set(
+  (
+    "A I AI AM PM OK US USA UK EU UN CEO CTO CFO ETF ETFS GDP CPI FED FOMC SEC CFTC IRS API FAQ NFT NFTS DEX CEX " +
+    "TVL ATH ATL ROI APY APR IMO FYI TA RSI MACD EMA SMA MA DCA KYC AML LP LPS OTC P2P DAO DAOS DEFI CEFI " +
+    "UTC EST PST USD EUR GBP JPY CNY BTC ETH SOL XRP BNB WBTC USDT USDC DAI BASE L1 L2 EVM TPS FUD FOMO " +
+    "HODL WAGMI NGMI GM GN LFG DYOR IPO M&A AND OR THE IS IT TO OF IN ON FOR WHAT WHY HOW WHO WHEN NBA NFL " +
+    "MLB NHL UFC FIFA NCAA MVP PDF CSV URL TV PC MAX MIN YES NO"
+  ).split(/\s+/),
+);
+
+/**
+ * The token a question is about, for the live snapshot and the Exchange panel: an 0x address,
+ * a $TICKER, "<word> token/coin", or a standalone upper-case ticker (VVV, AERO, BRETT).
+ * `strong` is false for the upper-case guess, which callers only act on for crypto questions.
+ */
+export function detectTokenMention(
+  userText: string,
+): { query: string; strong: boolean } | null {
+  const text = userText.trim();
+  if (!text) return null;
+  const addr = extractAddressFromText(text);
+  if (addr) return { query: addr, strong: true };
+  const dollar = text.match(/\$([A-Za-z][A-Za-z0-9]{1,14})\b/);
+  if (dollar) return { query: dollar[1], strong: true };
+  const named = text.match(/\b([A-Za-z][A-Za-z0-9]{1,20})\s+(?:token|coin|memecoin)\b/i);
+  if (
+    named &&
+    !NON_TOKEN_WORDS.has(named[1].toUpperCase()) &&
+    !/^(the|a|an|this|that|base|which|what|new|any|my|your|our|their|its|meme|ai|good|best|top|native|governance|utility|erc20|stable|gas|reward|rewards|security|wrapped|launch|bridged|social|music|gaming|agent|fan|one|each|every|same|first|next|other|another|own|cheap|trending|hot|real|fake|scam)$/i.test(named[1])
+  ) {
+    return { query: named[1], strong: true };
+  }
+  const caps = text.match(/\b[A-Z][A-Z0-9]{1,9}\b/g) ?? [];
+  const ticker = caps.find((w) => /[A-Z]{2}/.test(w) && !NON_TOKEN_WORDS.has(w));
+  if (ticker) return { query: ticker, strong: false };
+  return null;
+}
+
 export async function resolveTokenFromQuery(opts: {
   baseUrl: string;
   rawTokenQuery: string;
@@ -234,17 +276,26 @@ export async function resolveTokenFromQuery(opts: {
       search_type,
     }),
   });
-  const res = await trendingPOST(req as any);
-
-  if (!res.ok) return null;
-  const json: any = await res.json().catch(() => ({}));
+  const res = await trendingPOST(req as any).catch(() => null);
+  const json: any = res?.ok ? await res.json().catch(() => ({})) : {};
   const items: any[] = Array.isArray(json?.items) ? json.items : [];
-  if (items.length === 0) return null;
 
   const best = items[0];
   const tokenAddress = String(best?.tokenAddress || "").trim();
   const chainId = String(best?.chainId || best?.chain || "").trim();
-  if (!tokenAddress || !chainId) return null;
+  if (!tokenAddress || !chainId) {
+    const dex = await searchBaseToken(search_query);
+    if (!dex) return null;
+    return {
+      chainId: dex.chainId,
+      tokenAddress: dex.tokenAddress,
+      symbol: dex.symbol || undefined,
+      name: dex.name || undefined,
+      logo: dex.logo,
+      marketCap: dex.marketCap,
+      liquidityUsd: dex.liquidityUsd,
+    };
+  }
 
   return {
     chainId,

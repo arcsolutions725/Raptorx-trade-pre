@@ -35,6 +35,10 @@ import {
   resolveTokenFromQuery,
   fetchTechnicalReportStream,
   stripTickerPrefix,
+  detectTokenMention,
+  searchBaseToken,
+  fetchBaseTokenSnapshot,
+  type DexTokenSnapshot,
 } from "@/lib/ai/tools/crypto";
 import {
   isTopPredictionMarketsIntent,
@@ -712,6 +716,75 @@ export async function POST(
             cryptoEmbedsText = "";
           }
 
+          // Pass 0c: any question about a token gets its live market snapshot, and the answer
+          // carries the token so the Exchange panel opens beside it.
+          let tokenSnapshot: DexTokenSnapshot | null = null;
+          let unresolvedTokenQuery: string | null = null;
+          const inPredictionUi =
+            marketMode === "Kalshi" || marketMode === "Polymarket";
+          if (!marketLink && !topMarketsPayload && !inPredictionUi) {
+            try {
+              const resolvedAddress: string | undefined =
+                cryptoToolData?.token?.tokenAddress;
+              const mention = resolvedAddress
+                ? { query: resolvedAddress, strong: true }
+                : detectTokenMention(content);
+              if (mention && (mention.strong || domain === "crypto")) {
+                if (!resolvedAddress) {
+                  sendStatus("report", `Looking up ${mention.query} on Base…`);
+                }
+                tokenSnapshot = resolvedAddress
+                  ? await fetchBaseTokenSnapshot(resolvedAddress)
+                  : await searchBaseToken(mention.query);
+                if (!tokenSnapshot && !resolvedAddress && mention.strong) {
+                  unresolvedTokenQuery = mention.query;
+                }
+              }
+              if (tokenSnapshot) {
+                if (!cryptoEmbedsText) {
+                  cryptoEmbedsText = `\n\n\`\`\`cryptotech\n${JSON.stringify({
+                    kind: "token",
+                    token: {
+                      chainId: tokenSnapshot.chainId,
+                      tokenAddress: tokenSnapshot.tokenAddress,
+                      symbol: tokenSnapshot.symbol,
+                      name: tokenSnapshot.name,
+                      logo: tokenSnapshot.logo,
+                    },
+                  })}\n\`\`\`\n`;
+                }
+                if (
+                  !cryptoToolData ||
+                  cryptoToolData.kind === "none" ||
+                  cryptoToolData.kind === "needs_token"
+                ) {
+                  cryptoToolData = null;
+                }
+              }
+            } catch (err) {
+              console.error("Claw v5 token snapshot failed:", err);
+              tokenSnapshot = null;
+            }
+          }
+          if (cryptoToolData?.kind === "needs_token") {
+            const rawQuery = stripTickerPrefix(
+              detectCryptoToolIntent(content)?.rawTokenQuery ?? "",
+            );
+            unresolvedTokenQuery =
+              unresolvedTokenQuery ??
+              (rawQuery && rawQuery.length <= 20 ? rawQuery : "the token");
+            cryptoToolData = null;
+          }
+
+          const liveDataBlock = [
+            tokenSnapshot
+              ? `\n\nLive Base market data for ${tokenSnapshot.symbol} (${tokenSnapshot.name}), fetched from DexScreener just now. Use these numbers; they are current:\n${JSON.stringify(tokenSnapshot)}`
+              : "",
+            unresolvedTokenQuery
+              ? `\n\nNote: "${unresolvedTokenQuery}" was not found among liquid Base pools right now. Still answer fully from your own knowledge (what it is, who is behind it, narrative, chain, risks). Say in one short line that live Base pool data wasn't available and that the 0x contract address gives exact numbers. Never answer only with "I couldn't find it".`
+              : "",
+          ].join("");
+
           // Top-markets-only path: skip research, draft, and synthesis — show only cards.
           const isTopMarketsOnly = !!topMarketsPayload;
 
@@ -728,7 +801,7 @@ export async function POST(
                     content: `${basePrompt}\n\n${alwaysSearchAddendumPrompt}`,
                   },
                   ...normalizedHistory,
-                  { role: "user" as const, content },
+                  { role: "user" as const, content: `${content}${liveDataBlock}` },
                 ] as any,
                 stream: true,
               });
@@ -756,7 +829,7 @@ export async function POST(
                 messages: [
                   { role: "system" as const, content: basePrompt },
                   ...normalizedHistory,
-                  { role: "user" as const, content },
+                  { role: "user" as const, content: `${content}${liveDataBlock}` },
                 ] as any,
                 stream: true,
               });
@@ -871,6 +944,7 @@ export async function POST(
               cryptoToolData && cryptoToolData.kind !== "none"
                 ? `\n\nRaptorX crypto tool output:\n${JSON.stringify(cryptoToolData)}`
                 : "",
+              liveDataBlock,
               followUpReportContextBlock,
               webResearchNotes ? `\n\nWeb research notes:\n${webResearchNotes}` : "",
               modelDraft ? `\n\nModel draft:\n${modelDraft}` : "",
@@ -922,7 +996,7 @@ export async function POST(
               const sourcesList = merged
                 .map((u) => `- [${u}](${u})`)
                 .join("\n");
-              const sourcesAppend = `\n\n---\n\nSources:\n${sourcesList}\n`;
+              const sourcesAppend = `\n\n### Sources\n${sourcesList}\n`;
               fullAiResponse += sourcesAppend;
               // Stream the same text so the client’s running buffer matches the final `aiMessage`
               // (avoids a visible “restart” when auto-appended Sources were never chunked).

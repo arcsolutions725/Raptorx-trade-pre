@@ -47,6 +47,17 @@ export function isBaseCryptoPayload(payload: any | null): boolean {
   return chain == null || String(chain).trim() === "" || isBaseChainId(chain);
 }
 
+/** A cryptotech payload the Exchange panel opens for: a Base token from a report, an indicator, or a token answer. */
+export function isSwapOpenablePayload(payload: any | null): boolean {
+  if (!payload || !isBaseCryptoPayload(payload)) return false;
+  const hasToken = !!(payload.token?.tokenAddress || payload.token?.contractAddress);
+  return (
+    (payload.kind === "indicator" && !!payload.analysis) ||
+    (payload.kind === "technical_report" && hasToken) ||
+    (payload.kind === "token" && hasToken)
+  );
+}
+
 export function CryptoSwapPanel({
   isOpen,
   onClose,

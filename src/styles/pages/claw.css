@@ -417,6 +417,11 @@
 .rx-claw .claw-md-h1 { margin: 22px 0 12px; font-size: 22px; line-height: 1.25; }
 .rx-claw .claw-md-h2 { margin: 22px 0 10px; font-size: 19px; line-height: 1.3; }
 .rx-claw .claw-md-h3 { margin: 18px 0 8px; font-size: 16px; line-height: 1.35; }
+.rx-claw .claw-md-h1, .rx-claw .claw-md-h2 { width: fit-content; max-width: 100%; padding-bottom: .06em; background: linear-gradient(100deg, #FFE29A 0%, #FFB800 45%, #F04A2C 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.rx-claw .claw-md > .claw-md-h1:first-child, .rx-claw .claw-md > .claw-md-h2:first-child { font-size: 23px; line-height: 1.22; margin-bottom: 12px; }
+.rx-claw .claw-md-h3 { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--rx-line); }
+.rx-claw .claw-md-h3::before { content: ""; display: inline-block; width: 3px; height: .9em; margin-right: 10px; border-radius: 2px; vertical-align: -.1em; background: linear-gradient(180deg, #FFD15C, #FF8A2A); }
+.rx-claw .claw-md > .claw-md-h3:first-child, .rx-claw .claw-md-h1 + .claw-md-h3, .rx-claw .claw-md-h2 + .claw-md-h3 { border-top: 0; padding-top: 0; }
 .rx-claw .claw-md-p { margin: 0 0 14px; color: var(--rx-text); }
 .rx-claw .claw-md-strong { color: var(--rx-gold-hi); font-weight: 600; }
 .rx-claw .claw-md-li .claw-md-strong { color: var(--rx-text); }

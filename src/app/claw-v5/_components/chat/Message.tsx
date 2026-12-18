@@ -657,6 +657,7 @@ export default function Message({
       if (isCryptoTech && typeof rawText === "string") {
         try {
           const payload = JSON.parse(rawText) as any;
+          if (payload?.kind === "token") return null;
           if (payload?.kind === "indicator" && payload?.analysis) {
             return (
               <CryptoTechEmbedAutoOpen

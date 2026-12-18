@@ -27,7 +27,7 @@ import {
   recomputeClawStreamingAssistantText,
 } from "@/lib/clawV5/streamingReportDisplay";
 import Message, { MessageData } from "../_components/chat/Message";
-import { CryptoSwapPanel, isBaseCryptoPayload } from "../_components/chat/CryptoSwapPanel";
+import { CryptoSwapPanel, isSwapOpenablePayload } from "../_components/chat/CryptoSwapPanel";
 import RexHeader from "@/components/ui/layout/Header";
 import Footer from "@/components/ui/layout/Footer";
 import {
@@ -140,6 +140,7 @@ export default function ChatDetailPage() {
         const payload = JSON.parse(match[1]);
         if (payload?.kind === "indicator" && payload?.analysis) return payload;
         if (payload?.kind === "technical_report" && payload?.token) return payload;
+        if (payload?.kind === "token" && payload?.token) return payload;
       } catch {
         // ignore parse errors
       }
@@ -633,6 +634,19 @@ export default function ChatDetailPage() {
               } else {
                 synthTail += c;
               }
+              if (!swapOpened && cryptotechFenceComplete) {
+                const m = cryptotechBlock.match(/```cryptotech\s*([\s\S]*?)```/i);
+                try {
+                  const payload = m?.[1] ? JSON.parse(m[1]) : null;
+                  if (isSwapOpenablePayload(payload)) {
+                    setActiveCryptoPayload(payload);
+                    setIsSwapOpen(true);
+                    swapOpened = true;
+                  }
+                } catch {
+                  /* opens when the answer completes */
+                }
+              }
               updateStreamingContent(recomputeStreamingText());
             } else if (parsed.type === "status") {
               const phase = parsed.phase as
@@ -677,15 +691,7 @@ export default function ChatDetailPage() {
               if (cryptotechMatch?.[1]) {
                 try {
                   const payload = JSON.parse(cryptotechMatch[1]);
-                  const hasToken =
-                    payload?.token &&
-                    (payload.token.tokenAddress ||
-                      payload.token.contractAddress);
-                  if (
-                    isBaseCryptoPayload(payload) &&
-                    ((payload?.kind === "indicator" && payload?.analysis) ||
-                      (payload?.kind === "technical_report" && hasToken))
-                  ) {
+                  if (isSwapOpenablePayload(payload)) {
                     setActiveCryptoPayload(payload);
                     setIsSwapOpen(true);
                     swapOpened = true;
@@ -749,15 +755,7 @@ export default function ChatDetailPage() {
             if (cryptotechMatch?.[1]) {
               try {
                 const payload = JSON.parse(cryptotechMatch[1]);
-                const hasToken =
-                  payload?.token &&
-                  (payload.token.tokenAddress ||
-                    payload.token.contractAddress);
-                if (
-                  isBaseCryptoPayload(payload) &&
-                  ((payload?.kind === "indicator" && payload?.analysis) ||
-                    (payload?.kind === "technical_report" && hasToken))
-                ) {
+                if (isSwapOpenablePayload(payload)) {
                   setActiveCryptoPayload(payload);
                   setIsSwapOpen(true);
                   swapOpened = true;
@@ -1108,12 +1106,7 @@ export default function ChatDetailPage() {
     if (match?.[1]) {
       try {
         const payload = JSON.parse(match[1]);
-        const hasToken = payload?.token && (payload.token.tokenAddress || payload.token.contractAddress);
-        if (
-          isBaseCryptoPayload(payload) &&
-          ((payload?.kind === "indicator" && payload?.analysis) ||
-            (payload?.kind === "technical_report" && hasToken))
-        ) {
+        if (isSwapOpenablePayload(payload)) {
           openedSwapForMessageIdsRef.current.add(newestAssistant.id);
           setActiveCryptoPayload(payload);
           setIsSwapOpen(true);
