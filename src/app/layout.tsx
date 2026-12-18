@@ -17,6 +17,7 @@ import { TopbarProvider } from "@/contexts/TopbarContext";
 import { DataSourceProvider } from "@/contexts/DataSourceContext";
 
 import { NotificationToaster } from "@/components/ui/notification";
+import { OG_IMAGE_PATH, previewImageOrigin } from "@/lib/previewImage";
 
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Analytics } from "@vercel/analytics/next";
@@ -31,6 +32,7 @@ const SITE_BASE_URL =
   typeof process !== "undefined" && process.env.NEXT_PUBLIC_SITE_URL
     ? (process.env.NEXT_PUBLIC_SITE_URL as string).replace(/\/$/, "")
     : "https://raptorx.trade";
+const OG_IMAGE = `${previewImageOrigin()}${OG_IMAGE_PATH}`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_BASE_URL),
@@ -149,7 +151,7 @@ export const metadata: Metadata = {
     locale: "en_US",
     images: [
       {
-        url: `${SITE_BASE_URL}/images/og-image.jpg`,
+        url: OG_IMAGE,
         width: 1200,
         height: 630,
         alt: "RaptorX: The AI Engine For Internet Markets",
@@ -162,7 +164,7 @@ export const metadata: Metadata = {
     title: "RaptorX - The Intelligent Pro Terminal for Prediction Markets & Crypto",
     description:
       "We are the AI Bloomberg Terminal for Crypto & Prediction markets. Hunt intelligently, hunt with Raptor.",
-    images: [`${SITE_BASE_URL}/images/og-image.jpg`],
+    images: [OG_IMAGE],
     creator: "@huntonraptor",
     site: "@huntonraptor",
   },

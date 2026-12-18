@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import LandingPage from "@/components/landing/LandingPage";
+import { OG_IMAGE_PATH, previewImageOrigin } from "@/lib/previewImage";
 
 // Same pattern as the root layout: NEXT_PUBLIC_SITE_URL, falling back to production.
 const SITE_URL =
@@ -10,7 +11,7 @@ const SITE_URL =
 const DESCRIPTION =
   "RaptorX is the AI for Internet Markets: real-time research reports on crypto and prediction markets from Claw AI 5.0, then trade in one workflow.";
 const SHARE_TITLE = "RaptorX · The AI for Internet Markets";
-const OG_IMAGE = `${SITE_URL}/images/og-image.jpg`;
+const OG_IMAGE = `${previewImageOrigin()}${OG_IMAGE_PATH}`;
 const OG_IMAGE_ALT = "RaptorX: The AI Engine For Internet Markets";
 
 export const metadata: Metadata = {
