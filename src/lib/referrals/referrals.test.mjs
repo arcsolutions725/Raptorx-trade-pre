@@ -24,7 +24,11 @@ test("referral codes: 4-16 letters or numbers, stored upper case", () => {
 });
 
 test("invite links keep ?referralcode=", () => {
-  assert.equal(referralLink("AB12CD"), "https://raptorx.trade?referralcode=AB12CD");
+  assert.equal(referralLink("AB12CD"), "https://raptorx.trade/?referralcode=AB12CD");
+  assert.equal(
+    referralLink("AB12CD", "https://raptorx-trade-pre-seven.vercel.app/"),
+    "https://raptorx-trade-pre-seven.vercel.app/?referralcode=AB12CD",
+  );
 });
 
 test("referred status: new, active in 30 days, inactive after", () => {

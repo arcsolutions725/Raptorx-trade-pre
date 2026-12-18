@@ -32,7 +32,7 @@ export const REFERRAL_SITE = "https://raptorx.trade";
 
 /** `site`: the address the user is on (staging links stay on staging); the live site by default. */
 export function referralLink(code: string, site: string = REFERRAL_SITE): string {
-  return `${site.replace(/\/$/, "")}?referralcode=${encodeURIComponent(code)}`;
+  return `${site.replace(/\/$/, "")}/?referralcode=${encodeURIComponent(code)}`;
 }
 
 /** The site a request came to, for links built on the server. */
