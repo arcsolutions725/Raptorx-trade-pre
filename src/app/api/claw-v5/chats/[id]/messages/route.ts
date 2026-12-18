@@ -39,6 +39,8 @@ import {
   searchBaseToken,
   fetchBaseTokenSnapshot,
   type DexTokenSnapshot,
+  detectTopTokensIntent,
+  fetchTopBaseTokens,
 } from "@/lib/ai/tools/crypto";
 import {
   isTopPredictionMarketsIntent,
@@ -360,15 +362,21 @@ export async function POST(
 
           // Avoid a long silent gap while `classifyQuestionDomain` runs (LLM call for non-obvious queries).
           // The client otherwise shows only "Connecting…" + countdown until the first status event.
+          // "Top Base tokens by volume", "biggest gainers today": a ranked list, not one token.
+          const topTokensIntent =
+            !marketLink && marketMode !== "Kalshi" && marketMode !== "Polymarket"
+              ? detectTopTokensIntent(content)
+              : null;
+
           const needsDomainClassify =
-            !marketLink && marketMode !== "Crypto";
+            !marketLink && marketMode !== "Crypto" && !topTokensIntent;
           if (needsDomainClassify) {
             sendStatus("report", "Understanding your question…");
           }
 
           const domain: QuestionDomain = marketLink
             ? "market"
-            : marketMode === "Crypto"
+            : marketMode === "Crypto" || topTokensIntent
               ? "crypto"
               : await classifyQuestionDomain(content);
           const basePrompt = (() => {
@@ -399,6 +407,7 @@ export async function POST(
             if (
               !marketLink &&
               marketMode !== "Crypto" &&
+              !topTokensIntent &&
               isTopPredictionMarketsIntent(content)
             ) {
               sendStatus("markets");
@@ -578,6 +587,7 @@ export async function POST(
             const shouldRunCryptoTools =
               (cryptoIntent !== null || domain === "crypto") &&
               tokenUiAllowsCryptoTools &&
+              !topTokensIntent &&
               (!inPredictionMarketUi ||
                 isAddressDrivenTechnicalIntent(cryptoIntent)) &&
               // Deep Analysis on Rex Markets embeds includes "analysis" + $? prices (e.g. $53.815),
@@ -729,7 +739,10 @@ export async function POST(
               const mention = resolvedAddress
                 ? { query: resolvedAddress, strong: true }
                 : detectTokenMention(content);
-              if (mention && (mention.strong || domain === "crypto")) {
+              if (
+                mention &&
+                (mention.strong || (domain === "crypto" && !topTokensIntent))
+              ) {
                 if (!resolvedAddress) {
                   sendStatus("report", `Looking up ${mention.query} on Base…`);
                 }
@@ -776,7 +789,30 @@ export async function POST(
             cryptoToolData = null;
           }
 
+          let topTokens: Awaited<ReturnType<typeof fetchTopBaseTokens>> = null;
+          if (topTokensIntent) {
+            sendStatus("report", "Ranking Base tokens…");
+            try {
+              topTokens = await fetchTopBaseTokens(topTokensIntent);
+            } catch (err) {
+              console.error("Claw v5 top tokens failed:", err);
+            }
+          }
+          const topTokensLabel: Record<string, string> = {
+            volume: "24h trading volume",
+            market_cap: "market cap",
+            liquidity: "liquidity",
+            gainers: "24h price gain",
+            losers: "24h price drop",
+            newest: "listing date (newest first)",
+          };
+
           const liveDataBlock = [
+            topTokens
+              ? `\n\nLive ranking of Base tokens by ${topTokensLabel[topTokens.metric]}, from the RaptorX screener just now (top ${topTokens.rows.length}). Answer with a ranked Markdown table of these tokens (Rank, Token, Price, the ranking metric, Market Cap, 24h Change), then 3-5 bullets on what stands out (stablecoins and wrapped majors vs organic demand, concentration, notable movers). Quote these numbers exactly:\n${JSON.stringify(topTokens.rows)}`
+              : topTokensIntent
+                ? `\n\nThe live Base token ranking couldn't be loaded right now. Give the best answer from your knowledge, with figures marked approximate, and suggest the RexScreener page for the live ranking.`
+                : "",
             tokenSnapshot
               ? `\n\nLive Base market data for ${tokenSnapshot.symbol} (${tokenSnapshot.name}), fetched from DexScreener just now. Use these numbers; they are current:\n${JSON.stringify(tokenSnapshot)}`
               : "",

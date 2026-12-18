@@ -5,6 +5,7 @@ import { POST as generateReportPOST } from "@/app/api/generate-report/route";
 import { searchBaseToken } from "./dexToken";
 
 export { fetchBaseTokenSnapshot, searchBaseToken, type DexTokenSnapshot } from "./dexToken";
+export { detectTopTokensIntent, fetchTopBaseTokens, type TopTokensIntent } from "./topTokens";
 
 export type CryptoIndicatorType = "macd" | "rsi" | "cuphandle" | "all";
 

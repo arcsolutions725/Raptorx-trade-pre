@@ -819,10 +819,9 @@ html:has(.lp){scroll-behavior:smooth;scroll-padding-top:84px}
   :where(.lp) .hx .hx__cta{justify-content:center}
   :where(.lp) .rd{max-width:520px}
 }
-/* Phones: hero actions stack and take the full width */
+/* Phones: hero actions keep their desktop size, side by side (the phone 52px large button doesn't apply here) */
 @media (max-width:767px){
-  :where(.lp) .hx .hx__cta{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:100%}
-  :where(.lp) .hx .hx__cta .rx-btn{width:100%;box-sizing:border-box}
+  :where(.lp) .hx .hx__cta .rx-btn--l{height:48px}
 }
 @media (max-width:600px){
   :where(.lp) .hx{min-height:auto}
