@@ -30,8 +30,23 @@ export const REFERRAL_PROGRAM: {
 /** Invite links keep the existing format (`?referralcode=`), read by sign-up on any page. */
 export const REFERRAL_SITE = "https://raptorx.trade";
 
-export function referralLink(code: string): string {
-  return `${REFERRAL_SITE}?referralcode=${encodeURIComponent(code)}`;
+/** `site`: the address the user is on (staging links stay on staging); the live site by default. */
+export function referralLink(code: string, site: string = REFERRAL_SITE): string {
+  return `${site.replace(/\/$/, "")}?referralcode=${encodeURIComponent(code)}`;
+}
+
+/** The site a request came to, for links built on the server. */
+export function requestSite(request: Request): string {
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return REFERRAL_SITE;
+  }
+}
+
+/** The site this page is on, for links built in the browser. */
+export function currentSite(): string {
+  return typeof window === "undefined" ? REFERRAL_SITE : window.location.origin;
 }
 
 /** Codes are letters and numbers, stored upper case (generated ones are 6 upper-case characters). */

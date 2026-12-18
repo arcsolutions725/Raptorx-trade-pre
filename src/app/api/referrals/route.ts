@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth/requireUser";
 import { handle, privateJson } from "@/lib/http/apiError";
 import { rateLimit } from "@/lib/http/rateLimit";
 import { referralsSummary } from "@/lib/referrals/server";
+import { requestSite } from "@/lib/referrals/program";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -15,6 +16,6 @@ export async function GET(request: Request) {
   return handle(async () => {
     const { user } = await requireUser(request);
     rateLimit(`referrals:${user.id}`, 60, 60_000);
-    return privateJson(await referralsSummary(user));
+    return privateJson(await referralsSummary(user, requestSite(request)));
   });
 }

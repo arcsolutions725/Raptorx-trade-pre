@@ -9,6 +9,7 @@ import { usePnlCards } from "@/hooks/trading/usePnl";
 import { usePortfolioPerformance } from "@/hooks/trading/usePortfolio";
 import { PNL_PERIODS, TRADING_API, type CardTheme, type CreatePnlCardRequest, type PnlCard, type PnlPeriod } from "@/lib/contracts/trading";
 import { xShareUrl } from "@/lib/trading/client";
+import { currentSite, referralLink } from "@/lib/referrals/program";
 import { CARD_H, CARD_W, cardMascot, fitPctSize } from "@/lib/trading/cardDesign";
 import { pct, pnlUsd, priceFmt, proxiedImage, usd } from "./portfolioMath";
 import type { PfUser } from "./usePortfolioData";
@@ -183,7 +184,9 @@ export function PnlShareDialog({
     };
   }, [data, scope]);
 
-  const refLink = user?.referralCode ? `raptorx.trade?referralcode=${user.referralCode}` : null;
+  const refLink = user?.referralCode
+    ? referralLink(user.referralCode, currentSite()).replace(/^https?:\/\//, "")
+    : null;
   const stamp = (() => {
     const d = new Date();
     const p = (n: number) => String(n).padStart(2, "0");

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/requireUser";
 import { handle, privateJson, readJson } from "@/lib/http/apiError";
 import { rateLimit } from "@/lib/http/rateLimit";
 import type { UpdateReferralCodeResponse } from "@/lib/contracts/referrals";
-import { referralLink } from "@/lib/referrals/program";
+import { referralLink, requestSite } from "@/lib/referrals/program";
 import { changeReferralCode } from "@/lib/referrals/server";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,6 @@ export async function POST(request: Request) {
     rateLimit(`referral-code:${user.id}`, 10, 60 * 60_000);
     const body = (await readJson(request)) as { code?: unknown } | null;
     const code = await changeReferralCode(user, body?.code);
-    return privateJson<UpdateReferralCodeResponse>({ code, link: referralLink(code) });
+    return privateJson<UpdateReferralCodeResponse>({ code, link: referralLink(code, requestSite(request)) });
   });
 }

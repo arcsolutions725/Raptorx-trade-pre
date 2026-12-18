@@ -7,7 +7,7 @@ import { TokenMark, priceText, shortAmount } from "@/components/trading/tradeUi"
 import { XLogoIcon, xPostUrl } from "@/components/ui/brandIcons";
 import { useReferrals } from "@/hooks/useReferrals";
 import { ACCOUNT_HUB, hrefForOrders } from "@/lib/appRoutes";
-import { REFERRAL_SITE } from "@/lib/referrals/program";
+import { currentSite } from "@/lib/referrals/program";
 import {
   TRADE_CARD_MS,
   closeTradeCard,
@@ -74,7 +74,7 @@ function CardBody({ t, on }: { t: TradeCardState; on: boolean }) {
   const bar = useRef<HTMLElement>(null);
   const anim = useRef<Animation | null>(null);
   const { data: referrals } = useReferrals();
-  const ref = referrals?.link ?? REFERRAL_SITE;
+  const ref = referrals?.link ?? currentSite();
 
   // the timer: the bar shrinks over 10 s and the card closes when it's done
   useEffect(() => {

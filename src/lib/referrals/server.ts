@@ -36,7 +36,10 @@ const TRADERS_SHOWN = 200;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Everything the Referrals page shows, from the users who signed up with this user's link and their swaps. */
-export async function referralsSummary(user: { id: string; referralCode: string | null }): Promise<ReferralsSummary> {
+export async function referralsSummary(
+  user: { id: string; referralCode: string | null },
+  site?: string,
+): Promise<ReferralsSummary> {
   const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86_400_000);
   const referred = { referredBy: user.id };
 
@@ -82,7 +85,7 @@ export async function referralsSummary(user: { id: string; referralCode: string 
 
   return {
     code: user.referralCode,
-    link: user.referralCode ? referralLink(user.referralCode) : null,
+    link: user.referralCode ? referralLink(user.referralCode, site) : null,
     invited,
     activeTraders: last30.length,
     volume30dUsd,

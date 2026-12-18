@@ -5,7 +5,7 @@ import { ArrowRight, Check, Users, Gift } from "lucide-react";
 import Link from "next/link";
 import { useReferrals } from "@/hooks/useReferrals";
 import type { ReferralsSummary } from "@/lib/contracts/referrals";
-import { REFERRAL_PROGRAM, REFERRED_STATUS_LABEL, referralLink } from "@/lib/referrals/program";
+import { REFERRAL_PROGRAM, REFERRED_STATUS_LABEL, currentSite, referralLink } from "@/lib/referrals/program";
 import { ACCOUNT_HUB } from "@/lib/appRoutes";
 import Image from "next/image";
 import { animalAvatarSrc } from "@/components/ui/modal/accountUi";
@@ -205,7 +205,7 @@ export function ReferralShare({
   const [copied, setCopied] = useState(false);
   const { data } = useReferrals();
   const code = data?.code ?? referralCode ?? "";
-  const link = data?.link ?? (code ? referralLink(code) : "");
+  const link = data?.link ?? (code ? referralLink(code, currentSite()) : "");
 
   const copy = async () => {
     if (!link) return;
