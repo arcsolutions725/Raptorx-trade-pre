@@ -4,25 +4,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Link2, Share, Trash2, X } from "lucide-react";
 import { animalAvatarSrc } from "@/components/ui/modal/accountUi";
-import { paintTierBadge, tierOf } from "@/components/rewards/tiers";
+import { tierOf } from "@/components/rewards/tiers";
 import { usePnlCards } from "@/hooks/trading/usePnl";
 import { usePortfolioPerformance } from "@/hooks/trading/usePortfolio";
 import { PNL_PERIODS, TRADING_API, type CardTheme, type CreatePnlCardRequest, type PnlCard, type PnlPeriod } from "@/lib/contracts/trading";
 import { xShareUrl } from "@/lib/trading/client";
+import { CARD_H, CARD_W, cardMascot, fitPctSize } from "@/lib/trading/cardDesign";
 import { pct, pnlUsd, priceFmt, proxiedImage, usd } from "./portfolioMath";
 import type { PfUser } from "./usePortfolioData";
 
 const PERIODS = PNL_PERIODS;
 type Theme = CardTheme;
 
-const THEMES: Record<Theme, { bg: [string, string, string]; glow: string; accent: string; line: string; label: string }> = {
-  gold: { bg: ["#1C1408", "#0B0907", "#050505"], glow: "rgba(255,184,0,.30)", accent: "#FFC23D", line: "rgba(255,209,92,.22)", label: "Gold" },
-  claw: { bg: ["#2A0A0C", "#120707", "#050505"], glow: "rgba(227,49,31,.38)", accent: "#FF5A3C", line: "rgba(255,106,19,.25)", label: "Ember" },
-  night: { bg: ["#0B1222", "#070A12", "#040507"], glow: "rgba(91,140,255,.28)", accent: "#8FB0FF", line: "rgba(143,176,255,.22)", label: "Midnight" },
+/** Same as the server image's themes (api/og/pnl/[id]). */
+const THEMES: Record<Theme, { bg: [string, string, string]; glow: [number, number, number, number]; accent: string; line: string; chip: string; label: string }> = {
+  gold: { bg: ["#241808", "#0E0A06", "#050505"], glow: [255, 184, 0, 0.34], accent: "#FFC23D", line: "rgba(255,209,92,.16)", chip: "rgba(255,194,61,.10)", label: "Gold" },
+  claw: { bg: ["#320C0E", "#140707", "#050505"], glow: [227, 49, 31, 0.42], accent: "#FF5A3C", line: "rgba(255,106,19,.18)", chip: "rgba(255,90,60,.10)", label: "Ember" },
+  night: { bg: ["#0E1730", "#070A14", "#040507"], glow: [91, 140, 255, 0.32], accent: "#8FB0FF", line: "rgba(143,176,255,.16)", chip: "rgba(143,176,255,.10)", label: "Midnight" },
 };
 
-const W = 1200;
-const H = 675;
+const W = CARD_W;
+const H = CARD_H;
+const UP = "#45E3A3";
+const DOWN = "#FF7A7A";
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
 function loadImg(src: string) {
@@ -41,14 +45,33 @@ function loadImg(src: string) {
 
 type Card = {
   title: string;
-  sub: string;
+  /** Small outlined tag beside the title: Open / Closed, or the wallet. */
+  chip: string;
   pnl: number;
   pc: number;
-  a: [string, string];
-  b: [string, string];
+  rows: [string, string][];
   logo: string | null;
-  spark: number[];
 };
+
+/** A filled or stroked rounded rectangle path. */
+function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+/** Soft radial light. */
+function glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, [cr, cg, cb]: number[], a: number) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${cr},${cg},${cb},${a})`);
+  g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+  c.fillStyle = g;
+  c.fillRect(0, 0, W, H);
+}
 
 /**
  * "Share your PNL" (design/portfolio.html #pfShare). The canvas is the live preview; what is
@@ -127,14 +150,15 @@ export function PnlShareDialog({
       if (x.pnlPct == null) return { card: null, missing: "You had no open positions in this period." };
       return {
         card: {
-          title: "Total portfolio",
-          sub: data.walletLabel,
+          title: "Total Portfolio",
+          chip: data.walletLabel,
           pnl: x.pnlUsd,
           pc: x.pnlPct,
-          a: ["Value", usd(x.valueUsd)],
-          b: ["Tokens", String(x.tokenCount)],
+          rows: [
+            ["Value", usd(x.valueUsd)],
+            ["Tokens", String(x.tokenCount)],
+          ],
           logo: null,
-          spark: x.spark,
         },
         missing: null,
       };
@@ -146,188 +170,218 @@ export function PnlShareDialog({
     return {
       card: {
         title: "$" + t.token.symbol,
-        sub: t.token.name,
+        chip: t.status === "closed" ? "Closed" : "Open",
         pnl: t.pnlUsd,
         pc: t.pnlPct,
-        a: ["Entry", t.entryPriceUsd != null ? priceFmt(t.entryPriceUsd) : "—"],
-        b: [t.status === "closed" ? "Exit" : "Now", t.exitPriceUsd != null ? priceFmt(t.exitPriceUsd) : "—"],
+        rows: [
+          ["Entry Price", t.entryPriceUsd != null ? priceFmt(t.entryPriceUsd) : "—"],
+          [t.status === "closed" ? "Exit Price" : "Price Now", t.exitPriceUsd != null ? priceFmt(t.exitPriceUsd) : "—"],
+        ],
         logo: t.token.logoUrl,
-        spark: t.spark,
       },
       missing: null,
     };
   }, [data, scope]);
 
   const refLink = user?.referralCode ? `raptorx.trade?referralcode=${user.referralCode}` : null;
-  const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const stamp = (() => {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+  })();
 
+  /** The portrait card, laid out like the server image (api/og/pnl/[id]) so the preview is what gets shared. */
   const draw = useCallback(async () => {
     const cv = canvasRef.current;
     const c = cv?.getContext("2d");
     if (!cv || !c || !card) return;
     const th = THEMES[theme];
     const up = card.pnl >= 0;
+    const col = up ? UP : DOWN;
     try {
-      await Promise.all(
-        ['800 120px Archivo', '600 30px "Instrument Sans"', '500 22px "JetBrains Mono"'].map((f) => document.fonts.load(f)),
-      );
+      await Promise.all(['800 120px Archivo', '500 30px "Instrument Sans"'].map((f) => document.fonts.load(f)));
     } catch {
       /* system fonts */
     }
-    const [logoImg, avImg, tok] = await Promise.all([
+    const [logoImg, avImg, tok, mascot] = await Promise.all([
       loadImg("/images/raptorx-logo.svg"),
       user ? loadImg(animalAvatarSrc(user.username)) : Promise.resolve(null),
       card.logo ? loadImg(proxiedImage(card.logo)) : Promise.resolve(null),
+      loadImg(`/images/${cardMascot(up, card.pc)}`),
     ]);
-    const g = c.createLinearGradient(0, 0, W, H);
+    const DISPLAY = "Archivo, system-ui";
+    const UI = '"Instrument Sans", system-ui';
+    const spaced = (px: number) => {
+      if ("letterSpacing" in c) (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
+    };
+    c.textBaseline = "alphabetic";
+    c.textAlign = "left";
+    spaced(0);
+
+    // background, light, frame
+    const g = c.createLinearGradient(0, 0, W * 0.36, H);
     g.addColorStop(0, th.bg[0]);
-    g.addColorStop(0.55, th.bg[1]);
+    g.addColorStop(0.45, th.bg[1]);
     g.addColorStop(1, th.bg[2]);
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
-    const rg = c.createRadialGradient(980, 120, 10, 980, 120, 560);
-    rg.addColorStop(0, th.glow);
-    rg.addColorStop(1, "rgba(0,0,0,0)");
-    c.fillStyle = rg;
-    c.fillRect(0, 0, W, H);
+    const [gr, gg, gb, ga] = th.glow;
+    glow(c, 880, 180, 760, [gr, gg, gb], ga);
+    glow(c, 760, 900, 520, up ? [69, 227, 163] : [255, 122, 122], 0.16);
+    glow(c, 80, 1350, 620, [gr, gg, gb], 0.12);
+    roundRect(c, 29, 29, W - 58, H - 58, 40);
     c.strokeStyle = th.line;
-    c.globalAlpha = 0.45;
-    c.lineWidth = 1;
-    for (let i = 1; i < 6; i++) {
-      c.beginPath();
-      c.moveTo(0, i * 112);
-      c.lineTo(W, i * 112);
-      c.stroke();
-    }
-    c.globalAlpha = 1;
+    c.lineWidth = 2;
+    c.stroke();
 
-    // the sharer's avatar with their tier ring and badge: the card is about the person
+    // header: brand, period pill
+    if (logoImg) c.drawImage(logoImg, 76, 76, 94, 80);
+    c.fillStyle = "#F5F3F0";
+    c.font = `800 40px ${DISPLAY}`;
+    spaced(-0.5);
+    c.fillText("RaptorX", 188, 130);
+    spaced(3);
+    c.font = `500 24px ${UI}`;
+    const periodText = period === "ALL" ? "ALL-TIME PNL" : `${period} PNL`;
+    const pw = c.measureText(periodText).width + 44;
+    roundRect(c, W - 76 - pw, 90, pw, 52, 26);
+    c.fillStyle = th.chip;
+    c.fill();
+    c.strokeStyle = th.accent;
+    c.lineWidth = 2;
+    c.stroke();
+    c.fillStyle = th.accent;
+    c.fillText(periodText, W - 76 - pw + 22, 124);
+    spaced(0);
+
+    // subject: token logo, title, status chip
+    let tx = 76;
+    const sy = 288;
+    if (card.title.startsWith("$")) {
+      c.save();
+      c.beginPath();
+      c.arc(114, sy, 38, 0, Math.PI * 2);
+      c.closePath();
+      c.fillStyle = th.accent;
+      c.fill();
+      if (tok) {
+        c.clip();
+        c.drawImage(tok, 76, sy - 38, 76, 76);
+      } else {
+        c.fillStyle = "#0B0907";
+        c.font = `800 36px ${DISPLAY}`;
+        c.textAlign = "center";
+        c.fillText(card.title.slice(1, 2), 114, sy + 13);
+        c.textAlign = "left";
+      }
+      c.restore();
+      tx = 172;
+    }
+    c.fillStyle = "#F5F3F0";
+    c.font = `800 60px ${DISPLAY}`;
+    spaced(-1);
+    c.fillText(card.title, tx, sy + 21);
+    const tw = c.measureText(card.title).width;
+    spaced(0);
+    c.font = `500 26px ${UI}`;
+    const cw = c.measureText(card.chip).width + 36;
+    roundRect(c, tx + tw + 20, sy - 23, cw, 46, 12);
+    c.strokeStyle = col;
+    c.lineWidth = 2;
+    c.stroke();
+    c.fillStyle = col;
+    c.fillText(card.chip, tx + tw + 38, sy + 9);
+
+    // the number, glowing
+    const pctText = pct(card.pc);
+    const size = fitPctSize(pctText);
+    c.save();
+    c.font = `800 ${size}px ${DISPLAY}`;
+    spaced(-4);
+    c.shadowColor = up ? "rgba(69,227,163,.45)" : "rgba(255,122,122,.45)";
+    c.shadowBlur = 48;
+    c.fillStyle = col;
+    c.fillText(pctText, 66, 370 + size * 0.86);
+    c.restore();
+    spaced(0);
+    if (showAmt) {
+      c.globalAlpha = 0.92;
+      c.fillStyle = col;
+      c.font = `800 56px ${DISPLAY}`;
+      c.fillText(pnlUsd(card.pnl), 74, 370 + size + 16 + 48);
+      c.globalAlpha = 1;
+    }
+
+    // facts, label left and value right (like a receipt)
+    card.rows.forEach(([k, v], i) => {
+      const top = 720 + i * 73;
+      c.fillStyle = "#B3B2B1";
+      c.font = `500 30px ${UI}`;
+      c.fillText(k, 76, top + 32);
+      c.fillStyle = "#F5F3F0";
+      c.font = `800 36px ${DISPLAY}`;
+      c.textAlign = "right";
+      c.fillText(k === "Value" && !showAmt ? "—" : v, 596, top + 34);
+      c.textAlign = "left";
+      c.fillStyle = "rgba(255,255,255,.08)";
+      c.fillRect(76, top + 50, 520, 1);
+    });
+
+    if (mascot) c.drawImage(mascot, 560, 640, 500, 500);
+
+    // footer: the sharer, referral code, when
+    c.fillStyle = th.line;
+    c.fillRect(76, 1150, W - 152, 2);
+    const fy = 1226;
     if (user) {
       const tier = tierOf(user.points);
-      const ax = 990;
-      const ay = 168;
-      const ar = 104;
-      const ring = c.createLinearGradient(ax, ay - ar, ax, ay + ar);
+      const ring = c.createLinearGradient(0, fy - 46, 0, fy + 46);
       ring.addColorStop(0, tier.a);
       ring.addColorStop(1, tier.b);
       c.beginPath();
-      c.arc(ax, ay, ar + 7, 0, Math.PI * 2);
+      c.arc(122, fy, 46, 0, Math.PI * 2);
       c.fillStyle = ring;
       c.fill();
       c.beginPath();
-      c.arc(ax, ay, ar, 0, Math.PI * 2);
+      c.arc(122, fy, 42, 0, Math.PI * 2);
       c.fillStyle = "#120C08";
       c.fill();
       if (avImg) {
         c.save();
         c.beginPath();
-        c.arc(ax, ay, ar - 3, 0, Math.PI * 2);
+        c.arc(122, fy, 40, 0, Math.PI * 2);
         c.clip();
-        c.drawImage(avImg, ax - ar, ay - ar, ar * 2, ar * 2);
+        c.drawImage(avImg, 82, fy - 40, 80, 80);
         c.restore();
       }
-      paintTierBadge(c, tier, ax + ar * 0.48, ay + ar * 0.42, 60);
-      c.textAlign = "center";
       c.fillStyle = "#F5F3F0";
-      c.font = '700 30px "Instrument Sans", system-ui';
-      c.fillText(user.username, ax, ay + ar + 52);
+      c.font = `800 34px ${DISPLAY}`;
+      c.fillText(user.username, 188, fy - 4);
       c.fillStyle = th.accent;
-      c.font = '500 18px "JetBrains Mono", monospace';
-      c.fillText(`${tier.name} tier`.toUpperCase(), ax, ay + ar + 80);
-      c.textAlign = "left";
+      c.font = `500 22px ${UI}`;
+      spaced(2);
+      c.fillText(`${tier.name} tier`.toUpperCase(), 188, fy + 30);
+      spaced(0);
     }
-
-    // sparkline along the bottom
-    const sp = card.spark;
-    if (sp.length > 1) {
-      const mn = Math.min(...sp);
-      const mx = Math.max(...sp);
-      const sx = (i: number) => 60 + (i / (sp.length - 1)) * (W - 120);
-      const sy = (v: number) => 600 - ((v - mn) / (mx - mn || 1)) * 110;
-      const col = up ? "#45E3A3" : "#FF7A7A";
-      const fg = c.createLinearGradient(0, 490, 0, 610);
-      fg.addColorStop(0, up ? "rgba(69,227,163,.28)" : "rgba(255,122,122,.28)");
-      fg.addColorStop(1, "rgba(0,0,0,0)");
-      c.beginPath();
-      sp.forEach((v, i) => (i ? c.lineTo(sx(i), sy(v)) : c.moveTo(sx(i), sy(v))));
-      c.lineTo(sx(sp.length - 1), 610);
-      c.lineTo(60, 610);
-      c.closePath();
-      c.fillStyle = fg;
-      c.fill();
-      c.beginPath();
-      sp.forEach((v, i) => (i ? c.lineTo(sx(i), sy(v)) : c.moveTo(sx(i), sy(v))));
-      c.strokeStyle = col;
-      c.lineWidth = 4;
-      c.lineJoin = "round";
-      c.stroke();
-    }
-
-    // header: logo + period
-    if (logoImg) c.drawImage(logoImg, 60, 46, 92, 72);
-    c.fillStyle = th.accent;
-    c.font = '500 20px "JetBrains Mono", monospace';
-    c.fillText((period === "ALL" ? "All-time PNL" : `${period} PNL`).toUpperCase(), 172, 92);
-
-    // subject
-    let tx = 60;
-    const ty = 196;
-    if (tok) {
-      c.save();
-      c.beginPath();
-      c.arc(90, ty - 10, 30, 0, Math.PI * 2);
-      c.closePath();
-      c.fillStyle = "#fff";
-      c.fill();
-      c.clip();
-      c.drawImage(tok, 60, ty - 40, 60, 60);
-      c.restore();
-      tx = 136;
-    }
-    c.fillStyle = "#F5F3F0";
-    c.font = "800 44px Archivo, system-ui";
-    c.fillText(card.title, tx, ty + 4);
-    c.fillStyle = "#B3B2B1";
-    c.font = '500 24px "Instrument Sans", system-ui';
-    c.fillText(card.sub, tx, ty + 40);
-
-    // the big number
-    const col = up ? "#45E3A3" : "#FF7A7A";
-    c.fillStyle = col;
-    c.font = "800 148px Archivo, system-ui";
-    c.fillText(pct(card.pc), 52, 392);
-    if (showAmt) {
-      c.font = '700 40px "Instrument Sans", system-ui';
-      c.fillText(pnlUsd(card.pnl), 60, 448);
-    }
-
-    // two facts
-    const fx = 800;
-    const fy = 418;
-    (
-      [
-        [card.a, 0],
-        [card.b, 190],
-      ] as [[string, string], number][]
-    ).forEach(([[k, v], off]) => {
-      c.fillStyle = "#8A8988";
-      c.font = '500 18px "JetBrains Mono", monospace';
-      c.fillText(k.toUpperCase(), fx + off, fy);
-      c.fillStyle = "#F5F3F0";
-      c.font = '600 28px "Instrument Sans", system-ui';
-      c.fillText(k === "Value" && !showAmt ? "—" : v, fx + off, fy + 34);
-    });
-
-    // footer
-    c.fillStyle = "rgba(0,0,0,.45)";
-    c.fillRect(0, 627, W, 48);
-    c.fillStyle = "#B3B2B1";
-    c.font = '500 18px "JetBrains Mono", monospace';
-    c.fillText(showRef && refLink ? `Trade with me on RaptorX · ${refLink}` : "raptorx.trade", 60, 658);
     c.textAlign = "right";
-    c.fillText(today, W - 60, 658);
+    if (showRef && user?.referralCode) {
+      c.fillStyle = th.accent;
+      c.font = `800 34px ${DISPLAY}`;
+      c.fillText(user.referralCode, W - 76, fy - 6);
+      const codeW = c.measureText(user.referralCode).width;
+      c.fillStyle = "#B3B2B1";
+      c.font = `500 26px ${UI}`;
+      c.fillText("Referral code", W - 76 - codeW - 12, fy - 6);
+    } else {
+      c.fillStyle = th.accent;
+      c.font = `800 30px ${DISPLAY}`;
+      c.fillText("raptorx.trade", W - 76, fy - 6);
+    }
+    c.fillStyle = "#8A8988";
+    c.font = `500 22px ${UI}`;
+    c.fillText(stamp, W - 76, fy + 30);
     c.textAlign = "left";
-  }, [card, theme, period, showAmt, showRef, refLink, today, user]);
+  }, [card, theme, period, showAmt, showRef, stamp, user]);
 
   useEffect(() => {
     if (open) void draw();

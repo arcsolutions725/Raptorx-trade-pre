@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import clsx from "clsx";
+import { thumbUrl } from "@/lib/thumb";
 import { REX_TABLE_GRID, REX_TABLE_MIN_W } from "./TableHeader";
 
 export type MarketVenue =
@@ -95,11 +96,14 @@ export function MarketThumb({
   title?: string;
   size: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  // 0: resized thumbnail, 1: original image, 2: initial
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    setFailed(false);
+    setAttempt(0);
   }, [src]);
 
+  const thumb = src ? thumbUrl(src, size * 3) : null;
+  const shown = attempt === 0 ? thumb : attempt === 1 && thumb !== src ? src : null;
   const initial = (title || "").trim().charAt(0).toUpperCase() || "?";
 
   return (
@@ -110,15 +114,15 @@ export function MarketThumb({
       )}
       style={{ width: size, height: size }}
     >
-      {src && !failed ? (
+      {shown ? (
         <Image
-          src={src}
+          src={shown}
           alt=""
           fill
           sizes={`${size}px`}
           className="object-cover object-center"
           unoptimized
-          onError={() => setFailed(true)}
+          onError={() => setAttempt((a) => a + 1)}
         />
       ) : (
         <b

@@ -17,7 +17,8 @@ const CARD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   if (!CARD_ID_RE.test(id)) return { title: { absolute: "PnL card | RaptorX" } };
-  const image = TRADING_API.pnlCardImage(id);
+  // X crops link previews to 1.91:1, so the link shows the landscape version of the portrait card.
+  const image = `${TRADING_API.pnlCardImage(id)}?format=og`;
   const title = "PnL card | RaptorX";
   const description = "A trade made on RaptorX. Trade Base tokens with RaptorX.";
   return {

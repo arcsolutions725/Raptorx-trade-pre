@@ -52,8 +52,8 @@ export default function PnlCardView({ id }: { id: string }) {
                 className="pf-card__img"
                 src={TRADING_API.pnlCardImage(card.id)}
                 alt={`${card.token ? card.token.symbol : "Portfolio"} ${pct} on RaptorX`}
-                width={1200}
-                height={630}
+                width={1080}
+                height={1350}
               />
               <div className="pf-card__foot">
                 <h1 className="pf-card__line">

@@ -477,7 +477,7 @@ const MarketDenseCard = memo(function MarketDenseCard({
     <>
       <article
         className={clsx(
-          "rx-raised group/card flex h-full min-h-[270px] min-w-0 flex-col gap-3.5 p-[18px]",
+          "rx-raised group/card flex h-full min-h-[270px] min-w-0 flex-col gap-3.5 p-[18px] [content-visibility:auto] [contain-intrinsic-size:auto_320px]",
           "transition-[transform,border-color] duration-150 ease-[cubic-bezier(.2,.7,.2,1)]",
           "hover:-translate-y-0.5 hover:border-rx-gold-line motion-reduce:transition-none motion-reduce:hover:translate-y-0",
         )}

@@ -592,7 +592,7 @@ export interface PnlCard {
   sharePath: string;
   /** Full URL of the public page, for X and copy-link. */
   shareUrl: string;
-  /** Full URL of the card image (1200x630 PNG). */
+  /** Full URL of the card image (1080x1350 PNG; `?format=og` gives the 1200x630 link preview). */
   imageUrl: string;
   scope: CardScope;
   period: PnlPeriod;

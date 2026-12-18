@@ -1,7 +1,9 @@
 /**
- * GET (public) -> image/png 1200x630: the PnL card image that X shows for a
- * shared card link. Draws only the card's public snapshot, in the design of the
- * share dialog (three themes, the sharer's avatar and tier).
+ * GET (public) -> image/png: a shared PnL card.
+ *   default      1080x1350 portrait card (download, copy, the public card page)
+ *   ?format=og   1200x630 link preview for X: the portrait card beside a headline
+ * Draws only the card's public snapshot, in the design of the share dialog's preview
+ * (three themes, a mascot for the result, the sharer's avatar and tier).
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -13,28 +15,30 @@ import { avatarFor, tierByKey } from "@/lib/points/tiers";
 import { getCard } from "@/lib/trading/cards";
 import { siteUrl } from "@/lib/trading/config";
 import { safeLogoUrl } from "@/lib/trading/market";
+import { CARD_H, CARD_W, cardMascot, fitPctSize } from "@/lib/trading/cardDesign";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const W = 1200;
-const H = 630;
+const OG_W = 1200;
+const OG_H = 630;
 const UP = "#45E3A3";
 const DOWN = "#FF7A7A";
 const TEXT = "#F5F3F0";
 const MUTED = "#B3B2B1";
 const DIM = "#8A8988";
 
-const THEMES: Record<CardTheme, { bg: string; glow: [string, number]; accent: string; line: string }> = {
-  gold: { bg: "linear-gradient(135deg, #1C1408 0%, #0B0907 55%, #050505 100%)", glow: ["#FFB800", 0.3], accent: "#FFC23D", line: "rgba(255,209,92,0.10)" },
-  claw: { bg: "linear-gradient(135deg, #2A0A0C 0%, #120707 55%, #050505 100%)", glow: ["#E3311F", 0.38], accent: "#FF5A3C", line: "rgba(255,106,19,0.11)" },
-  night: { bg: "linear-gradient(135deg, #0B1222 0%, #070A12 55%, #040507 100%)", glow: ["#5B8CFF", 0.28], accent: "#8FB0FF", line: "rgba(143,176,255,0.10)" },
+const THEMES: Record<CardTheme, { bg: string; glow: [string, number]; accent: string; line: string; chip: string }> = {
+  gold: { bg: "linear-gradient(160deg, #241808 0%, #0E0A06 45%, #050505 100%)", glow: ["#FFB800", 0.34], accent: "#FFC23D", line: "rgba(255,209,92,0.16)", chip: "rgba(255,194,61,0.10)" },
+  claw: { bg: "linear-gradient(160deg, #320C0E 0%, #140707 45%, #050505 100%)", glow: ["#E3311F", 0.42], accent: "#FF5A3C", line: "rgba(255,106,19,0.18)", chip: "rgba(255,90,60,0.10)" },
+  night: { bg: "linear-gradient(160deg, #0E1730 0%, #070A14 45%, #040507 100%)", glow: ["#5B8CFF", 0.32], accent: "#8FB0FF", line: "rgba(143,176,255,0.16)", chip: "rgba(143,176,255,0.10)" },
 };
 
 /** A file under public/, resized, as a PNG data URL (read once). */
 const fileCache = new Map<string, Promise<string | null>>();
 function publicImage(file: string, width: number, height: number): Promise<string | null> {
-  let hit = fileCache.get(file);
+  const key = `${file}@${width}x${height}`;
+  let hit = fileCache.get(key);
   if (!hit) {
     hit = (async () => {
       try {
@@ -46,7 +50,7 @@ function publicImage(file: string, width: number, height: number): Promise<strin
         return null;
       }
     })();
-    fileCache.set(file, hit);
+    fileCache.set(key, hit);
   }
   return hit;
 }
@@ -110,135 +114,186 @@ async function logoImage(url: string | null): Promise<string | null> {
 const fmtUsd = (n: number) =>
   `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtPrice = (n: number | null) =>
-  n == null ? "-" : n === 0 ? "$0" : n >= 1 ? fmtUsd(n) : `$${n.toPrecision(4).replace(/0+$/, "")}`;
+  n == null ? "—" : n === 0 ? "$0" : n >= 1 ? fmtUsd(n) : `$${n.toPrecision(4).replace(/0+$/, "")}`;
 const fmtPct = (n: number) =>
   `${n >= 0 ? "+" : ""}${Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+/** +$12.00, -$3.10, or $0.00. */
+const signedUsd = (n: number) => (n > 0 ? "+" : "") + fmtUsd(n === 0 ? 0 : n);
 
 /** Text a user can influence (names, symbols): printable characters only, bounded. */
 const clean = (s: string, max: number) => s.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").slice(0, max);
 
-function sparkImage(values: readonly number[], color: string): string | null {
-  const v = values.filter((x) => Number.isFinite(x) && x >= 0 && x <= 1).slice(0, 200);
-  if (v.length < 2) return null;
-  const w = 1080;
-  const h = 120;
-  const pts = v.map((y, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(8 + (1 - y) * (h - 16)).toFixed(1)}`);
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-    `<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity="0.28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>` +
-    `<path d="M${pts.join("L")}L${w},${h}L0,${h}Z" fill="url(#f)"/>` +
-    `<path d="M${pts.join("L")}" fill="none" stroke="${color}" stroke-width="4" stroke-linejoin="round"/></svg>`;
+/** Soft light, as a full-size image (a CSS radial gradient gets clipped). */
+function glowImage(w: number, h: number, spots: [number, number, number, string, number][]): string {
+  const defs = spots
+    .map(
+      ([cx, cy, r, color, opacity], i) =>
+        `<radialGradient id="g${i}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r}"><stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`,
+    )
+    .join("");
+  const rects = spots.map((_, i) => `<rect width="${w}" height="${h}" fill="url(#g${i})"/>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>${defs}</defs>${rects}</svg>`;
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
-/** The soft light behind the sharer, as a full-size image (a CSS radial gradient gets clipped). */
-function glowImage([color, opacity]: [string, number]): string {
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-    `<defs><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="980" cy="120" r="600"><stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>` +
-    `<rect width="${W}" height="${H}" fill="url(#g)"/></svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-}
-
-/** +$12.00, -$3.10, or $0.00. */
-const signedUsd = (n: number) => (n > 0 ? "+" : "") + fmtUsd(n === 0 ? 0 : n);
-
-function Fact({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4, width: 190 }}>
-      <div style={{ fontSize: 18, color: DIM, letterSpacing: 1 }}>{label}</div>
-      <div style={{ fontSize: 28, color: TEXT, fontWeight: 600 }}>{value}</div>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", width: 520, paddingBottom: 14, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+      <div style={{ fontSize: 30, color: MUTED }}>{label}</div>
+      <div style={{ fontSize: 36, color: TEXT, fontWeight: 800 }}>{value}</div>
     </div>
   );
 }
 
-function Card({ card, brand, logo, avatar }: { card: PnlCard; brand: string | null; logo: string | null; avatar: string | null }) {
+type Art = { brand: string | null; logo: string | null; avatar: string | null; mascot: string | null };
+
+/** The 1080x1350 card. Same layout as the dialog's canvas preview (PnlShareDialog). */
+function PortraitCard({ card, art }: { card: PnlCard; art: Art }) {
   const th = THEMES[card.theme];
-  const color = card.result === "profit" ? UP : DOWN;
+  const up = card.result === "profit";
+  const color = up ? UP : DOWN;
   const tier = tierByKey(card.tier);
-  const spark = sparkImage(card.spark, color);
   const symbol = card.token ? clean(card.token.symbol, 14) : "";
-  const title = card.token ? `$${symbol}` : "Total portfolio";
-  const sub = card.token
-    ? `${clean(card.token.name, 28)} · ${card.positionStatus === "closed" ? "Closed" : "Open"}`
-    : clean(card.walletLabel, 28);
-  const host = siteUrl().replace(/^https?:\/\//, "");
-  const facts: [string, string][] = card.token
+  const title = card.token ? `$${symbol}` : "Total Portfolio";
+  const chip = card.token ? (card.positionStatus === "closed" ? "Closed" : "Open") : clean(card.walletLabel, 22);
+  const pctText = fmtPct(card.pnlPct);
+  const rows: [string, string][] = card.token
     ? [
-        ["ENTRY", fmtPrice(card.entryPriceUsd)],
-        [card.positionStatus === "closed" ? "EXIT" : "NOW", fmtPrice(card.exitPriceUsd)],
+        ["Entry Price", fmtPrice(card.entryPriceUsd)],
+        [card.positionStatus === "closed" ? "Exit Price" : "Price Now", fmtPrice(card.exitPriceUsd)],
       ]
     : [
-        ["VALUE", card.valueUsd == null ? "—" : fmtUsd(card.valueUsd)],
-        ["TOKENS", String(card.tokenCount ?? 0)],
+        ["Value", card.valueUsd == null ? "—" : fmtUsd(card.valueUsd)],
+        ["Tokens", String(card.tokenCount ?? 0)],
       ];
+  const made = new Date(card.createdAt);
+  const stamp = `${made.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })} ${made.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
   return (
-    <div style={{ width: W, height: H, display: "flex", position: "relative", background: th.bg, fontFamily: "Card, sans-serif" }}>
-      <img src={glowImage(th.glow)} width={W} height={H} style={{ position: "absolute", top: 0, left: 0 }} alt="" />
-      {[1, 2, 3, 4, 5].map((i) => (
-        <div key={i} style={{ position: "absolute", top: i * 105, left: 0, width: W, height: 1, background: th.line, display: "flex" }} />
-      ))}
+    <div style={{ width: CARD_W, height: CARD_H, display: "flex", position: "relative", background: th.bg, fontFamily: "Card, sans-serif" }}>
+      <img
+        src={glowImage(CARD_W, CARD_H, [
+          [880, 180, 760, th.glow[0], th.glow[1]],
+          [760, 900, 520, color, 0.16],
+          [80, 1350, 620, th.glow[0], 0.12],
+        ])}
+        width={CARD_W}
+        height={CARD_H}
+        style={{ position: "absolute", top: 0, left: 0 }}
+        alt=""
+      />
+      <div style={{ position: "absolute", top: 28, left: 28, width: CARD_W - 56, height: CARD_H - 56, borderRadius: 40, border: `2px solid ${th.line}`, display: "flex" }} />
 
       {/* Header */}
-      <div style={{ position: "absolute", top: 40, left: 60, display: "flex", alignItems: "center", gap: 22 }}>
-        {brand ? <img src={brand} width={88} height={75} alt="" /> : <div style={{ fontSize: 34, fontWeight: 800, color: th.accent }}>RaptorX</div>}
-        <div style={{ fontSize: 20, color: th.accent, letterSpacing: 2 }}>{card.period === "ALL" ? "ALL-TIME PNL" : `${card.period} PNL`}</div>
+      <div style={{ position: "absolute", top: 76, left: 76, width: CARD_W - 152, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+          {art.brand ? <img src={art.brand} width={94} height={80} alt="" /> : null}
+          <div style={{ fontSize: 40, fontWeight: 800, color: TEXT, letterSpacing: -0.5 }}>RaptorX</div>
+        </div>
+        <div style={{ display: "flex", padding: "10px 22px", borderRadius: 999, border: `2px solid ${th.accent}`, background: th.chip, color: th.accent, fontSize: 24, letterSpacing: 3 }}>
+          {card.period === "ALL" ? "ALL-TIME PNL" : `${card.period} PNL`}
+        </div>
       </div>
 
       {/* Subject */}
-      <div style={{ position: "absolute", top: 148, left: 60, display: "flex", alignItems: "center", gap: 18 }}>
+      <div style={{ position: "absolute", top: 250, left: 76, display: "flex", alignItems: "center", gap: 20 }}>
         {card.token ? (
-          logo ? (
-            <img src={logo} width={60} height={60} style={{ borderRadius: 30 }} alt="" />
+          art.logo ? (
+            <img src={art.logo} width={76} height={76} style={{ borderRadius: 38 }} alt="" />
           ) : (
-            <div style={{ width: 60, height: 60, borderRadius: 30, background: th.accent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, fontWeight: 800, color: "#0B0907" }}>
+            <div style={{ width: 76, height: 76, borderRadius: 38, background: th.accent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36, fontWeight: 800, color: "#0B0907" }}>
               {symbol.slice(0, 1)}
             </div>
           )
         ) : null}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 44, fontWeight: 800, color: TEXT, lineHeight: 1.1 }}>{title}</div>
-          <div style={{ fontSize: 22, color: MUTED }}>{sub}</div>
-        </div>
+        <div style={{ fontSize: 60, fontWeight: 800, color: TEXT, letterSpacing: -1 }}>{title}</div>
+        <div style={{ display: "flex", padding: "6px 18px", borderRadius: 12, border: `2px solid ${color}`, color, fontSize: 26 }}>{chip}</div>
       </div>
 
-      {/* Number */}
-      <div style={{ position: "absolute", top: 248, left: 56, display: "flex", flexDirection: "column" }}>
-        <div style={{ fontSize: card.pnlPct >= 10_000 || card.pnlPct <= -10_000 ? 96 : 128, fontWeight: 900, color, lineHeight: 1 }}>{fmtPct(card.pnlPct)}</div>
+      {/* The number */}
+      <div style={{ position: "absolute", top: 370, left: 66, display: "flex", flexDirection: "column" }}>
+        <div style={{ fontSize: fitPctSize(pctText), fontWeight: 800, color, lineHeight: 1, letterSpacing: -4, textShadow: `0 0 48px ${up ? "rgba(69,227,163,0.45)" : "rgba(255,122,122,0.45)"}` }}>
+          {pctText}
+        </div>
         {card.pnlUsd != null ? (
-          <div style={{ fontSize: 38, fontWeight: 700, color, marginTop: 10, marginLeft: 4 }}>{signedUsd(card.pnlUsd)}</div>
+          <div style={{ fontSize: 56, fontWeight: 800, color, marginTop: 16, marginLeft: 8, opacity: 0.92 }}>{signedUsd(card.pnlUsd)}</div>
         ) : null}
       </div>
 
-      {/* Sharer */}
-      <div style={{ position: "absolute", top: 44, left: 880, width: 260, display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <div style={{ width: 206, height: 206, borderRadius: 103, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(180deg, ${tier.from} 0%, ${tier.to} 100%)` }}>
-          <div style={{ width: 192, height: 192, borderRadius: 96, background: "#120C08", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", fontSize: 84, fontWeight: 800, color: TEXT }}>
-            {avatar ? <img src={avatar} width={186} height={186} style={{ borderRadius: 93 }} alt="" /> : clean(card.username, 24).slice(0, 1).toUpperCase()}
-          </div>
-        </div>
-        <div style={{ fontSize: 28, fontWeight: 700, color: TEXT, marginTop: 14 }}>{clean(card.username, 18)}</div>
-        <div style={{ fontSize: 18, color: th.accent, letterSpacing: 1, marginTop: 2 }}>{`${tier.name.toUpperCase()} TIER`}</div>
-      </div>
-
       {/* Facts */}
-      <div style={{ position: "absolute", top: 378, left: 800, display: "flex" }}>
-        {facts.map(([label, value]) => (
-          <Fact key={label} label={label} value={value} />
+      <div style={{ position: "absolute", top: 720, left: 76, display: "flex", flexDirection: "column", gap: 22 }}>
+        {rows.map(([label, value]) => (
+          <Row key={label} label={label} value={value} />
         ))}
       </div>
 
-      {spark ? <img src={spark} width={1080} height={120} style={{ position: "absolute", top: 456, left: 60 }} alt="" /> : null}
+      {/* Mascot */}
+      {art.mascot ? <img src={art.mascot} width={500} height={500} style={{ position: "absolute", top: 640, left: 560 }} alt="" /> : null}
 
-      {/* Footer */}
-      <div style={{ position: "absolute", top: 582, left: 0, width: W, height: 48, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 60px", background: "rgba(0,0,0,0.45)", fontSize: 18, color: MUTED }}>
-        <div style={{ display: "flex" }}>
-          {card.referralCode ? `Trade with me on RaptorX · ${host}?referralcode=${clean(card.referralCode, 24)}` : host}
+      {/* Footer: who shared it, referral, when */}
+      <div style={{ position: "absolute", top: 1150, left: 76, width: CARD_W - 152, height: 2, background: th.line, display: "flex" }} />
+      <div style={{ position: "absolute", top: 1180, left: 76, width: CARD_W - 152, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+          <div style={{ width: 92, height: 92, borderRadius: 46, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(180deg, ${tier.from} 0%, ${tier.to} 100%)` }}>
+            <div style={{ width: 84, height: 84, borderRadius: 42, background: "#120C08", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", fontSize: 40, fontWeight: 800, color: TEXT }}>
+              {art.avatar ? <img src={art.avatar} width={80} height={80} style={{ borderRadius: 40 }} alt="" /> : clean(card.username, 24).slice(0, 1).toUpperCase()}
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ fontSize: 34, fontWeight: 800, color: TEXT }}>{clean(card.username, 18)}</div>
+            <div style={{ fontSize: 22, color: th.accent, letterSpacing: 2 }}>{`${tier.name.toUpperCase()} TIER`}</div>
+          </div>
         </div>
-        <div style={{ display: "flex" }}>
-          {new Date(card.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+          {card.referralCode ? (
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+              <div style={{ fontSize: 26, color: MUTED }}>Referral code</div>
+              <div style={{ fontSize: 34, fontWeight: 800, color: th.accent }}>{clean(card.referralCode, 24)}</div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 30, fontWeight: 800, color: th.accent }}>{siteUrl().replace(/^https?:\/\//, "")}</div>
+          )}
+          <div style={{ fontSize: 22, color: DIM }}>{stamp}</div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The X link preview: the portrait card (as an image) beside the headline. */
+function OgCard({ card, art, portrait }: { card: PnlCard; art: Art; portrait: string }) {
+  const th = THEMES[card.theme];
+  const up = card.result === "profit";
+  const color = up ? UP : DOWN;
+  const what = card.token ? `$${clean(card.token.symbol, 14)}` : "their portfolio";
+  const when = card.period === "ALL" ? "all time" : `the last ${card.period}`;
+  const pctText = fmtPct(card.pnlPct);
+  return (
+    <div style={{ width: OG_W, height: OG_H, display: "flex", position: "relative", background: th.bg, fontFamily: "Card, sans-serif" }}>
+      <img
+        src={glowImage(OG_W, OG_H, [
+          [900, 300, 620, th.glow[0], th.glow[1]],
+          [260, 330, 520, color, 0.12],
+        ])}
+        width={OG_W}
+        height={OG_H}
+        style={{ position: "absolute", top: 0, left: 0 }}
+        alt=""
+      />
+      <div style={{ position: "absolute", top: 70, left: 70, width: 600, display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          {art.brand ? <img src={art.brand} width={66} height={56} alt="" /> : null}
+          <div style={{ fontSize: 32, fontWeight: 800, color: TEXT }}>RaptorX</div>
+        </div>
+        <div style={{ fontSize: 36, color: MUTED, marginTop: 56 }}>{`@${clean(card.username, 18)} is ${up ? "up" : "down"}`}</div>
+        <div style={{ fontSize: Math.min(120, fitPctSize(pctText) * 0.62), fontWeight: 800, color, lineHeight: 1.05, letterSpacing: -3, marginTop: 6, textShadow: `0 0 36px ${up ? "rgba(69,227,163,0.4)" : "rgba(255,122,122,0.4)"}` }}>
+          {pctText}
+        </div>
+        <div style={{ fontSize: 36, color: TEXT, marginTop: 10 }}>{`on ${what} · ${when}`}</div>
+        <div style={{ display: "flex", marginTop: 54, padding: "14px 26px", borderRadius: 14, background: th.accent, color: "#0B0907", fontSize: 26, fontWeight: 800, alignSelf: "flex-start" }}>
+          Trade on RaptorX
+        </div>
+      </div>
+      <img src={portrait} width={432} height={540} style={{ position: "absolute", top: 45, left: 712, borderRadius: 22, boxShadow: "0 24px 60px rgba(0,0,0,0.6)" }} alt="" />
     </div>
   );
 }
@@ -248,16 +303,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     rateLimit(`pnl-card-image:${clientIp(request)}`, 60, 60_000);
     const card = await getCard((await params).id);
     if (!card) throw new ApiError(404, "NOT_FOUND", "This card doesn't exist or was deleted.");
-    const [brand, logo, avatar] = await Promise.all([
-      publicImage("raptorx-logo.svg", 176, 150),
+    const og = new URL(request.url).searchParams.get("format") === "og";
+    const [brand, logo, avatar, mascot, fonts] = await Promise.all([
+      publicImage("raptorx-logo.svg", 188, 160),
       logoImage(card.token?.logoUrl ?? null),
-      publicImage(`avatars/${avatarFor(card.username)}.webp`, 186, 186),
+      publicImage(`avatars/${avatarFor(card.username)}.webp`, 160, 160),
+      publicImage(cardMascot(card.result === "profit", card.pnlPct), 500, 500),
+      cardFonts(),
     ]);
-    const image = new ImageResponse(<Card card={card} brand={brand} logo={logo} avatar={avatar} />, {
-      width: W,
-      height: H,
-      fonts: await cardFonts(),
-    });
+    const art = { brand, logo, avatar, mascot };
+    const portrait = new ImageResponse(<PortraitCard card={card} art={art} />, { width: CARD_W, height: CARD_H, fonts });
+    let image: Response = portrait;
+    if (og) {
+      const sharp = (await import("sharp")).default;
+      const small = await sharp(Buffer.from(await portrait.arrayBuffer())).resize(432, 540).png().toBuffer();
+      image = new ImageResponse(<OgCard card={card} art={art} portrait={`data:image/png;base64,${small.toString("base64")}`} />, {
+        width: OG_W,
+        height: OG_H,
+        fonts,
+      });
+    }
     // Short cache: a deleted card's image stops being served within minutes.
     image.headers.set("Cache-Control", "public, max-age=300, s-maxage=300");
     return image;

@@ -439,13 +439,9 @@ html{overflow-x:clip}
   .rx-pf .rf-claim .rx-btn,
   .rx-claw .ps-card__actions .rx-btn,
   .rx-swap .swap__cta .rx-btn{height:44px;font-size:14px;border-radius:11px}
-  /* top prediction line: one market, centred, question shortened */
-  .rx-pm-bar{height:28px;padding:0 12px;gap:8px;justify-content:center}
-  .rx-pm-bar .rx-ticker__viewport{flex:0 1 auto;mask-image:none;-webkit-mask-image:none}
-  .rx-pm-bar .rx-ticker__track{animation:none!important;transform:none!important;width:auto}
-  .rx-pm-bar .rx-ticker__track > .rx-ticker__item:nth-child(n+2){display:none}
-  .rx-pm-bar .rx-ticker__item{min-width:0}
-  .rx-pm-bar .rx-ticker__q{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  /* top prediction line: compact, still scrolling; long questions shortened */
+  .rx-pm-bar{height:28px;padding:0 12px;gap:8px}
+  .rx-pm-bar .rx-ticker__q{max-width:190px;overflow:hidden;text-overflow:ellipsis}
   .rx-header{height:64px;gap:10px;padding:0 14px}
   .rx-header__logo img{height:44px}
   .rx-header__nav,.rx-header__actions .rx-btn--exchange{display:none}
@@ -454,16 +450,10 @@ html{overflow-x:clip}
   .rx-page-head__title h1{font-size:28px}
   .rx-footer__bar{height:28px;padding:0 10px;gap:8px;border-bottom:1px solid rgba(var(--rx-hair),.06)}
   .rx-footer__dock,.rx-footer__links{display:none}
-  /* bottom crypto line: BTC and ETH either side of the raised Claw button, no marquee */
+  /* bottom crypto line: compact, still scrolling */
   .rx-footer .rx-ticker{flex:1 1 auto;min-width:0;gap:0}
   .rx-footer .rx-ticker > .rx-badge{display:none}
-  .rx-footer .rx-ticker__viewport{flex:1 1 auto;min-width:0;mask-image:none;-webkit-mask-image:none}
-  .rx-footer .rx-ticker__track{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);align-items:center;width:100%;gap:0;animation:none!important;transform:none!important}
-  .rx-footer .rx-ticker__track > .rx-ticker__item:nth-child(n+3){display:none}
-  .rx-footer .rx-ticker__item{font-size:11px;gap:5px;justify-content:center;min-width:0}
-  .rx-footer .rx-ticker__item:nth-child(1){grid-column:1}
-  .rx-footer .rx-ticker__item:nth-child(2){grid-column:3}
-  .rx-footer .rx-ticker__item:nth-child(1)::before{content:"";align-self:center;flex-shrink:0;width:6px;height:6px;border-radius:50%;background:var(--rx-up);box-shadow:0 0 8px var(--rx-up)}
+  .rx-footer .rx-ticker__item{font-size:11px;gap:5px}
   .rx-tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;padding:6px 6px 10px;background:rgba(10,8,6,.94)}
   /* iPhones zoom the page into a text box whose text is under 16px when it's tapped, and stay zoomed after the
      keyboard closes (the tab bar ends up off screen): the design's 14px boxes get 16px text on phones */
