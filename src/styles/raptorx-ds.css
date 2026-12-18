@@ -279,6 +279,13 @@ html{overflow-x:clip}
 .rx-btn--report.rx-btn--gold{background:linear-gradient(180deg,#D9AE4E 0%,#B88A2A 100%);border-color:rgba(240,206,130,.55);color:#1A1206;font-weight:700;
   box-shadow:inset 0 1px 0 rgba(255,236,190,.35),0 0 0 1px rgba(150,105,20,.25),0 3px 10px rgba(120,80,10,.25)}
 .rx-btn--report.rx-btn--gold:hover{filter:brightness(1.06);border-color:rgba(240,206,130,.55)}
+/* Screener rows and report cards (owner, 18 Dec): the colours swap, gold What's New and graphite Full Report */
+.rx-btn--news.rx-btn--gold{background:linear-gradient(180deg,#D9AE4E 0%,#B88A2A 100%);border-color:rgba(240,206,130,.55);color:#1A1206;font-weight:700;
+  box-shadow:inset 0 1px 0 rgba(255,236,190,.35),0 0 0 1px rgba(150,105,20,.25),0 3px 10px rgba(120,80,10,.25)}
+.rx-btn--news.rx-btn--gold:hover{filter:brightness(1.06);border-color:rgba(240,206,130,.55);color:#1A1206}
+.rx-btn--report.rx-btn--graphite{background:linear-gradient(180deg,#24252C,#17181D);border-color:rgba(255,214,120,.30);color:#FFF3D6;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.rx-btn--report.rx-btn--graphite:hover{border-color:rgba(255,209,92,.65);color:#fff}
+.rx-btn--report.rx-btn--graphite .rx-ext{color:rgba(255,243,214,.55)}
 
 /* ---------- app shell: live prediction markets bar (above the header) ---------- */
 .rx-pm-bar{position:relative;z-index:41;display:flex;align-items:center;gap:12px;height:32px;flex:none;

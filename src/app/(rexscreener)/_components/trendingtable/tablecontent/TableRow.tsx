@@ -44,24 +44,24 @@ import {
   timeSince,
 } from "./tokenMeta";
 
-/* AI report buttons (client feedback 24 Nov): antique-gold Full Report with a black report icon,
-   graphite What's New with a soft gold edge and Rex's pointing hand. Colours live in raptorx-ds.css. */
+/* AI report buttons (owner, 18 Dec: colours swapped): antique-gold What's New with Rex's pointing hand,
+   graphite Full Report with a soft gold edge and the white report emoji. Colours live in raptorx-ds.css. */
 const FULL_REPORT_BTN =
-  "rx-btn rx-btn--report rx-btn--gold rx-btn--s px-2.5 font-bold hover:-translate-y-px disabled:translate-none disabled:filter-none sm:px-3";
+  "rx-btn rx-btn--report rx-btn--graphite rx-btn--s px-2.5 font-bold hover:-translate-y-px disabled:translate-none sm:px-3";
 const WHATS_NEW_BTN =
-  "rx-btn rx-btn--news rx-btn--s px-2.5 font-bold hover:-translate-y-px disabled:translate-none sm:px-3";
+  "rx-btn rx-btn--news rx-btn--gold rx-btn--s px-2.5 font-bold hover:-translate-y-px disabled:translate-none disabled:filter-none sm:px-3";
 /** Small icon controls next to the ticker (copy address, open explorer). */
 const ICON_BTN =
   "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-rx-text-3 transition-colors hover:bg-white/[0.06] hover:text-rx-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-rx-gold-hi disabled:pointer-events-none disabled:opacity-40";
 const CELL = "px-2.5 py-3";
 
-/** Full Report on gold: the black report mark (matches the black label). */
+/** Full Report on graphite: the white 3D report emoji (sized like the old black mark). */
 function ReportIcon() {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       className="rx-emo rx-emo--ink"
-      src="/images/emoji/report-ink.svg"
+      src="/images/emoji/report.webp"
       alt=""
       width={17}
       height={17}
