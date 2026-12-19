@@ -2,7 +2,7 @@
  * Ready-made table cells for Claw's token lists, so the model copies display values instead of
  * formatting raw numbers: a logo + symbol cell, compact money ($122K, $1.2M) and plain-decimal prices.
  */
-import { thumbUrl } from "@/lib/thumb";
+import { NO_LOGO_SRC, thumbUrl } from "@/lib/thumb";
 import { SECTOR_LABEL } from "./tokenSectors";
 import type { TopTokenRow } from "./topTokens";
 
@@ -47,12 +47,17 @@ const pct = (v: number | undefined) =>
 
 const age = (days: number | undefined) => (days == null ? undefined : days < 1 ? "<1d" : `${days}d`);
 
-/** Markdown for the Token cell: a small logo (claw-md renders alt "logo" as an icon) and the symbol. */
+/**
+ * Markdown for the Token cell: a small logo (claw-md renders alt "logo" as an icon; the title is the
+ * symbol, for the monogram when there's no logo or it fails to load) and the symbol.
+ */
 function tokenCell(r: TopTokenRow): string {
-  const symbol = r.symbol.replace(/[|[\]\\]/g, "");
-  if (!r.logo || !/^https?:\/\//i.test(r.logo)) return symbol;
-  const src = thumbUrl(r.logo, 40).replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
-  return `![logo](${src}) ${symbol}`;
+  const symbol = r.symbol.replace(/[|[\]\\"]/g, "");
+  const src =
+    r.logo && /^https?:\/\//i.test(r.logo)
+      ? thumbUrl(r.logo, 40).replace(/[()\s"]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
+      : NO_LOGO_SRC;
+  return `![logo](${src} "${symbol}") ${symbol}`;
 }
 
 /** One table row as the model should print it; Market Cap comes right after the token. */

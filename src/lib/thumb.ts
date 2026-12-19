@@ -15,6 +15,9 @@ export const THUMB_HOSTS = [
   "kalshi.com",
 ];
 
+/** Claw token-table logo src for a token without a logo: the chat draws the screener's monogram badge instead. */
+export const NO_LOGO_SRC = "#monogram";
+
 export const isThumbHost = (host: string) =>
   THUMB_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 

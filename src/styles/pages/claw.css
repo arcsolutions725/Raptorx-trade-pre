@@ -450,6 +450,7 @@
 .rx-claw .claw-md-table tr:last-child > .claw-md-td { border-bottom: 0; }
 .rx-claw .claw-md-img { max-width: 100%; height: auto; margin: 12px 0; border-radius: 12px; }
 .rx-claw .claw-md-logo { display: inline-block; width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: -5px; border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.06); }
+.rx-claw .claw-md-logo--mono { display: inline-flex; align-items: center; justify-content: center; font-family: var(--rx-mono); font-size: 8px; font-weight: 600; line-height: 1; color: #fff; user-select: none; }
 .rx-claw .claw-md-td:has(> .claw-md-logo), .rx-claw .claw-md-td:has(> p > .claw-md-logo) { white-space: nowrap; }
 .rx-claw .live-notes .claw-md { color: var(--rx-text-2); font-size: 14px; }
 .rx-claw .live-notes .claw-md-p, .rx-claw .live-notes .claw-md-li { color: var(--rx-text-2); }
