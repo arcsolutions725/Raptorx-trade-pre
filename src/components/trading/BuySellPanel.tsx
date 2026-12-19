@@ -18,7 +18,7 @@ import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { useSwap, type SwapStep } from "@/hooks/trading/useSwap";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { hrefForOrders } from "@/lib/appRoutes";
-import { PROFIT_POINTS_PER_USD, SWAP_POINTS_PER_USD, calculateSwapPoints } from "@/lib/points/swapPoints";
+import { PROFIT_MIN_RETURN_PCT, SWAP_POINTS_MIN_USD, calculateSwapPoints } from "@/lib/points/swapPoints";
 import {
   PAY_TOKENS,
   SLIPPAGE,
@@ -317,7 +317,7 @@ function SwapForm({
             <span className="rx-badge rx-badge--gold">
               +{t.pointsAwarded.toLocaleString("en-US")} points
               {t.side === "sell" && t.pointsAwarded > calculateSwapPoints(t.valueUsd ?? 0)
-                ? `, incl. +${(t.pointsAwarded - calculateSwapPoints(t.valueUsd ?? 0)).toLocaleString("en-US")} profit bonus`
+                ? " (doubled: sold at 10%+ profit)"
                 : ""}
             </span>
           ) : null}
@@ -661,11 +661,11 @@ function SwapForm({
                     <dd className="rx-num">{usd(feeUsd)}</dd>
                   </div>
                 ) : null}
-                <div title={`${SWAP_POINTS_PER_USD} points per $1 traded. Selling at a profit adds ${PROFIT_POINTS_PER_USD} points per $1 of profit.`}>
+                <div title={`Each buy or sell from $${SWAP_POINTS_MIN_USD} earns points by its size: bigger trades earn far more. Selling at ${PROFIT_MIN_RETURN_PCT}%+ profit doubles them.`}>
                   <dt>Points</dt>
                   <dd className="rx-num">
-                    ≈ +{tradePoints.toLocaleString("en-US")}
-                    {side === "sell" ? " + profit bonus" : ""}
+                    {tradePoints > 0 ? `≈ +${tradePoints.toLocaleString("en-US")}` : `From $${SWAP_POINTS_MIN_USD}`}
+                    {side === "sell" && tradePoints > 0 ? ` (2× at ${PROFIT_MIN_RETURN_PCT}%+ profit)` : ""}
                   </dd>
                 </div>
                 {livePrice.fees.networkUsd != null ? (

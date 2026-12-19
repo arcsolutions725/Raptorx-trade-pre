@@ -51,24 +51,37 @@ test("sig6 never uses exponent notation", () => {
   assert.equal(sig6(Number.NaN), "0");
 });
 
-test("trade points: 2 per $1, from $1, at most 20,000", () => {
-  assert.equal(calculateSwapPoints(0.99), 0);
-  assert.equal(calculateSwapPoints(4.75), 9);
-  assert.equal(calculateSwapPoints(100), 200);
-  assert.equal(calculateSwapPoints(9_999.99), 19_999);
-  assert.equal(calculateSwapPoints(50_000), 20_000);
+test("trade points: a fixed amount per transaction, by its size", () => {
+  assert.equal(calculateSwapPoints(4.75), 0);
+  assert.equal(calculateSwapPoints(49.99), 0);
+  assert.equal(calculateSwapPoints(50), 4);
+  assert.equal(calculateSwapPoints(99.99), 4);
+  assert.equal(calculateSwapPoints(100), 12);
+  assert.equal(calculateSwapPoints(299), 12);
+  assert.equal(calculateSwapPoints(300), 24);
+  assert.equal(calculateSwapPoints(600), 100);
+  assert.equal(calculateSwapPoints(999.99), 100);
+  assert.equal(calculateSwapPoints(1_000), 500);
+  assert.equal(calculateSwapPoints(2_990), 500);
+  assert.equal(calculateSwapPoints(3_000), 2_000);
+  assert.equal(calculateSwapPoints(5_000), 10_000);
+  assert.equal(calculateSwapPoints(10_000), 30_000);
+  assert.equal(calculateSwapPoints(49_999), 60_000);
+  assert.equal(calculateSwapPoints(50_000), 100_000);
+  assert.equal(calculateSwapPoints(2_000_000), 100_000);
+  assert.equal(calculateSwapPoints(-500), 0);
   assert.equal(calculateSwapPoints(Number.POSITIVE_INFINITY), 0);
   assert.equal(calculateSwapPoints(Number.NaN), 0);
 });
 
-test("profit bonus: 10 per $1 of profit, from $1 and a 2% return, at most 50,000", () => {
-  assert.equal(calculateProfitBonus(50, 100), 500);
-  assert.equal(calculateProfitBonus(0.9, 5), 0); // under $1
-  assert.equal(calculateProfitBonus(15, 1_000), 0); // 1.5% return
-  assert.equal(calculateProfitBonus(20, 1_000), 200); // 2% return
-  assert.equal(calculateProfitBonus(-30, 100), 0); // a loss takes nothing away
-  assert.equal(calculateProfitBonus(10_000, 1_000), 50_000);
-  assert.equal(calculateProfitBonus(10, 0), 0);
+test("profit bonus: a sale at 10%+ profit doubles its points", () => {
+  assert.equal(calculateProfitBonus(12, 10, 100), 12); // exactly 10%
+  assert.equal(calculateProfitBonus(12, 11, 110), 12);
+  assert.equal(calculateProfitBonus(500, 99.99, 1_000), 0); // 9.999%
+  assert.equal(calculateProfitBonus(100_000, 40_000, 20_000), 100_000);
+  assert.equal(calculateProfitBonus(24, -30, 330), 0); // a loss takes nothing away
+  assert.equal(calculateProfitBonus(0, 10, 40), 0); // under $50 earns nothing, doubled or not
+  assert.equal(calculateProfitBonus(12, 10, 0), 0); // tokens not bought on RaptorX
 });
 
 test("a sale's bonus follows the portfolio's average cost", () => {
@@ -83,7 +96,7 @@ test("a sale's bonus follows the portfolio's average cost", () => {
   const cost = before.costBasisUsd - after.costBasisUsd;
   assert.equal(pnl, 100);
   assert.equal(cost, 200);
-  assert.equal(calculateSwapPoints(300) + calculateProfitBonus(pnl, cost), 600 + 1_000);
+  assert.equal(calculateSwapPoints(300) + calculateProfitBonus(calculateSwapPoints(300), pnl, cost), 24 + 24);
   // tokens never bought on RaptorX make no profit
   const outside = applyTrade(replayTrades([]), { side: "sell", tokenAmountRaw: 100n, valueUsd: 300, at });
   assert.equal(outside.realizedPnlUsd, 0);

@@ -415,7 +415,6 @@ function pendingTradeData(q: QuoteRow, txHash: Hex): Prisma.TradeUncheckedCreate
   };
 }
 
-/** Upserts the trade row for this quote (safe against concurrent confirms). */
 /**
  * What a sale realized, by the portfolio's average-cost rules: the user's earlier confirmed trades of the
  * token are replayed, then this sale. Tokens not bought on RaptorX count for nothing, so they make no profit.
@@ -451,6 +450,7 @@ async function saleProfit(
   };
 }
 
+/** Upserts the trade row for this quote (safe against concurrent confirms). */
 async function upsertPending(q: QuoteRow, txHash: Hex): Promise<TradeRow> {
   const data = pendingTradeData(q, txHash);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -566,10 +566,10 @@ export async function confirmSwap(userId: string, quoteId: string, txHash: Hex):
       if (amounts.capped) console.warn(`[swap] trade ${pending.id}: on-chain amounts exceeded the quote; capped, no points`);
       if (valueUsd != null && !amounts.capped) {
         points = calculateSwapPoints(valueUsd);
-        if (q.side === "SELL") {
+        if (q.side === "SELL" && points > 0) {
           try {
             const sale = await saleProfit(userId, pending.id, q.tokenAddress, amounts.tokenAmountRaw, valueUsd);
-            points += calculateProfitBonus(sale.realizedPnlUsd, sale.costOfSoldUsd);
+            points += calculateProfitBonus(points, sale.realizedPnlUsd, sale.costOfSoldUsd);
           } catch (err) {
             console.error(`[swap] trade ${pending.id}: profit bonus skipped:`, describeError(err));
           }
