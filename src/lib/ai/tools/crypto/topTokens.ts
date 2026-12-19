@@ -19,6 +19,7 @@ export type TopTokenRow = {
   symbol: string;
   name: string;
   tokenAddress: string;
+  logo?: string;
   priceUsd?: number;
   marketCap?: number;
   liquidityUsd?: number;
@@ -168,6 +169,7 @@ export async function fetchTopBaseTokens(intent: TopTokensIntent): Promise<TopTo
         symbol: String(it.symbol),
         name: String(it.name || it.symbol),
         tokenAddress: String(it.tokenAddress),
+        logo: typeof it.logo === "string" && it.logo ? it.logo : undefined,
         priceUsd: num(it.usdPrice),
         marketCap: num(it.marketCap),
         liquidityUsd: num(it.liquidityUsd),

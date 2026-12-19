@@ -7,6 +7,7 @@ import { searchBaseToken } from "./dexToken";
 export { fetchBaseTokenSnapshot, searchBaseToken, type DexTokenSnapshot } from "./dexToken";
 export { detectTopTokensIntent, fetchTopBaseTokens, type TopTokensIntent } from "./topTokens";
 export { SECTOR_LABEL, classifyTokenSectors, type TokenSector } from "./tokenSectors";
+export { tableRow } from "./tokenTable";
 
 export type CryptoIndicatorType = "macd" | "rsi" | "cuphandle" | "all";
 

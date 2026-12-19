@@ -1,5 +1,8 @@
-/** Venue image hosts /api/thumb will fetch. */
+/** Venue and token-logo image hosts /api/thumb will fetch. */
 export const THUMB_HOSTS = [
+  "dexscreener.com",
+  "coingecko.com",
+  "geckoterminal.com",
   "amazonaws.com",
   "cloudfront.net",
   "limitless.exchange",

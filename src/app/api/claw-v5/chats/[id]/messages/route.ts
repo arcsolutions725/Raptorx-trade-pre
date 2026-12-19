@@ -42,6 +42,7 @@ import {
   detectTopTokensIntent,
   fetchTopBaseTokens,
   SECTOR_LABEL,
+  tableRow,
 } from "@/lib/ai/tools/crypto";
 import {
   isTopPredictionMarketsIntent,
@@ -812,6 +813,9 @@ export async function POST(
             newest: "listing date (newest first)",
           };
           const sectorName = topTokens?.sector ? SECTOR_LABEL[topTokens.sector] : "";
+          const tableRows = (rows: Parameters<typeof tableRow>[0][] | undefined, sector = false) =>
+            rows?.map((r) => tableRow(r, { sector }));
+          const cellRules = `Every value is display-ready: copy each cell exactly as given. The "token" value is Markdown (a small logo image, then the symbol); paste it unchanged as the Token cell. Market Cap is the first column after Token.`;
 
           const liveDataBlock = [
             topTokens?.sector
@@ -821,11 +825,15 @@ export async function POST(
                         topTokens.metric === "movers"
                           ? `a "### Gainers" table and a "### Losers" table (when one list is empty, skip that table and say in one line that no ${sectorName.toLowerCase()} token ${topTokens.rows.length ? "fell" : "rose"} in the last 24h)`
                           : `one ranked table`
-                      } (Token, Price, 24h Change, 24h Volume, Market Cap, Liquidity, Age), then 3-5 bullets on what stands out (size of the moves vs liquidity, volume spikes, very new tokens, how the sector did overall). Talk only about these tokens and quote the numbers exactly. Changes are over 24 hours, the screener's window; if the question asked about another window, say the screener shows 24h.`
-                    : `None of them qualified right now. Say in one line that the ${sectorName.toLowerCase()} sector on Base is quiet on RexScreener in the last 24h, then show the biggest movers of the whole list instead (a "### Gainers" and a "### Losers" table with a Sector column, then 2-3 bullets). Quote the numbers exactly.`
-                }\n${JSON.stringify(topTokens.fallback ?? { gainers: topTokens.rows, losers: topTokens.losers })}`
+                      } (Token, Market Cap, Price, 24h Change, 24h Volume, Liquidity, Age), then 3-5 bullets on what stands out (size of the moves vs liquidity, volume spikes, very new tokens, how the sector did overall). Talk only about these tokens and quote the numbers exactly. Changes are over 24 hours, the screener's window; if the question asked about another window, say the screener shows 24h. ${cellRules}`
+                    : `None of them qualified right now. Say in one line that the ${sectorName.toLowerCase()} sector on Base is quiet on RexScreener in the last 24h, then show the biggest movers of the whole list instead (a "### Gainers" and a "### Losers" table: Token, Market Cap, Sector, Price, 24h Change, 24h Volume, Liquidity, then 2-3 bullets). Quote the numbers exactly. ${cellRules}`
+                }\n${JSON.stringify(
+                  topTokens.fallback
+                    ? { gainers: tableRows(topTokens.fallback.gainers, true), losers: tableRows(topTokens.fallback.losers, true) }
+                    : { gainers: tableRows(topTokens.rows), losers: tableRows(topTokens.losers) },
+                )}`
               : topTokens
-              ? `\n\nLive ranking of Base tokens by ${topTokensLabel[topTokens.metric]}, from the RaptorX screener just now (top ${topTokens.rows.length}${topTokens.losers ? ` gainers and ${topTokens.losers.length} losers` : ""}). Each row has a "sector" label (meme, ai_agent, major, stablecoin, rwa = tokenized stock, defi, other). Answer with a ranked Markdown table of these tokens (Rank, Token, Sector, Price, the ranking metric, Market Cap, 24h Change)${topTokens.losers ? ", one for gainers and one for losers" : ""}, then 3-5 bullets on what stands out (stablecoins, majors and tokenized stocks vs organic demand, concentration, notable movers). Quote these numbers exactly:\n${JSON.stringify(topTokens.losers ? { gainers: topTokens.rows, losers: topTokens.losers } : topTokens.rows)}`
+              ? `\n\nLive ranking of Base tokens by ${topTokensLabel[topTokens.metric]}, from the RaptorX screener just now (top ${topTokens.rows.length}${topTokens.losers ? ` gainers and ${topTokens.losers.length} losers` : ""}). Each row has a "sector" label (Meme, AI agent, Major, Stablecoin, Tokenized stock / RWA, DeFi / utility, Other). Answer with a ranked Markdown table of these tokens (Rank, Token, Market Cap, Sector, Price, ${topTokens.metric === "market_cap" ? "" : "the ranking metric, "}24h Change)${topTokens.losers ? ", one for gainers and one for losers" : ""}, then 3-5 bullets on what stands out (stablecoins, majors and tokenized stocks vs organic demand, concentration, notable movers). Quote these numbers exactly. ${cellRules}\n${JSON.stringify(topTokens.losers ? { gainers: tableRows(topTokens.rows, true), losers: tableRows(topTokens.losers, true) } : tableRows(topTokens.rows, true))}`
               : topTokensIntent
                 ? `\n\nThe live Base token ranking couldn't be loaded right now. Give the best answer from your knowledge, with figures marked approximate, and suggest the RexScreener page for the live ranking.`
                 : "",

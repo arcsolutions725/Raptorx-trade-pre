@@ -132,12 +132,28 @@ const markdownComponents = {
       {...props}
     />
   ),
-  img: ({ ...props }: React.ImgHTMLAttributes<HTMLImageElement>) => (
-    // Intentionally not using next/image here; sources can be arbitrary URLs in AI output.
-    // Sanitization limits attributes + protocols.
-    // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-    <img className="claw-md-img" loading="lazy" {...props} />
-  ),
+  img: ({ ...props }: React.ImgHTMLAttributes<HTMLImageElement>) =>
+    props.alt === "logo" ? (
+      // Token logo in a table cell (see tokenTable.ts): a small icon beside the symbol.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        {...props}
+        alt=""
+        className="claw-md-logo"
+        loading="lazy"
+        decoding="async"
+        width={20}
+        height={20}
+        onError={(e) => {
+          e.currentTarget.style.display = "none";
+        }}
+      />
+    ) : (
+      // Intentionally not using next/image here; sources can be arbitrary URLs in AI output.
+      // Sanitization limits attributes + protocols.
+      // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+      <img className="claw-md-img" loading="lazy" {...props} />
+    ),
   ul: ({ ...props }: React.HTMLAttributes<HTMLUListElement>) => (
     <ul className="claw-md-ul" {...props} />
   ),
