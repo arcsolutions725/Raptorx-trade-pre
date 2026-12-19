@@ -208,7 +208,7 @@ export function SavedReportSections({
           className={`ss-sec${title.toLowerCase().includes("team updates") ? " ss-sec--gold" : ""}`}
         >
           <h2 className="ss-sec__title">
-            {displayReportSectionTitle(title)}
+            <span className="ss-sec__text">{displayReportSectionTitle(title)}</span>
             {screenerReportSectionBadge(title)}
           </h2>
           <div className="ss-sec__body">{content(title, body)}</div>

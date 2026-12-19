@@ -18,6 +18,7 @@ import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { useSwap, type SwapStep } from "@/hooks/trading/useSwap";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { hrefForOrders } from "@/lib/appRoutes";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { PROFIT_MIN_RETURN_PCT, SWAP_POINTS_MIN_USD, calculateSwapPoints } from "@/lib/points/swapPoints";
 import {
   PAY_TOKENS,
@@ -420,7 +421,7 @@ function SwapForm({
 
   const tokenInner = (
     <>
-      <TokenMark className="swap__logo" symbol={address || symbolHint ? symbol : "?"} logo={logoUrl ?? held?.token.logoUrl ?? null} />
+      <TokenMark className="swap__logo" symbol={address || symbolHint ? symbol : "?"} logo={logoUrl || held?.token.logoUrl || dexScreenerTokenImageUrl("base", address) || null} />
       <span className="swap__tok-id">
         <b>
           <span className="swap__sym">{address || symbolHint ? symbol : "Select token"}</span>

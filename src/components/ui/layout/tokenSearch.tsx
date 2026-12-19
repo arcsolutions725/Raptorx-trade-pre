@@ -11,6 +11,7 @@
 import { useState } from "react";
 import type { Chain, TrendingToken } from "@/hooks/useTrendingTokens";
 import { isBaseToken, isEvmContractAddress } from "@/lib/rexscreenerRoutes";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { searchOrder } from "@/lib/tokenSearchQuality";
 import {
   chainBadgeFor,
@@ -143,11 +144,18 @@ export function Highlight({ text, q }: { text: string; q: string }) {
   );
 }
 
-/** Token logo when the API has one, otherwise initials on a stable muted colour (same rule as the screener). */
+/**
+ * Token logo when the API has one, then DexScreener's image for the address, otherwise initials on a stable
+ * muted colour (same rule as the screener).
+ */
 export function TokenAvatar({ token }: { token: TrendingToken }) {
-  const logo = typeof token.logo === "string" ? token.logo.trim() : "";
-  const [failed, setFailed] = useState(false);
-  const showLogo = !!logo && !failed;
+  const sources = [
+    typeof token.logo === "string" ? token.logo.trim() : "",
+    dexScreenerTokenImageUrl(token.chainId, token.tokenAddress) ?? "",
+  ].filter((s, i, all) => s && all.indexOf(s) === i);
+  const [failures, setFailures] = useState(0);
+  const logo = sources[failures] ?? "";
+  const showLogo = !!logo;
   const label = token.symbol || token.name || "?";
   return (
     <span
@@ -161,12 +169,13 @@ export function TokenAvatar({ token }: { token: TrendingToken }) {
     >
       {showLogo ? (
         <img
+          key={logo}
           className="rx-avatar__img"
           src={logo}
           alt=""
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
+          onError={() => setFailures((n) => n + 1)}
         />
       ) : (
         monogramOf(label)

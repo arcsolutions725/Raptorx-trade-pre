@@ -115,7 +115,13 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 .rx-ss .ss-report{display:flex;flex-direction:column;gap:26px;font-family:var(--rx-ui);font-size:15px;line-height:1.65;color:var(--rx-text);overflow-wrap:anywhere}
 .rx-ss .ss-sec{display:flex;flex-direction:column;gap:12px;min-width:0;scroll-margin-top:12px}
 .rx-ss .ss-sec__title{display:flex;align-items:center;gap:8px;margin:0;font-family:var(--rx-display);font-stretch:112%;font-weight:700;font-size:19px;line-height:1.3;letter-spacing:0;color:var(--rx-gold-hi)}
-.rx-ss .ss-sec__badge{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--rx-text-2)}
+/* Claw's gold title gradient (claw.css .claw-md-h1/h2), on the title text only so the badge keeps its colours */
+.rx-ss .ss-sec__text,.rx-ss .ss-md h2,.rx-ss .ss-md .ss-h2{width:fit-content;max-width:100%;padding-bottom:.06em;
+  background:linear-gradient(100deg,#FFE29A 0%,#FFB800 45%,#F04A2C 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rx-ss .ss-md h2 strong,.rx-ss .ss-md .ss-h2 strong{color:transparent}
+/* sub-headings: the gold bar of Claw's section titles (claw.css .claw-md-h3) */
+.rx-ss .ss-md h3::before,.rx-ss .ss-md .ss-h3::before{content:"";display:inline-block;width:3px;height:.9em;margin-right:9px;border-radius:2px;vertical-align:-.1em;background:linear-gradient(180deg,#FFD15C,#FF8A2A)}.rx-ss .ss-sec__badge{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--rx-text-2)}
 .rx-ss .ss-sec__badge img{width:22px;height:22px;object-fit:contain}
 .rx-ss .ss-sec__body{display:flex;flex-direction:column;gap:12px;min-width:0}
 .rx-ss .ss-sec__body:empty{display:none}

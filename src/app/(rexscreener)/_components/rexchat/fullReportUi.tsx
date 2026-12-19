@@ -81,25 +81,53 @@ function firstSentences(text: string): string {
   return `${(sp > 200 ? clip.slice(0, sp) : clip).replace(/[\s,;:–-]+$/, "")}…`;
 }
 
+/** "X is a cryptocurrency project running on the Base blockchain, trading under the ticker X." says nothing. */
+const GENERIC_OPENING =
+  /\b(cryptocurrency|crypto|blockchain|digital asset) (project|token|asset)\b|\btrading under the (ticker|symbol)\b|\b(running|deployed|launched|built|operating) on (the )?base( blockchain| network| chain)?\b/i;
+
+/** Reports from before the "**In short:**" line: skip filler opening sentences. */
+function dropGenericOpening(text: string): string {
+  let rest = text;
+  for (let i = 0; i < 2; i++) {
+    const m = rest.match(/^(.{20,220}?[.!?])\s+(?=["'“‘(]?[A-Z0-9$])/);
+    if (!m || !GENERIC_OPENING.test(m[1])) break;
+    rest = rest.slice(m[0].length);
+  }
+  return rest;
+}
+
 /**
  * "In short" (design .report-takeaway): the opening of the report's own summary — a TL;DR /
  * Summary section when the report has one, else its "What It Is" summary section. First prose
  * line only (no headings, bullets, tables or "**Label:** value" fact lines).
  */
 export function reportInShort(sections: RexReportSection[]): string | null {
+  // The generator's own TL;DR line (lib/reportStyle.ts REPORT_IN_SHORT_RULE), when the report has one.
+  const own = sections.find((s) => s.inShort)?.inShort;
+  if (own) {
+    const text = stripReportMarkdown(own);
+    if (text.length >= 20) return text.length <= 420 ? text : `${text.slice(0, text.lastIndexOf(" ", 420))}…`;
+  }
   const src =
     sections.find((s) => SUMMARY_TITLE.test(s.title)) ??
     sections.find((s) => WHAT_IT_IS.test(s.title));
   if (!src) return null;
+  let generic: string | null = null;
   for (const raw of src.body) {
     const line = raw.trim();
     if (!line || /^(#{1,6}\s|\||!\[|[-*+]\s|\d+\.\s|>)/.test(line)) continue;
     if (/^\*\*[^*]{1,40}:?\*\*:?/.test(line) && line.length < 140) continue;
-    const text = stripReportMarkdown(line);
+    const text = dropGenericOpening(stripReportMarkdown(line));
     if (text.length < 40) continue;
-    return firstSentences(text);
+    const short = firstSentences(text);
+    // a paragraph that is only filler: try the next one, keep this as the last resort
+    if (GENERIC_OPENING.test(short)) {
+      generic ??= short;
+      continue;
+    }
+    return short;
   }
-  return null;
+  return generic;
 }
 
 /** "Copy report": the report as markdown — title, when it was generated, then every visible section. */

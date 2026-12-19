@@ -6,7 +6,7 @@ import { isAdminEmail } from "@/lib/auth/isAdmin";
 import { getTokenData } from "@/lib/api/tokenData";
 import { getTweetsSearch } from "@/lib/api/tweet";
 import { isTokenOnBase } from "@/utils/detectChain";
-import { REPORT_STYLE_RULES } from "@/lib/reportStyle";
+import { REPORT_IN_SHORT_RULE, REPORT_STYLE_RULES } from "@/lib/reportStyle";
 
 // Modified system prompt focused on updating data sections only
 const systemPrompt = `You are a professional crypto research analyst and technical writer. Your task is to update specific data-dependent sections of an existing cryptocurrency report with fresh data.
@@ -48,7 +48,8 @@ Update all subsections with fresh data:
 - Risk Assessment
 
 ### Instructions:
-- Keep the "What It Is" section mostly unchanged (unless there are significant project changes)
+- Keep the "What It Is" section mostly unchanged (unless there are significant project changes), except its first line, the "**In short:**" TL;DR: write it fresh from the new data, following this rule:
+${REPORT_IN_SHORT_RULE}
 - Preserve the overall tone and style of the original report
 - Clearly indicate when data has been refreshed with current timestamp
 - Focus on providing factual updates based on the new data`;
@@ -177,7 +178,7 @@ ${formattedTweets}
 ### Requirements:
 - Preserve the overall structure and formatting of the original report
 - Update ONLY the data-dependent sections (Community Chatter, Top Tweets, Coin-O-Metry, Technical Analysis)
-- Keep the "What It Is" section mostly unchanged
+- Keep the "What It Is" section mostly unchanged, but open it with a fresh "**In short:**" line from the new data (add one if the report has none)
 - For Top Tweets section, extract and format the 5 most relevant tweets from the newly provided data
 - If some data is missing, state clearly "Data not available" instead of guessing
 - Add a note at the beginning indicating this is a refreshed report with current timestamp`;

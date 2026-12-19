@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
+import { TokenLogo } from "@/app/claw-v5/_components/chat/TokenLogo";
 import remarkGfm from "remark-gfm";
 import { ArrowRight, ArrowUpRight, X } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
@@ -379,6 +380,13 @@ export function AskClawFab({ context = "default" }: { context?: AskClawContext }
                                 {children}
                               </a>
                             ),
+                            img: ({ src, alt, title }) =>
+                              alt === "logo" ? (
+                                <TokenLogo src={typeof src === "string" ? src : undefined} symbol={title || ""} />
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={typeof src === "string" ? src : undefined} alt={alt || ""} loading="lazy" style={{ maxWidth: "100%", borderRadius: 10 }} />
+                              ),
                           }}
                         >
                           {text}

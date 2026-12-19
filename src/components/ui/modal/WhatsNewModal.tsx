@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import copy from "copy-to-clipboard";
 import type { ProjectSocialLinks } from "@/lib/api/projectSocials";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { TOKEN_CHAIN_META, type TokenChain } from "@/lib/tokenChain";
 import {
   WHATS_NEW_CACHE_KEY,
@@ -229,7 +230,7 @@ export function WhatsNewTradeCard({
         </Link>
       </div>
       <div className="rx-well rx-wn-trade__tok">
-        <TokenAvatar src={trade.logo} symbol={sym} chain={chain} />
+        <TokenAvatar src={trade.logo || dexScreenerTokenImageUrl("base", trade.address)} symbol={sym} chain={chain} />
         <span>
           <b>{sym}</b>
           {sub ? <small>{sub}</small> : null}
@@ -510,7 +511,7 @@ export function WhatsNewModal({
   const meta = result?.metadata;
   const ticker = (meta?.ticker || symbol || trade?.symbol || "").replace(/^\$/, "");
   const projectName = meta?.projectName || trade?.name || "";
-  const logoSrc = meta?.imageUrl || imageUrl || trade?.logo || "";
+  const logoSrc = meta?.imageUrl || imageUrl || trade?.logo || dexScreenerTokenImageUrl("base", trade?.address) || "";
   const links = meta?.links || fallbackLinks || undefined;
   const subtitle = whatsNewSubtitle(loading, result);
 

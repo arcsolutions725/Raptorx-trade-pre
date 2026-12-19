@@ -60,7 +60,7 @@ export function RexPilotReportSectionsStream({
         return (
           <section key={id} id={id} className={`ss-sec${gold ? " ss-sec--gold" : ""}`}>
             <h2 className="ss-sec__title">
-              {displayReportSectionTitle(title)}
+              <span className="ss-sec__text">{displayReportSectionTitle(title)}</span>
               {screenerReportSectionBadge(title)}
             </h2>
             <div className="ss-sec__body">

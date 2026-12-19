@@ -2,6 +2,7 @@
  * Ready-made table cells for Claw's token lists, so the model copies display values instead of
  * formatting raw numbers: a logo + symbol cell, compact money ($122K, $1.2M) and plain-decimal prices.
  */
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { NO_LOGO_SRC, thumbUrl } from "@/lib/thumb";
 import { SECTOR_LABEL } from "./tokenSectors";
 import type { TopTokenRow } from "./topTokens";
@@ -53,9 +54,10 @@ const age = (days: number | undefined) => (days == null ? undefined : days < 1 ?
  */
 function tokenCell(r: TopTokenRow): string {
   const symbol = r.symbol.replace(/[|[\]\\"]/g, "");
+  const logo = r.logo || dexScreenerTokenImageUrl("base", r.tokenAddress);
   const src =
-    r.logo && /^https?:\/\//i.test(r.logo)
-      ? thumbUrl(r.logo, 40).replace(/[()\s"]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
+    logo && /^https?:\/\//i.test(logo)
+      ? thumbUrl(logo, 40).replace(/[()\s"]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
       : NO_LOGO_SRC;
   return `![logo](${src} "${symbol}") ${symbol}`;
 }

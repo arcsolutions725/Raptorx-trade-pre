@@ -6,7 +6,7 @@ import { isAdminEmail } from "@/lib/auth/isAdmin";
 import { getTokenData } from "@/lib/api/tokenData";
 import { getTweetsSearch } from "@/lib/api/tweet";
 import { isTokenOnBase } from "@/utils/detectChain";
-import { REPORT_STYLE_RULES } from "@/lib/reportStyle";
+import { REPORT_IN_SHORT_RULE, REPORT_STYLE_RULES } from "@/lib/reportStyle";
 
 const systemPrompt = `You are a professional crypto research analyst and technical writer. Your task is to generate a well-structured, comprehensive, and visually appealing technical report about a cryptocurrency project.
 
@@ -21,7 +21,8 @@ const systemPrompt = `You are a professional crypto research analyst and technic
 ### Report Structure:
 
 ## 1. What It Is
-A concise summary of the project mentioning the ticker, project name, and contract address. Include basic project description and key characteristics from the data.
+${REPORT_IN_SHORT_RULE}
+Then a concise summary of the project mentioning the ticker, project name, and contract address. Include basic project description and key characteristics from the data.
 
 ## 2. Community Chatter
 Analyze sentiment from Twitter, community channels, and user chatter based on the provided tweets data. Structure this section as:

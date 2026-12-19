@@ -26,7 +26,12 @@ export type RexReportSection = {
   id: string;
   /** The report's own title ("Cash Cat ($CASHCAT) Technical Research Report"): shown, but not a menu entry. */
   isReportTitle?: boolean;
+  /** The report's own "**In short:** …" line (lib/reportStyle.ts), lifted out of the body for the "In short" box. */
+  inShort?: string;
 };
+
+/** "**In short:** …" (also "**In short**: …", "In short: …"), the TL;DR line the generator opens "What It Is" with. */
+const IN_SHORT_LINE = /^\s*(?:\*\*|__)?\s*in short\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:)\s*/i;
 
 const REPORT_TITLE_RE = /\b(?:research|technical|intelligence|analysis|alpha|token|crypto|market)\b.*\breport\s*$/i;
 
@@ -123,11 +128,14 @@ export function parseRexScreenerReportSections(
       continue;
     }
     const slug = slugifyReportHeading(title);
+    const raw = sections[title] ?? [];
+    const shortAt = raw.findIndex((l) => IN_SHORT_LINE.test(l));
     out.push({
       title,
-      body: sections[title] ?? [],
+      body: shortAt < 0 ? raw : raw.filter((_, i) => i !== shortAt),
       id: `rex-report-section-${visibleIndex}-${slug}`,
       ...(isReportTitle(title) ? { isReportTitle: true } : {}),
+      ...(shortAt >= 0 ? { inShort: raw[shortAt].replace(IN_SHORT_LINE, "").trim() } : {}),
     });
     visibleIndex++;
   }

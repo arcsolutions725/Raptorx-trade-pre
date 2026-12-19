@@ -156,21 +156,63 @@
 .rx-cf .cf-err { color: var(--rx-down, #ff7a7a); }
 
 /* the answer's markdown, sized for the panel */
-.rx-cf .cf-md { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--rx-text-2); }
-.rx-cf .cf-md > * + * { margin-top: 8px; }
-.rx-cf .cf-md h1, .rx-cf .cf-md h2, .rx-cf .cf-md h3, .rx-cf .cf-md h4 { margin: 12px 0 0; font-size: 14px; font-weight: 700; color: var(--rx-text); }
-.rx-cf .cf-md strong { color: var(--rx-text); }
-.rx-cf .cf-md ul, .rx-cf .cf-md ol { margin: 0; padding-left: 18px; }
-.rx-cf .cf-md ul { list-style: disc; }
-.rx-cf .cf-md ol { list-style: decimal; }
-.rx-cf .cf-md li + li { margin-top: 4px; }
-.rx-cf .cf-md a { color: var(--rx-gold-hi); text-decoration: underline; text-underline-offset: 2px; }
-.rx-cf .cf-md code { font-family: var(--rx-mono); font-size: 12px; padding: 1px 4px; border-radius: 5px; background: rgba(var(--rx-hair), 0.06); }
+/* the answer's markdown: the full Claw chat's look (claw.css .claw-md-*), sized for the panel */
+.rx-cf .cf-md { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--rx-text); }
+.rx-cf .cf-md > * + * { margin-top: 10px; }
+.rx-cf .cf-md h1, .rx-cf .cf-md h2, .rx-cf .cf-md h3, .rx-cf .cf-md h4 {
+  margin: 16px 0 0; font-family: var(--rx-display); font-stretch: 112%; font-weight: 700; letter-spacing: 0; color: var(--rx-gold-hi);
+}
+.rx-cf .cf-md h1, .rx-cf .cf-md h2 {
+  width: fit-content; max-width: 100%; font-size: 17px; line-height: 1.28; padding-bottom: 0.06em;
+  background: linear-gradient(100deg, #FFE29A 0%, #FFB800 45%, #F04A2C 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.rx-cf .cf-md > h1:first-child, .rx-cf .cf-md > h2:first-child { margin-top: 0; font-size: 18px; }
+.rx-cf .cf-md h3, .rx-cf .cf-md h4 { font-size: 14.5px; line-height: 1.35; padding-top: 12px; border-top: 1px solid var(--rx-line); }
+.rx-cf .cf-md h3::before, .rx-cf .cf-md h4::before {
+  content: ""; display: inline-block; width: 3px; height: 0.9em; margin-right: 8px; border-radius: 2px; vertical-align: -0.1em;
+  background: linear-gradient(180deg, #FFD15C, #FF8A2A);
+}
+.rx-cf .cf-md > h3:first-child, .rx-cf .cf-md h1 + h3, .rx-cf .cf-md h2 + h3 { border-top: 0; padding-top: 0; }
+.rx-cf .cf-md p { color: var(--rx-text); }
+.rx-cf .cf-md strong { color: var(--rx-gold-hi); font-weight: 600; }
+.rx-cf .cf-md li strong { color: var(--rx-text); }
+.rx-cf .cf-md em { color: var(--rx-text-2); }
+.rx-cf .cf-md ul, .rx-cf .cf-md ol { margin-bottom: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rx-cf .cf-md ul { list-style: none; }
+.rx-cf .cf-md ol { padding-left: 1.4em; list-style: decimal; }
+.rx-cf .cf-md ol > li::marker { color: var(--rx-gold); font-family: var(--rx-mono); font-size: 12px; }
+.rx-cf .cf-md ul > li { position: relative; padding-left: 18px; }
+.rx-cf .cf-md ul > li::before {
+  content: ""; position: absolute; left: 1px; top: 0.78em; width: 6px; height: 6px; border-radius: 2px; background: var(--rx-gold); transform: translateY(-50%);
+}
+.rx-cf .cf-md li > ul, .rx-cf .cf-md li > ol { margin-top: 6px; }
+.rx-cf .cf-md a { color: var(--rx-gold-hi); text-decoration: none; border-bottom: 1px solid var(--rx-gold-line); }
+.rx-cf .cf-md a:hover { border-bottom-color: var(--rx-gold); }
+.rx-cf .cf-md blockquote {
+  margin-left: 0; margin-right: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--rx-gold-line);
+  background: var(--rx-gold-tint); color: #FFE7B3; font-size: 13px;
+}
+.rx-cf .cf-md code { font-family: var(--rx-mono); font-size: 12px; padding: 1px 4px; border-radius: 5px; background: rgba(var(--rx-hair), 0.07); border: 1px solid var(--rx-line); }
 .rx-cf .cf-md pre { overflow-x: auto; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); }
-.rx-cf .cf-md pre code { padding: 0; background: none; }
-.rx-cf .cf-md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 12px; }
-.rx-cf .cf-md th, .rx-cf .cf-md td { padding: 5px 8px; border-bottom: 1px solid rgba(var(--rx-hair), 0.08); text-align: left; white-space: nowrap; }
-.rx-cf .cf-md hr { border: 0; border-top: 1px solid rgba(var(--rx-hair), 0.08); }
+.rx-cf .cf-md pre code { padding: 0; background: none; border: 0; }
+.rx-cf .cf-md table {
+  display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 12px;
+  border: 1px solid var(--rx-line); border-radius: 10px; scrollbar-width: thin; scrollbar-color: #ffc000 #0a0908;
+}
+.rx-cf .cf-md th {
+  padding: 7px 9px; text-align: left; white-space: nowrap; font-family: var(--rx-mono); font-size: 10px; font-weight: 500;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--rx-text-3); border-bottom: 1px solid var(--rx-line); background: rgba(18, 15, 11, 0.6);
+}
+.rx-cf .cf-md td { padding: 7px 9px; text-align: left; white-space: nowrap; color: var(--rx-text-2); border-bottom: 1px solid rgba(38, 37, 36, 0.7); }
+.rx-cf .cf-md tr:last-child > td { border-bottom: 0; }
+.rx-cf .cf-md hr { border: 0; border-top: 1px solid var(--rx-line); }
+.rx-cf .cf-md .claw-md-logo {
+  display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; border-radius: 50%; object-fit: cover; background: rgba(255, 255, 255, 0.06);
+}
+.rx-cf .cf-md .claw-md-logo--mono {
+  display: inline-flex; align-items: center; justify-content: center; font-family: var(--rx-mono); font-size: 7px; font-weight: 600; line-height: 1; color: #fff; user-select: none;
+}
 
 .rx-cf .cf-compose {
   display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 12px; padding: 8px 8px 8px 14px; border-radius: 16px;
@@ -182,6 +224,12 @@
   font: 14px/1.45 var(--rx-ui); padding: 6px 0; max-height: 120px;
 }
 .rx-cf .cf-compose textarea::placeholder { color: var(--rx-text-3); }
+/* the slim gold scrollbar of the account modal and market panes, not the browser's white one */
+.rx-cf textarea, .rx-cf .cf-body { scrollbar-width: thin; scrollbar-color: #ffc000 #0a0908; }
+.rx-cf textarea::-webkit-scrollbar, .rx-cf .cf-body::-webkit-scrollbar { width: 8px; }
+.rx-cf textarea::-webkit-scrollbar-track, .rx-cf .cf-body::-webkit-scrollbar-track { background: #0a0908; border-radius: 9999px; }
+.rx-cf textarea::-webkit-scrollbar-thumb, .rx-cf .cf-body::-webkit-scrollbar-thumb { background-color: #ffc000; border-radius: 9999px; border: 2px solid #0a0908; }
+.rx-cf textarea::-webkit-scrollbar-button, .rx-cf .cf-body::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .rx-cf .cf-compose .rx-btn { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 12px; flex-shrink: 0; }
 .rx-cf .cf-compose .rx-btn:disabled { opacity: 0.45; cursor: default; filter: none; }
 

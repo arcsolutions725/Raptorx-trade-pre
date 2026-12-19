@@ -1,3 +1,13 @@
+/**
+ * The report's TL;DR, shown in the "In short" box at the top of the report (fullReportUi reportInShort).
+ * Token report prompts put it as the first line of "What It Is".
+ */
+export const REPORT_IN_SHORT_RULE = `Start this section with one line that begins exactly with "**In short:**", followed by 1-2 sentences (at most 45 words) that a trader could not get from the ticker alone:
+  - what makes this token distinct (its actual product, narrative or community angle, from the data),
+  - where it stands right now, with 1-2 concrete numbers (market cap, 24h move, volume or liquidity),
+  - and the single biggest signal or risk (for example thin liquidity, a fresh launch, heavy selling, a strong community push).
+  Never write filler like "is a cryptocurrency project", "running on the Base blockchain", "trading under the ticker" or "a token on Base". Example of the shape only (the token and numbers are made up; use the real data): "**In short:** ZAP is the token of a Base AI-agent launchpad that ran 40% this week to a $3.6M market cap, but its $300K of liquidity means a few large sells can move it hard."`;
+
 /** Writing rules every report prompt ends with, so new reports come out the way lib/reportClean.ts shows old ones. */
 export const REPORT_STYLE_RULES = `
 

@@ -6,6 +6,7 @@
 import { useState } from "react";
 import clsx from "clsx";
 import { NATIVE_ETH_ADDRESS, USDC_BASE_ADDRESS, WETH_BASE_ADDRESS, type TokenInfo } from "@/lib/contracts/trading";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import "@/styles/pages/trading.css";
 
 /** A decimal string cut to at most 6 significant decimals, for display only. */
@@ -76,9 +77,9 @@ const OWN_LOGO: Record<string, string> = {
   [WETH_BASE_ADDRESS.toLowerCase()]: "/images/tokens/weth.webp",
   [USDC_BASE_ADDRESS.toLowerCase()]: "/images/tokens/usdc.webp",
 };
-/** The token's logo (ours for ETH, WETH and USDC). */
+/** The token's logo (ours for ETH, WETH and USDC; DexScreener's image for the address when there's none). */
 export const tokenLogo = (t: Pick<TokenInfo, "address" | "logoUrl">): string | null =>
-  OWN_LOGO[t.address.toLowerCase()] ?? t.logoUrl;
+  OWN_LOGO[t.address.toLowerCase()] ?? (t.logoUrl || dexScreenerTokenImageUrl("base", t.address) || null);
 
 /** Token logo with the Base badge; initials until the image has loaded (or when there is none). */
 export function TokenMark({ symbol, logo, className }: { symbol: string; logo?: string | null; className?: string }) {
