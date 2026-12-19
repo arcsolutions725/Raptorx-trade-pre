@@ -41,6 +41,7 @@ import {
   type DexTokenSnapshot,
   detectTopTokensIntent,
   fetchTopBaseTokens,
+  SECTOR_LABEL,
 } from "@/lib/ai/tools/crypto";
 import {
   isTopPredictionMarketsIntent,
@@ -791,7 +792,10 @@ export async function POST(
 
           let topTokens: Awaited<ReturnType<typeof fetchTopBaseTokens>> = null;
           if (topTokensIntent) {
-            sendStatus("report", "Ranking Base tokens…");
+            sendStatus(
+              "report",
+              topTokensIntent.sector ? "Reading RexScreener and sorting tokens by sector…" : "Ranking Base tokens…",
+            );
             try {
               topTokens = await fetchTopBaseTokens(topTokensIntent);
             } catch (err) {
@@ -804,12 +808,24 @@ export async function POST(
             liquidity: "liquidity",
             gainers: "24h price gain",
             losers: "24h price drop",
+            movers: "24h price move",
             newest: "listing date (newest first)",
           };
+          const sectorName = topTokens?.sector ? SECTOR_LABEL[topTokens.sector] : "";
 
           const liveDataBlock = [
-            topTokens
-              ? `\n\nLive ranking of Base tokens by ${topTokensLabel[topTokens.metric]}, from the RaptorX screener just now (top ${topTokens.rows.length}). Answer with a ranked Markdown table of these tokens (Rank, Token, Price, the ranking metric, Market Cap, 24h Change), then 3-5 bullets on what stands out (stablecoins and wrapped majors vs organic demand, concentration, notable movers). Quote these numbers exactly:\n${JSON.stringify(topTokens.rows)}`
+            topTokens?.sector
+              ? `\n\n${sectorName} tokens on Base, from the RaptorX screener (RexScreener) just now: the ${topTokens.scanned} most traded Base tokens with at least $25K liquidity were each labelled by sector, and ${topTokens.inSector ?? 0} are ${sectorName.toLowerCase()} tokens. Ranked by ${topTokensLabel[topTokens.metric]}${topTokens.metric === "movers" ? `; only tokens with at least $10K of 24h volume` : ""}. ${
+                  topTokens.rows.length || topTokens.losers?.length
+                    ? `Answer with ${
+                        topTokens.metric === "movers"
+                          ? `a "### Gainers" table and a "### Losers" table (when one list is empty, skip that table and say in one line that no ${sectorName.toLowerCase()} token ${topTokens.rows.length ? "fell" : "rose"} in the last 24h)`
+                          : `one ranked table`
+                      } (Token, Price, 24h Change, 24h Volume, Market Cap, Liquidity, Age), then 3-5 bullets on what stands out (size of the moves vs liquidity, volume spikes, very new tokens, how the sector did overall). Talk only about these tokens and quote the numbers exactly. Changes are over 24 hours, the screener's window; if the question asked about another window, say the screener shows 24h.`
+                    : `None of them qualified right now. Say in one line that the ${sectorName.toLowerCase()} sector on Base is quiet on RexScreener in the last 24h, then show the biggest movers of the whole list instead (a "### Gainers" and a "### Losers" table with a Sector column, then 2-3 bullets). Quote the numbers exactly.`
+                }\n${JSON.stringify(topTokens.fallback ?? { gainers: topTokens.rows, losers: topTokens.losers })}`
+              : topTokens
+              ? `\n\nLive ranking of Base tokens by ${topTokensLabel[topTokens.metric]}, from the RaptorX screener just now (top ${topTokens.rows.length}${topTokens.losers ? ` gainers and ${topTokens.losers.length} losers` : ""}). Each row has a "sector" label (meme, ai_agent, major, stablecoin, rwa = tokenized stock, defi, other). Answer with a ranked Markdown table of these tokens (Rank, Token, Sector, Price, the ranking metric, Market Cap, 24h Change)${topTokens.losers ? ", one for gainers and one for losers" : ""}, then 3-5 bullets on what stands out (stablecoins, majors and tokenized stocks vs organic demand, concentration, notable movers). Quote these numbers exactly:\n${JSON.stringify(topTokens.losers ? { gainers: topTokens.rows, losers: topTokens.losers } : topTokens.rows)}`
               : topTokensIntent
                 ? `\n\nThe live Base token ranking couldn't be loaded right now. Give the best answer from your knowledge, with figures marked approximate, and suggest the RexScreener page for the live ranking.`
                 : "",

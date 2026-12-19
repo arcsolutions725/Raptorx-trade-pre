@@ -33,7 +33,8 @@ import {
 import type { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError, describeError } from "@/lib/http/apiError";
-import { calculateSwapPoints } from "@/lib/points/swapPoints";
+import { calculateProfitBonus, calculateSwapPoints } from "@/lib/points/swapPoints";
+import { applyTrade, replayTrades } from "@/lib/pnl/averageCost";
 import { roundPrice, roundUsd, tokenAmount } from "@/lib/pnl/present";
 import { baseClient, isNative, readBalances } from "./chain";
 import { ALLOWANCE_HOLDER, QUOTE_TTL_SECONDS, WETH_BASE, swapFeeConfig, type FeeConfig } from "./config";
@@ -415,6 +416,41 @@ function pendingTradeData(q: QuoteRow, txHash: Hex): Prisma.TradeUncheckedCreate
 }
 
 /** Upserts the trade row for this quote (safe against concurrent confirms). */
+/**
+ * What a sale realized, by the portfolio's average-cost rules: the user's earlier confirmed trades of the
+ * token are replayed, then this sale. Tokens not bought on RaptorX count for nothing, so they make no profit.
+ */
+async function saleProfit(
+  userId: string,
+  tradeId: string,
+  tokenAddress: string,
+  tokenAmountRaw: bigint,
+  valueUsd: number,
+): Promise<{ realizedPnlUsd: number; costOfSoldUsd: number }> {
+  if (tokenAmountRaw <= BigInt(0)) return { realizedPnlUsd: 0, costOfSoldUsd: 0 };
+  const rows: Pick<TradeRow, "side" | "tokenAmountRaw" | "valueUsd" | "confirmedAt" | "createdAt">[] =
+    await prisma.trade.findMany({
+      where: { userId, tokenAddress: tokenAddress.toLowerCase(), status: "CONFIRMED", id: { not: tradeId } },
+      orderBy: { createdAt: "asc" },
+      select: { side: true, tokenAmountRaw: true, valueUsd: true, confirmedAt: true, createdAt: true },
+    });
+  const before = replayTrades(
+    rows
+      .filter((r) => BigInt(r.tokenAmountRaw || "0") > BigInt(0))
+      .map((r) => ({
+        side: r.side === "BUY" ? ("buy" as const) : ("sell" as const),
+        tokenAmountRaw: BigInt(r.tokenAmountRaw),
+        valueUsd: Math.max(0, r.valueUsd ?? 0),
+        at: r.confirmedAt ?? r.createdAt,
+      })),
+  );
+  const after = applyTrade(before, { side: "sell", tokenAmountRaw, valueUsd: Math.max(0, valueUsd), at: new Date() });
+  return {
+    realizedPnlUsd: after.realizedPnlUsd - before.realizedPnlUsd,
+    costOfSoldUsd: before.costBasisUsd - after.costBasisUsd,
+  };
+}
+
 async function upsertPending(q: QuoteRow, txHash: Hex): Promise<TradeRow> {
   const data = pendingTradeData(q, txHash);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -528,7 +564,17 @@ export async function confirmSwap(userId: string, quoteId: string, txHash: Hex):
       const feeUsd = usdValue(BigInt(q.feeRaw), pending.payTokenDecimals, payPrice);
       // A trade whose on-chain amounts exceeded the quote (see tradedAmounts) earns no points.
       if (amounts.capped) console.warn(`[swap] trade ${pending.id}: on-chain amounts exceeded the quote; capped, no points`);
-      points = valueUsd == null || amounts.capped ? 0 : calculateSwapPoints(valueUsd);
+      if (valueUsd != null && !amounts.capped) {
+        points = calculateSwapPoints(valueUsd);
+        if (q.side === "SELL") {
+          try {
+            const sale = await saleProfit(userId, pending.id, q.tokenAddress, amounts.tokenAmountRaw, valueUsd);
+            points += calculateProfitBonus(sale.realizedPnlUsd, sale.costOfSoldUsd);
+          } catch (err) {
+            console.error(`[swap] trade ${pending.id}: profit bonus skipped:`, describeError(err));
+          }
+        }
+      }
       update = {
         status: "CONFIRMED",
         tokenAmountRaw: amounts.tokenAmountRaw.toString(),

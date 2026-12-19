@@ -18,6 +18,7 @@ import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { useSwap, type SwapStep } from "@/hooks/trading/useSwap";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { hrefForOrders } from "@/lib/appRoutes";
+import { PROFIT_POINTS_PER_USD, SWAP_POINTS_PER_USD, calculateSwapPoints } from "@/lib/points/swapPoints";
 import {
   PAY_TOKENS,
   SLIPPAGE,
@@ -313,7 +314,12 @@ function SwapForm({
             <p className="rx-small">Your trade was sent. It shows in your portfolio once Base confirms it.</p>
           )}
           {t && t.pointsAwarded > 0 ? (
-            <span className="rx-badge rx-badge--gold">+{t.pointsAwarded.toLocaleString("en-US")} points</span>
+            <span className="rx-badge rx-badge--gold">
+              +{t.pointsAwarded.toLocaleString("en-US")} points
+              {t.side === "sell" && t.pointsAwarded > calculateSwapPoints(t.valueUsd ?? 0)
+                ? `, incl. +${(t.pointsAwarded - calculateSwapPoints(t.valueUsd ?? 0)).toLocaleString("en-US")} profit bonus`
+                : ""}
+            </span>
           ) : null}
           <span className="swap__links">
             <a className="swap__link" href={swap.result.explorerUrl} target="_blank" rel="noopener noreferrer">
@@ -353,6 +359,8 @@ function SwapForm({
         : payEntry?.priceUsd == null
           ? null
           : Number(livePrice.buyAmount.amount) * payEntry.priceUsd;
+  // Same value the confirm uses: USD spent on a buy, received on a sell.
+  const tradePoints = calculateSwapPoints((side === "buy" ? spendUsd : receiveUsd) ?? 0);
   const noGas = signedIn && !!address && balances?.native.amount.raw === "0";
   const errorText = swap.error?.message ?? (swap.priceError && raw ? swap.priceError.message : null) ?? (signedIn ? (wallet.error?.message ?? null) : null);
 
@@ -653,6 +661,13 @@ function SwapForm({
                     <dd className="rx-num">{usd(feeUsd)}</dd>
                   </div>
                 ) : null}
+                <div title={`${SWAP_POINTS_PER_USD} points per $1 traded. Selling at a profit adds ${PROFIT_POINTS_PER_USD} points per $1 of profit.`}>
+                  <dt>Points</dt>
+                  <dd className="rx-num">
+                    ≈ +{tradePoints.toLocaleString("en-US")}
+                    {side === "sell" ? " + profit bonus" : ""}
+                  </dd>
+                </div>
                 {livePrice.fees.networkUsd != null ? (
                   <div>
                     <dt>Network fee</dt>

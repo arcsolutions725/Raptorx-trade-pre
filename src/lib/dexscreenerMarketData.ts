@@ -449,6 +449,58 @@ export async function applyDexMarketOverlay(
   opts?: { livePool?: LivePool; dexOnly?: boolean },
 ): Promise<any[]> {
   if (!items.length) return items;
+  return withNativeMarketCap(await overlayDexMarket(items, chain, opts));
+}
+
+/** Native ETH in Uniswap v4 pools: no token contract, so no supply and no market cap from DexScreener. */
+const NATIVE_ETH = new Set([
+  "0x0000000000000000000000000000000000000000",
+  "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+]);
+const ETH_SUPPLY_TTL_MS = 3_600_000;
+let ethSupply: { value: number; at: number } | null = null;
+let ethSupplyLoading: Promise<number | null> | null = null;
+
+/** ETH's circulating supply (CoinGecko market cap / price), cached for an hour. */
+async function getEthSupply(): Promise<number | null> {
+  if (ethSupply && Date.now() - ethSupply.at < ETH_SUPPLY_TTL_MS) return ethSupply.value;
+  ethSupplyLoading ??= (async () => {
+    try {
+      const res = await fetch(
+        "https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_market_cap=true",
+        { cache: "no-store", signal: AbortSignal.timeout(4_000), headers: { accept: "application/json" } },
+      );
+      const j: any = res.ok ? await res.json() : null;
+      const cap = num(j?.ethereum?.usd_market_cap);
+      const usd = num(j?.ethereum?.usd);
+      if (cap && usd) ethSupply = { value: cap / usd, at: Date.now() };
+    } catch {
+      /* keep the last value */
+    }
+    return ethSupply?.value ?? null;
+  })().finally(() => {
+    ethSupplyLoading = null;
+  });
+  return ethSupplyLoading;
+}
+
+/** Native ETH rows get ETH's market cap (supply × the row's price), the number every chain shares. */
+export async function withNativeMarketCap(items: any[]): Promise<any[]> {
+  if (!items.some((it) => NATIVE_ETH.has(String(it?.tokenAddress ?? "").toLowerCase()))) return items;
+  const supply = await getEthSupply();
+  if (!supply) return items;
+  return items.map((it) => {
+    if (!NATIVE_ETH.has(String(it?.tokenAddress ?? "").toLowerCase())) return it;
+    const price = num(it?.usdPrice);
+    return price && !(num(it?.marketCap) ?? 0) ? { ...it, marketCap: supply * price } : it;
+  });
+}
+
+async function overlayDexMarket(
+  items: any[],
+  chain: string,
+  opts?: { livePool?: LivePool; dexOnly?: boolean },
+): Promise<any[]> {
 
   const byAddress = await getDexMarketData(
     chain,

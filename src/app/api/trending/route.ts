@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { enrichWithCreation } from "@/lib/birdeyeTokenCreationInfo";
-import { applyDexMarketOverlay, getDexMarketData } from "@/lib/dexscreenerMarketData";
+import { applyDexMarketOverlay, getDexMarketData, withNativeMarketCap } from "@/lib/dexscreenerMarketData";
 import { shouldKeepTrendingToken } from "@/lib/trendingQuality";
 import { majorForQuery, realSearchTokens, searchOrder } from "@/lib/tokenSearchQuality";
 import { getMarkets, getTokenInfo } from "@/lib/trading/market";
@@ -1773,7 +1773,7 @@ async function geckoTerminalPage(args: {
   if (!tokens.length) return null;
   return trendingListJson({
     ...args,
-    items: tokens.slice(args.offset, args.offset + args.limit),
+    items: await withNativeMarketCap(tokens.slice(args.offset, args.offset + args.limit)),
     exhausted: args.offset + args.limit >= tokens.length,
     upstreamTotal: tokens.length,
   });
@@ -2052,7 +2052,7 @@ export async function POST(request: NextRequest) {
   const finalItems = (
     include_creation
       ? await applyLiveMarketData(deduped, chain, sort_by, sort_type)
-      : deduped
+      : await withNativeMarketCap(deduped)
   ).filter(shouldKeepTrendingToken);
 
   // Totals semantics:
