@@ -6,7 +6,11 @@ export const REPORT_IN_SHORT_RULE = `Start this section with one line that begin
   - what makes this token distinct (its actual product, narrative or community angle, from the data),
   - where it stands right now, with 1-2 concrete numbers (market cap, 24h move, volume or liquidity),
   - and the single biggest signal or risk (for example thin liquidity, a fresh launch, heavy selling, a strong community push).
-  Never write filler like "is a cryptocurrency project", "running on the Base blockchain", "trading under the ticker" or "a token on Base". Example of the shape only (the token and numbers are made up; use the real data): "**In short:** ZAP is the token of a Base AI-agent launchpad that ran 40% this week to a $3.6M market cap, but its $300K of liquidity means a few large sells can move it hard."`;
+  Never write filler like "is a cryptocurrency project", "running on the Base blockchain", "trading under the ticker" or "a token on Base", and never the contract address. Example of the shape only (the token and numbers are made up; use the real data): "**In short:** ZAP is the token of a Base AI-agent launchpad that ran 40% this week to a $3.6M market cap, but its $300K of liquidity means a few large sells can move it hard."`;
+
+/** An "In short" that says nothing: what the chain, ticker or contract is. */
+export const IN_SHORT_FILLER =
+  /\b(cryptocurrency|crypto|blockchain|digital asset) (project|token|asset)\b|\btrading under the (ticker|symbol)\b|\b(running|deployed|launched|built|operating) on (the )?base( blockchain| network| chain)?\b|\bcontract address\b|\b0x[a-f0-9]{40}\b/i;
 
 /** Writing rules every report prompt ends with, so new reports come out the way lib/reportClean.ts shows old ones. */
 export const REPORT_STYLE_RULES = `

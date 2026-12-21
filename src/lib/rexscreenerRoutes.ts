@@ -33,8 +33,12 @@ export const REX_SCREENER_ALL_HREF = "/base";
 /** The header logo (and the RexScreener tab) asked to leave a token and show this list. */
 let screenerListLeaveAt = 0;
 
+/** Window event for that click: the list drops Golden / Pump Reports and shows the main screener. */
+export const SCREENER_HOME_EVENT = "rx:screener-home";
+
 export function markScreenerListLeave(): void {
   screenerListLeaveAt = Date.now();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SCREENER_HOME_EVENT));
 }
 
 /** True for a short moment after that click, so the token page is not put back in the address bar. */

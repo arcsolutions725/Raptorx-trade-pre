@@ -27,7 +27,7 @@ const TH =
  * Tablets (768–1199px) pin nothing, so the header cells scroll with the rest there.
  */
 const TH_PINNED =
-  "relative z-[2] self-stretch translate-x-[var(--rx-hscroll,0px)] bg-[var(--rx-pin-head-bg,transparent)] md:max-[1200px]:translate-x-0 md:max-[1200px]:bg-transparent md:max-[1200px]:shadow-none";
+  "relative z-[2] self-stretch translate-x-[var(--rx-hscroll,0px)] bg-[var(--rx-pin-head-bg,transparent)] max-md:bg-[#0C0C0C] md:max-[1200px]:translate-x-0 md:max-[1200px]:bg-transparent md:max-[1200px]:shadow-none";
 
 function SortIcon({ dir }: { dir: SortDirection | "none" }) {
   return (

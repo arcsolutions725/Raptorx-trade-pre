@@ -58,6 +58,8 @@ type User = {
   xAvatarUrl?: string | null;
   xFollowers?: number | null;
   xSyncedAt?: string | null;
+  /** The picture the user uploaded (Account › Edit profile), shown before the X one. */
+  avatarUrl?: string | null;
 };
 
 interface RexHeaderProps {
@@ -713,10 +715,10 @@ export default function RexHeader({
                   aria-label="Account and referrals"
                   aria-haspopup="dialog"
                 >
-                  {currentUser?.xAvatarUrl ? (
-                    // the X profile picture (log in with X / Connect X)
+                  {currentUser?.avatarUrl || currentUser?.xAvatarUrl ? (
+                    // the user's own picture, else the X profile picture (log in with X / Connect X)
                     <Image
-                      src={currentUser.xAvatarUrl}
+                      src={(currentUser.avatarUrl || currentUser.xAvatarUrl)!}
                       alt=""
                       width={40}
                       height={40}
@@ -753,6 +755,7 @@ export default function RexHeader({
         initialTab={accountTab}
         onClose={() => setShowAccountModal(false)}
         currentUser={currentUser}
+        onUserChange={setCurrentUser}
         isLoadingUser={isLoadingUser}
         userError={userError}
         onRetryUser={() => void fetchUser()}

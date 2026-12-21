@@ -49,6 +49,9 @@
 .rx-swap .swap__menu .swap__tok-id { flex: 1 0 auto; }
 .rx-swap .swap__menu-bal { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--rx-text-2); }
 .rx-swap .swap__side:last-child .swap__menu { left: auto; }
+/* the user's own coins under ETH / USDC / WETH: the list scrolls when there are many */
+.rx-swap .swap__menu { max-height: min(360px, 60vh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffc000 #0a0908; }
+.rx-swap .swap__menu-group { padding: 10px 8px 4px; font-size: 10px; color: var(--rx-text-3); }
 
 /* ---------- you send ---------- */
 .rx-swap .swap__send { padding: 10px 12px; display: flex; flex-direction: column; }

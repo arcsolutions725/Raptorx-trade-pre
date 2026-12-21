@@ -32,8 +32,8 @@ import {
   ReportInShort,
   recentReportItems,
   reportCopyText,
-  reportInShort,
   reportReadMinutes,
+  useReportInShort,
 } from "@/app/(rexscreener)/_components/rexchat/fullReportUi";
 import {
   useNarrowReader,
@@ -120,7 +120,11 @@ export default function ReportPageView({
   // Golden Report team update (merged into the report like the sidebar does): only when there is a report to show
   const golden = useGoldenTeamUpdate(userId ? address : null, toDexChainSlug(chain) ?? chain);
   const { sections, preamble } = useReportSections(md, isBnb, golden);
-  const inShort = useMemo(() => (streaming ? null : reportInShort(sections)), [streaming, sections]);
+  const inShort = useReportInShort(sections, {
+    reportId: shown?.id ? String(shown.id) : null,
+    userId,
+    enabled: !streaming,
+  });
   const readMin = useMemo(() => (streaming ? null : reportReadMinutes(md)), [streaming, md]);
 
   let mode: Mode = "loading";

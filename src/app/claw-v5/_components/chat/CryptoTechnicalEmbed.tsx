@@ -81,17 +81,18 @@ const sanitizeSchema = {
 };
 
 const markdownComponents = {
+  // Claw answer titles (claw.css .claw-md-h2 gold gradient, .claw-md-h3 gold bar)
   h1: ({ ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-    <h1 {...props} />
+    <h1 className="claw-md-h2" {...props} />
   ),
   h2: ({ ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-    <h2 {...props} />
+    <h2 className="claw-md-h2" {...props} />
   ),
   h3: ({ ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-    <h3 {...props} />
+    <h3 className="claw-md-h3" {...props} />
   ),
   h4: ({ ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-    <h4 {...props} />
+    <h4 className="claw-md-h3" {...props} />
   ),
   h5: ({ ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
     <h5 {...props} />
@@ -103,7 +104,7 @@ const markdownComponents = {
     <p className="leading-relaxed my-2 break-words" {...props} />
   ),
   strong: ({ ...props }: React.HTMLAttributes<HTMLElement>) => (
-    <strong className="font-semibold" {...props} />
+    <strong className="claw-md-strong" {...props} />
   ),
   em: ({ ...props }: React.HTMLAttributes<HTMLElement>) => (
     <em className="italic opacity-90" {...props} />
@@ -1181,8 +1182,8 @@ function TechnicalReportEmbed({ payload }: { payload: any }) {
       <div className="space-y-8">
         {sections.map((s) => (
           <div key={s.id} id={s.id} className="scroll-mt-24">
-            <h2 className="text-[#ffc000] mb-4 flex items-center gap-3">
-              {displayReportSectionTitle(s.title)}
+            <h2 className="mb-4 flex items-center gap-3">
+              <span className="claw-md-h2 !m-0">{displayReportSectionTitle(s.title)}</span>
               <span>{getSectionIcon(s.title)}</span>
             </h2>
             <div className="space-y-3">
@@ -1232,8 +1233,8 @@ function TechnicalReportEmbed({ payload }: { payload: any }) {
           }
           return (
             <div key={i}>
-              <h2 className="text-[#ffc000] mb-4 flex items-center gap-3">
-                {title}
+              <h2 className="mb-4 flex items-center gap-3">
+                <span className="claw-md-h2 !m-0">{title}</span>
                 <span>{getSectionIcon(title)}</span>
               </h2>
               <div className="space-y-3">

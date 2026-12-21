@@ -24,7 +24,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import clsx from "clsx";
 import Link from "next/link";
-import { ArrowRight, Check, Clock, Copy, FileText, List, Share2, Wallet, X } from "lucide-react";
+import { ArrowRight, Check, Clock, Copy, FileText, List, Pencil, Share2, Wallet, X } from "lucide-react";
 import { TierBadge, tierOf } from "@/components/rewards/tiers";
 import { ACCOUNT_HUB, TRADE_HISTORY_HREF } from "@/lib/appRoutes";
 import { useXLogin } from "@/components/providers/XLoginProvider";
@@ -242,9 +242,9 @@ export function animalAvatarSrc(username: string): string {
   return `/images/avatars/${ANIMALS[h % ANIMALS.length]}.webp`;
 }
 
-/** The X profile picture when the account has one (log in with X / Connect X), else the animal avatar. */
-export function userAvatarSrc(user: { username: string; xAvatarUrl?: string | null }): string {
-  return user.xAvatarUrl || animalAvatarSrc(user.username);
+/** The picture the user uploaded, else their X profile picture (log in with X / Connect X), else the animal avatar. */
+export function userAvatarSrc(user: { username: string; avatarUrl?: string | null; xAvatarUrl?: string | null }): string {
+  return user.avatarUrl || user.xAvatarUrl || animalAvatarSrc(user.username);
 }
 
 /** "@handle · 5.2K followers" with the X mark, linking to the X profile. */
@@ -315,7 +315,9 @@ export function ProfileHero({
   points,
   rank,
   avatarUrl,
+  ownAvatarUrl,
   x,
+  onEdit,
 }: {
   username: string;
   points: number;
@@ -323,15 +325,24 @@ export function ProfileHero({
   rank?: number | null;
   /** The X profile picture; the animal avatar otherwise. */
   avatarUrl?: string | null;
+  /** The picture the user uploaded: shown before the X one. */
+  ownAvatarUrl?: string | null;
   /** The linked X account: handle and follower count (null while unknown). */
   x?: { username: string | null; followers: number | null } | null;
+  /** "Edit profile": name, picture and X account. */
+  onEdit?: () => void;
 }) {
   const tier = tierOf(points);
   return (
     <div className="ac-hero acct-in">
+      {onEdit ? (
+        <button type="button" className="rx-icon-btn rx-icon-btn--s ac-hero__edit" onClick={onEdit} aria-label="Edit profile" title="Edit profile">
+          <Pencil className="size-3.5" aria-hidden="true" />
+        </button>
+      ) : null}
       <span className="ac-av">
         <Image
-          src={userAvatarSrc({ username, xAvatarUrl: avatarUrl })}
+          src={userAvatarSrc({ username, avatarUrl: ownAvatarUrl, xAvatarUrl: avatarUrl })}
           alt=""
           width={84}
           height={84}

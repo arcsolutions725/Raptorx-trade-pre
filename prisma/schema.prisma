@@ -32,6 +32,11 @@ model User {
   /** Last time X data was refreshed: at most once a day per user. */
   xSyncedAt   DateTime?
 
+  /// The user's own profile picture (/api/user/avatar/<id>?v=<time>), shown before the X one; the image
+  /// is in UserAvatar so it never travels with the user row.
+  avatarUrl   String?
+  avatar      UserAvatar?
+
   // TEMP: make it optional and remove @unique for first push
   referralCode String? @unique
   referredBy   String? // FK to User.id
@@ -381,6 +386,17 @@ model SwapQuote {
   @@index([userId, createdAt])
   @@index([createdAt])
   @@map("swap_quotes")
+}
+
+/// A profile picture the user uploaded (cropped and resized in the browser: a small square WebP/PNG/JPEG).
+model UserAvatar {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Bytes
+  mime      String
+  updatedAt DateTime @updatedAt
+
+  @@map("user_avatars")
 }
 
 /// A swap made on RaptorX, recorded from the on-chain receipt (never from

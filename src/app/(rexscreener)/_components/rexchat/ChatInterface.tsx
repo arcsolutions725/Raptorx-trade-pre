@@ -59,8 +59,8 @@ import {
   ReportRail,
   recentReportItems,
   reportCopyText,
-  reportInShort,
   reportReadMinutes,
+  useReportInShort,
   useTokenChartAction,
 } from "./fullReportUi";
 import type {
@@ -482,11 +482,12 @@ export default function ChatInterface({
     );
   }, [reportMarkdownSource, isBNBToken, goldenPublic]);
 
-  /** "In short" (design report.html .report-takeaway): the opening of the report's own summary. */
-  const inShort = useMemo(
-    () => reportInShort(reportSectionsDisplay),
-    [reportSectionsDisplay],
-  );
+  /** "In short" (design report.html .report-takeaway): the report's own TL;DR line. */
+  const inShort = useReportInShort(reportSectionsDisplay, {
+    reportId: reportData?.id ? String(reportData.id) : null,
+    userId,
+    enabled: !(isRegenerating && isStreamForKey),
+  });
 
   /** "· N min read" next to Updated, from the report text. */
   const readMinutes = useMemo(

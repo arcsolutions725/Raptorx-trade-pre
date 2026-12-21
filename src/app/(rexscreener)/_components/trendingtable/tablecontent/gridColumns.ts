@@ -32,9 +32,11 @@ export const SCREENER_ORDER = {
  * sidebar open), only the slim token column on phones, nothing on tablets (768–1199px), where the
  * list scrolls as one piece so every column gets its full width. The pinned background only turns
  * opaque when the table actually overflows: the frame sets --rx-pin-bg / --rx-pin-shadow
- * (see tablecontent/index.tsx).
+ * (see tablecontent/index.tsx). Phones always overflow (the row is at least 962px), so there the
+ * token column is opaque without waiting for that measurement: the Golden / Pump Reports lists
+ * otherwise showed Mcap through the ticker while scrolling.
  */
 export const SCREENER_PIN_RANK =
   "max-md:hidden md:sticky md:left-0 z-[2] self-stretch bg-[var(--rx-pin-bg,transparent)] group-hover:bg-[var(--rx-pin-bg-hover,transparent)] md:max-[1200px]:static md:max-[1200px]:bg-transparent md:max-[1200px]:group-hover:bg-transparent";
 export const SCREENER_PIN_TOKEN =
-  "sticky left-0 md:left-[44px] z-[2] self-stretch bg-[var(--rx-pin-bg,transparent)] shadow-[var(--rx-pin-shadow,none)] group-hover:bg-[var(--rx-pin-bg-hover,transparent)] md:max-[1200px]:static md:max-[1200px]:bg-transparent md:max-[1200px]:group-hover:bg-transparent md:max-[1200px]:shadow-none";
+  "sticky left-0 md:left-[44px] z-[2] self-stretch bg-[var(--rx-pin-bg,transparent)] shadow-[var(--rx-pin-shadow,none)] group-hover:bg-[var(--rx-pin-bg-hover,transparent)] max-md:bg-[#0C0C0C] max-md:group-hover:bg-[#14110C] max-md:shadow-[inset_-1px_0_0_var(--rx-line),10px_0_14px_-12px_rgba(0,0,0,.9)] md:max-[1200px]:static md:max-[1200px]:bg-transparent md:max-[1200px]:group-hover:bg-transparent md:max-[1200px]:shadow-none";

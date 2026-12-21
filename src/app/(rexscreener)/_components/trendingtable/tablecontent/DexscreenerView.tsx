@@ -260,21 +260,22 @@ export default function DexscreenerView({
     retry: 1,
   });
   const base = isBaseFrame ? candlesQuery : probeQuery;
+  // A timeframe whose candles can't be read (GeckoTerminal refusing, our server without them) shows
+  // DexScreener's chart at that timeframe; it goes back to ours once they load (the query keeps polling).
   const useEmbed =
     !awaitingDexPair &&
     (!gtNet ||
       !chartPool ||
+      frameFailed ||
       ((isBaseFrame || frameEmpty) &&
         ((base.isError && !base.data?.length) || (base.isSuccess && base.data.length < 2))));
   /** A timeframe without candles keeps the chart's place and says so. */
   const frameNote =
     useEmbed || isBaseFrame
       ? null
-      : frameFailed
-        ? `The ${frame.id} chart is busy right now. It tries again by itself, or pick another timeframe.`
-        : frameEmpty && base.isSuccess
-          ? `Not enough trades for ${frame.id} candles yet. Pick a longer timeframe.`
-          : null;
+      : frameEmpty && base.isSuccess
+        ? `Not enough trades for ${frame.id} candles yet. Pick a longer timeframe.`
+        : null;
   const chartLoading = !useEmbed && !frameNote && (awaitingDexPair || (candles?.length ?? 0) < 2);
   const showTrades = !useEmbed && Boolean(gtNet && chartPool);
 

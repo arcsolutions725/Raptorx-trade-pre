@@ -57,7 +57,7 @@ import {
   applyScreenerRowRichCache,
   mergeScreenerTokenMarket,
 } from "@/utils/screenerRowMerge";
-import { hrefForScreenerChain, isBaseToken } from "@/lib/rexscreenerRoutes";
+import { SCREENER_HOME_EVENT, hrefForScreenerChain, isBaseToken } from "@/lib/rexscreenerRoutes";
 import {
   REX_SCREENER_REPORTS_EVENT,
   REX_SCREENER_REPORTS_PARAM,
@@ -1990,6 +1990,11 @@ export function TrendingTableContent({
     setGoldenReportsOnly(false);
     setPumpReportsOnly(false);
   }, []);
+
+  useEffect(() => {
+    window.addEventListener(SCREENER_HOME_EVENT, leaveReports);
+    return () => window.removeEventListener(SCREENER_HOME_EVENT, leaveReports);
+  }, [leaveReports]);
 
   const handleScreenerChainNavigate = useCallback(
     (chain: Chain) => {

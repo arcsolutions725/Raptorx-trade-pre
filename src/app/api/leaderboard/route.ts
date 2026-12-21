@@ -15,6 +15,8 @@ export type LeaderboardEntry = {
     description: string;
   };
   x: LeaderboardX | null;
+  /** The picture the trader uploaded (shown before the X one). */
+  avatarUrl: string | null;
 };
 
 /** The signed-in user's own place (`?userId=`), even when it is not on the requested page. */
@@ -24,11 +26,12 @@ export type LeaderboardMe = {
   points: number;
   rank: number;
   x: LeaderboardX | null;
+  avatarUrl: string | null;
   /** The trader one place above, for "N points behind X". */
   above: { username: string; points: number } | null;
 };
 
-const X_FIELDS = { xUserId: true, xUsername: true, xAvatarUrl: true, xFollowers: true } as const;
+const X_FIELDS = { xUserId: true, xUsername: true, xAvatarUrl: true, xFollowers: true, avatarUrl: true } as const;
 
 function xOf(u: { xUserId: string | null; xUsername: string | null; xAvatarUrl: string | null; xFollowers: number | null }): LeaderboardX | null {
   return u.xUserId ? { username: u.xUsername, followers: u.xFollowers, avatarUrl: u.xAvatarUrl } : null;
@@ -102,6 +105,7 @@ export async function GET(request: NextRequest) {
         rank,
         badge: getBadgeForPoints(user.points),
         x: xOf(user),
+        avatarUrl: user.avatarUrl,
       };
     });
 
@@ -132,7 +136,7 @@ export async function GET(request: NextRequest) {
                 skip: rank - 2,
               })
             : null;
-        me = { id: u.id, username: u.username, points: u.points, rank, x: xOf(u), above };
+        me = { id: u.id, username: u.username, points: u.points, rank, x: xOf(u), avatarUrl: u.avatarUrl, above };
       }
     }
 

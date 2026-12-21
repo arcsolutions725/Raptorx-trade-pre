@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import copy from "copy-to-clipboard";
 import { displayReportSectionTitle, type RexReportSection } from "@/lib/reportToc";
+import { IN_SHORT_FILLER } from "@/lib/reportStyle";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import {
@@ -81,9 +82,8 @@ function firstSentences(text: string): string {
   return `${(sp > 200 ? clip.slice(0, sp) : clip).replace(/[\s,;:–-]+$/, "")}…`;
 }
 
-/** "X is a cryptocurrency project running on the Base blockchain, trading under the ticker X." says nothing. */
-const GENERIC_OPENING =
-  /\b(cryptocurrency|crypto|blockchain|digital asset) (project|token|asset)\b|\btrading under the (ticker|symbol)\b|\b(running|deployed|launched|built|operating) on (the )?base( blockchain| network| chain)?\b/i;
+/** "X is a cryptocurrency project running on Base." or "The contract address is 0x…" says nothing. */
+const GENERIC_OPENING = IN_SHORT_FILLER;
 
 /** Reports from before the "**In short:**" line: skip filler opening sentences. */
 function dropGenericOpening(text: string): string {
@@ -102,17 +102,24 @@ function dropGenericOpening(text: string): string {
  * line only (no headings, bullets, tables or "**Label:** value" fact lines).
  */
 export function reportInShort(sections: RexReportSection[]): string | null {
-  // The generator's own TL;DR line (lib/reportStyle.ts REPORT_IN_SHORT_RULE), when the report has one.
+  return savedInShort(sections) ?? excerptInShort(sections);
+}
+
+/** The report's own "**In short:**" line (lib/reportStyle.ts REPORT_IN_SHORT_RULE), when it has one. */
+export function savedInShort(sections: RexReportSection[]): string | null {
   const own = sections.find((s) => s.inShort)?.inShort;
-  if (own) {
-    const text = stripReportMarkdown(own);
-    if (text.length >= 20) return text.length <= 420 ? text : `${text.slice(0, text.lastIndexOf(" ", 420))}…`;
-  }
+  if (!own) return null;
+  const text = stripReportMarkdown(own);
+  if (text.length < 20) return null;
+  return text.length <= 420 ? text : `${text.slice(0, text.lastIndexOf(" ", 420))}…`;
+}
+
+/** Older reports: a sentence from the report's summary, never a filler one (null when all are). */
+function excerptInShort(sections: RexReportSection[]): string | null {
   const src =
     sections.find((s) => SUMMARY_TITLE.test(s.title)) ??
     sections.find((s) => WHAT_IT_IS.test(s.title));
   if (!src) return null;
-  let generic: string | null = null;
   for (const raw of src.body) {
     const line = raw.trim();
     if (!line || /^(#{1,6}\s|\||!\[|[-*+]\s|\d+\.\s|>)/.test(line)) continue;
@@ -120,14 +127,59 @@ export function reportInShort(sections: RexReportSection[]): string | null {
     const text = dropGenericOpening(stripReportMarkdown(line));
     if (text.length < 40) continue;
     const short = firstSentences(text);
-    // a paragraph that is only filler: try the next one, keep this as the last resort
-    if (GENERIC_OPENING.test(short)) {
-      generic ??= short;
-      continue;
-    }
-    return short;
+    // a paragraph that is only filler: try the next one
+    if (!GENERIC_OPENING.test(short)) return short;
   }
-  return generic;
+  return null;
+}
+
+/** Reports asked for an "In short" this session (one request each; the server saves the line). */
+const inShortRequests = new Map<string, Promise<string | null>>();
+
+function requestInShort(reportId: string, userId: string): Promise<string | null> {
+  let req = inShortRequests.get(reportId);
+  if (!req) {
+    req = fetch(`/api/reports/${encodeURIComponent(reportId)}/in-short`, {
+      method: "POST",
+      headers: { "x-user-id": userId },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { inShort?: unknown } | null) => (typeof j?.inShort === "string" && j.inShort.trim() ? j.inShort.trim() : null))
+      .catch(() => null);
+    inShortRequests.set(reportId, req);
+  }
+  return req;
+}
+
+/**
+ * "In short" for the report on screen: its own saved line; for older reports, one Claw writes once
+ * (POST /api/reports/[id]/in-short, saved into the report). While that is on its way nothing shows;
+ * if it can't be written, a non-filler sentence from the report, else nothing.
+ */
+export function useReportInShort(
+  sections: RexReportSection[],
+  opts: { reportId?: string | null; userId?: string | null; enabled?: boolean },
+): string | null {
+  const saved = useMemo(() => savedInShort(sections), [sections]);
+  const excerpt = useMemo(() => (saved ? null : excerptInShort(sections)), [saved, sections]);
+  const { reportId, userId, enabled = true } = opts;
+  const ask = enabled && !saved && !!reportId && !!userId && sections.length > 0;
+  const [written, setWritten] = useState<{ id: string; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    void requestInShort(reportId!, userId!).then((text) => {
+      if (live) setWritten({ id: reportId!, text });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ask, reportId, userId]);
+  if (!enabled) return null;
+  if (saved) return saved;
+  if (!ask) return excerpt;
+  if (written?.id !== reportId) return null;
+  return written.text ?? excerpt;
 }
 
 /** "Copy report": the report as markdown — title, when it was generated, then every visible section. */

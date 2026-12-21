@@ -23,6 +23,7 @@ import RexHeader from "@/components/ui/layout/Header";
 import TechnicalIndicators from "@/app/(rexscreener)/_components/technicalindicators/TechnicalIndicators";
 import { useTechnicalAnalysis } from "@/hooks/useTechnicalAnalysis";
 import { RexScreenerStreamingReport } from "@/app/(rexscreener)/_components/rexchat/RexScreenerStreamingReport";
+import { renderScreenerReportMarkdown } from "@/app/(rexscreener)/_components/rexchat/rexPilotReportMarkdown";
 import { useReportGenStatus } from "@/lib/storage/reportGenStore";
 import {
   ClawIco,
@@ -199,7 +200,22 @@ export function GenerateRexscreenerReport({
   /** Generate Report failed (the pane's intro says so under the button). */
   const [genError, setGenError] = useState<string | null>(null);
 
-  const sanitizeAnalysis = (text?: string) => (text ?? "").replace(/[#*]/g, "");
+  /**
+   * The technical analysis as the Intelligence Report shows its text (rexPilotReportMarkdown): "# Title" and
+   * "## Section" become gold gradient titles, "####" and bold-only lines ("**Overview**") sub-headings.
+   */
+  const sanitizeAnalysis = (text?: string) =>
+    renderScreenerReportMarkdown(
+      (text ?? "")
+        .split("\n")
+        .map((line) => {
+          if (/^#\s/.test(line)) return `## ${line.slice(2).trim()}`;
+          if (/^#{4,6}\s/.test(line)) return `### ${line.replace(/^#+\s+/, "").trim()}`;
+          const bold = line.match(/^\s*\*\*([^*]{2,80}?):?\*\*:?\s*$/);
+          return bold ? `### ${bold[1].trim()}` : line;
+        })
+        .join("\n"),
+    );
 
   /** What the panes show: a phone sheet always shows its own pane expanded (the other one is hidden). */
   const swapHidden = sheetPane === "exchange" ? false : swapMinimized;

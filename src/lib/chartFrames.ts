@@ -211,7 +211,13 @@ export async function fetchFrameCandles(
         { unit: s.unit, aggregate: s.aggregate, limit: whole ? 400 : 1000 },
         signal,
       );
-      return whole ? list : mergeCandles(list, s.step);
+      const candles = whole ? list : mergeCandles(list, s.step);
+      // pools it barely covers (new coins, some Uniswap v4 pools): our server may have more
+      if (candles.length < 2 && ownType) {
+        const own = await fetchOwnCandles(token, ownType, signal);
+        if (own.length > candles.length) return own;
+      }
+      return candles;
     } catch (err) {
       if (signal?.aborted) throw err;
       return fromServer(err);

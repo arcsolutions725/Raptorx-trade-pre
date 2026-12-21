@@ -21,12 +21,15 @@ import { hrefForOrders } from "@/lib/appRoutes";
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { PROFIT_MIN_RETURN_PCT, SWAP_POINTS_MIN_USD, calculateSwapPoints } from "@/lib/points/swapPoints";
 import {
+  NATIVE_ETH_ADDRESS,
   PAY_TOKENS,
   SLIPPAGE,
   explorerTxUrl,
   findPayToken,
   type PayTokenSymbol,
+  type SwapPrice,
   type TokenAmount,
+  type TokenInfo,
 } from "@/lib/contracts/trading";
 import { PositionStrip } from "./PositionStrip";
 import { TokenMark, shortAddress, shortAmount as short, usdText as usd } from "./tradeUi";
@@ -73,6 +76,8 @@ function toRaw(text: string, decimals: number | null): string | null {
     return null;
   }
 }
+
+const coinLogo = (t: TokenInfo) => t.logoUrl || dexScreenerTokenImageUrl("base", t.address) || null;
 
 const pctOf = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
 
@@ -154,31 +159,163 @@ function SwapForm({
   const [showSettings, setShowSettings] = useState(false);
   const [payMenu, setPayMenu] = useState(false);
   const [riskAccepted, setRiskAccepted] = useState(false);
+  /** A coin the wallet holds, picked to pay with on a buy (instead of ETH / USDC / WETH). */
+  const [payWith, setPayWith] = useState<TokenInfo | null>(null);
   const payRef = useRef<HTMLDivElement>(null);
 
   // without a token there is nothing to trade: no wallet calls either
   const wallet = useTradingWallet({ token: address, enabled: !!address });
   const payToken = PAY_TOKENS[pay];
   const balances = wallet.balances;
-  const payEntry = !balances
-    ? null
-    : pay === "ETH"
-      ? balances.native
-      : (balances.tokens.find((t) => t.token.address.toLowerCase() === payToken.address.toLowerCase()) ?? null);
-  const held = address ? (balances?.tokens.find((t) => t.token.address.toLowerCase() === address.toLowerCase()) ?? null) : null;
+  const sameAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const entryOf = (a: string) => balances?.tokens.find((t) => sameAddr(t.token.address, a)) ?? null;
+  /** Buying with a held coin: it is sold for ETH, then that ETH buys the token (two swaps, one button). */
+  const via = side === "buy" && payWith && address && !sameAddr(payWith.address, address) ? payWith : null;
+  const payEntry = !balances ? null : via ? entryOf(via.address) : pay === "ETH" ? balances.native : entryOf(payToken.address);
+  const held = address ? entryOf(address) : null;
+  /** Coins bought on RaptorX that are still in the wallet: they can pay for a buy too. */
+  const heldCoins =
+    side === "buy" && balances
+      ? balances.tokens.filter(
+          (t) => !findPayToken(t.token.address) && t.amount.raw !== "0" && (!address || !sameAddr(t.token.address, address)),
+        )
+      : [];
   const spendEntry = side === "buy" ? payEntry : held;
   const spendBalance: TokenAmount | null = spendEntry?.amount ?? null;
-  const spendDecimals = side === "buy" ? payToken.decimals : (held?.amount.decimals ?? null);
+  const spendDecimals = side === "buy" ? (via ? via.decimals : payToken.decimals) : (held?.amount.decimals ?? null);
   const raw = toRaw(text, spendDecimals);
 
-  const swap = useSwap(
-    { side, token: address ?? "", payToken: payToken.address, amount: address ? raw : null, slippageBps: slippage ?? undefined },
-    { enabled: !!wallet.activeAddress && !!address },
+  const live = !!wallet.activeAddress && !!address;
+  const slip = slippage ?? undefined;
+  const direct = useSwap(
+    { side, token: address ?? "", payToken: payToken.address, amount: address && !via ? raw : null, slippageBps: slip },
+    { enabled: live && !via },
   );
+  // paying with a held coin: sell it for ETH, then buy with the ETH it brought
+  const sellLeg = useSwap(
+    { side: "sell", token: via?.address ?? "", payToken: NATIVE_ETH_ADDRESS, amount: via ? raw : null, slippageBps: slip },
+    { enabled: live && !!via },
+  );
+  const [buyAmount, setBuyAmount] = useState<string | null>(null);
+  const [buyDue, setBuyDue] = useState(false);
+  const [viaPhase, setViaPhase] = useState<"idle" | "selling" | "buying" | "bought" | "stopped">("idle");
+  const buyLeg = useSwap(
+    {
+      side: "buy",
+      token: address ?? "",
+      payToken: NATIVE_ETH_ADDRESS,
+      amount: via ? (buyAmount ?? sellLeg.price?.buyAmount.raw ?? null) : null,
+      slippageBps: slip,
+    },
+    { enabled: live && !!via },
+  );
+  // the buy runs on the render that has the ETH amount the sale brought in
+  const runBuy = buyLeg.execute;
+  useEffect(() => {
+    if (!buyDue) return;
+    setBuyDue(false);
+    void runBuy().then((res) => setViaPhase(res ? "bought" : "stopped"));
+  }, [buyDue, runBuy]);
+
+  const runVia = async () => {
+    const ethBefore = BigInt(balances?.native.amount.raw ?? "0");
+    setViaPhase("selling");
+    const res = await sellLeg.execute();
+    const sold = res?.status === "confirmed" ? res.trade : null;
+    if (!sold) {
+      setViaPhase("idle");
+      return;
+    }
+    let eth = BigInt(sold.payAmount.raw);
+    // a wallet with next to no ETH pays the buy's network fee out of what the sale brought in
+    if (ethBefore < GAS_RESERVE_WEI && eth > GAS_RESERVE_WEI * BigInt(2)) eth -= GAS_RESERVE_WEI;
+    setBuyAmount(eth.toString());
+    setBuyDue(true);
+    setViaPhase("buying");
+  };
+
+  const sold = sellLeg.trade;
+  const viaError =
+    viaPhase === "idle"
+      ? sellLeg.error
+      : (viaPhase === "stopped" || viaPhase === "bought") && sold && (buyLeg.error || viaPhase === "stopped")
+        ? new Error(
+            `Your ${short(sold.tokenAmount.amount)} ${sold.token.symbol} was sold for ${short(sold.payAmount.amount)} ETH, but the buy ${
+              buyLeg.error ? `didn't go through: ${buyLeg.error.message.replace(/\.$/, "")}` : "was cancelled"
+            }. The ETH is in your wallet.`,
+          )
+        : null;
+  const viaStep: SwapStep =
+    viaPhase === "selling"
+      ? sellLeg.busy
+        ? sellLeg.step
+        : "quoting"
+      : viaPhase === "buying"
+        ? buyLeg.busy
+          ? buyLeg.step
+          : "quoting"
+        : viaPhase === "bought"
+          ? buyLeg.step
+          : viaPhase === "stopped" || sellLeg.step === "error"
+            ? "error"
+            : "idle";
+  const viaPrice = useMemo((): SwapPrice | null => {
+    const a = sellLeg.price;
+    const b = buyLeg.price;
+    if (!a || !b) return null;
+    const spent = Number(a.sellAmount.amount);
+    const impact =
+      a.priceImpactBps != null && b.priceImpactBps != null
+        ? Math.round((1 - (1 - a.priceImpactBps / 10_000) * (1 - b.priceImpactBps / 10_000)) * 10_000)
+        : null;
+    return {
+      ...b,
+      sellToken: a.sellToken,
+      sellAmount: a.sellAmount,
+      rate:
+        spent > 0
+          ? (Number(b.buyAmount.amount) / spent).toLocaleString("en-US", { useGrouping: false, maximumSignificantDigits: 6 })
+          : "0",
+      priceImpactBps: impact,
+      route: a.route && b.route ? { path: [...a.route.path, ...b.route.path.slice(1)], sources: Array.from(new Set([...a.route.sources, ...b.route.sources])) } : null,
+      fees: {
+        platform: null,
+        router: null,
+        networkWei: null,
+        networkUsd: a.fees.networkUsd != null && b.fees.networkUsd != null ? a.fees.networkUsd + b.fees.networkUsd : null,
+      },
+      approval: a.approval,
+      balance: a.balance,
+    };
+  }, [sellLeg.price, buyLeg.price]);
+  const swap = via
+    ? {
+        price: viaPrice,
+        priceLoading: sellLeg.priceLoading || buyLeg.priceLoading,
+        priceError: sellLeg.priceError ?? buyLeg.priceError,
+        step: viaStep,
+        busy: viaPhase === "selling" || viaPhase === "buying",
+        error: viaError,
+        result: viaPhase === "bought" ? buyLeg.result : null,
+        trade: viaPhase === "bought" ? buyLeg.trade : null,
+        txHash: viaPhase === "idle" ? sellLeg.txHash : buyLeg.txHash,
+        execute: runVia,
+        reset: () => {
+          sellLeg.reset();
+          buyLeg.reset();
+          setBuyAmount(null);
+          setBuyDue(false);
+          setViaPhase("idle");
+        },
+      }
+    : direct;
   const { price, step, busy } = swap;
+  /** Fees of every swap in the trade (both of them when paying with a held coin), in USD. */
+  const priceFees = via ? [sellLeg.price, buyLeg.price] : [price];
 
   const symbol = symbolHint || held?.token.symbol || (side === "buy" ? price?.buyToken.symbol : price?.sellToken.symbol) || (address ? "Token" : "Select");
-  const spendSymbol = side === "buy" ? payToken.symbol : symbol;
+  const paySymbol = via ? via.symbol : pay;
+  const spendSymbol = side === "buy" ? (via ? via.symbol : payToken.symbol) : symbol;
   const receiveSymbol = side === "buy" ? symbol : payToken.symbol;
   const overBalance = !!raw && !!spendBalance && BigInt(raw) > BigInt(spendBalance.raw);
   const livePrice = raw ? price : null;
@@ -194,7 +331,7 @@ function SwapForm({
     if (step === "error") reset();
     // Only clear an old error when the user changes the trade.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [side, pay, text, slippage]);
+  }, [side, pay, payWith, text, slippage]);
 
   // ETH / USDC menu: close on outside click and Esc
   useEffect(() => {
@@ -233,7 +370,7 @@ function SwapForm({
   const setFraction = (pct: number) => {
     if (!spendBalance) return;
     let amount = (BigInt(spendBalance.raw) * BigInt(pct)) / BigInt(100);
-    if (side === "buy" && pay === "ETH") {
+    if (side === "buy" && pay === "ETH" && !via) {
       const max = BigInt(spendBalance.raw) - GAS_RESERVE_WEI;
       if (amount > max) amount = max > BigInt(0) ? max : BigInt(0);
     }
@@ -314,9 +451,14 @@ function SwapForm({
           ) : (
             <p className="rx-small">Your trade was sent. It shows in your portfolio once Base confirms it.</p>
           )}
-          {t && t.pointsAwarded > 0 ? (
+          {via && sold && t && !pending ? (
+            <p className="rx-small rx-num">
+              Paid with {short(sold.tokenAmount.amount)} {sold.token.symbol} (sold for {short(sold.payAmount.amount)} ETH)
+            </p>
+          ) : null}
+          {t && t.pointsAwarded + (via ? (sold?.pointsAwarded ?? 0) : 0) > 0 ? (
             <span className="rx-badge rx-badge--gold">
-              +{t.pointsAwarded.toLocaleString("en-US")} points
+              +{(t.pointsAwarded + (via ? (sold?.pointsAwarded ?? 0) : 0)).toLocaleString("en-US")} points
               {t.side === "sell" && t.pointsAwarded > calculateSwapPoints(t.valueUsd ?? 0)
                 ? " (doubled: sold at 10%+ profit)"
                 : ""}
@@ -347,8 +489,8 @@ function SwapForm({
     );
   }
 
-  const fees = livePrice?.fees;
-  const feeUsd = fees && (fees.platform || fees.router) ? (fees.platform?.valueUsd ?? 0) + (fees.router?.valueUsd ?? 0) : null;
+  const charged = livePrice ? priceFees.flatMap((p) => (p ? [p.fees.platform, p.fees.router] : [])).filter((f) => f != null) : [];
+  const feeUsd = charged.length ? charged.reduce((sum, f) => sum + (f.valueUsd ?? 0), 0) : null;
   const spendUsd = raw && spendEntry?.priceUsd != null && spendDecimals != null ? Number(formatUnits(BigInt(raw), spendDecimals)) * spendEntry.priceUsd : null;
   const receiveUsd =
     livePrice == null
@@ -361,7 +503,8 @@ function SwapForm({
           ? null
           : Number(livePrice.buyAmount.amount) * payEntry.priceUsd;
   // Same value the confirm uses: USD spent on a buy, received on a sell.
-  const tradePoints = calculateSwapPoints((side === "buy" ? spendUsd : receiveUsd) ?? 0);
+  // paying with a held coin is a sale and a buy of about the same size: each earns its points
+  const tradePoints = calculateSwapPoints((side === "buy" ? spendUsd : receiveUsd) ?? 0) * (via ? 2 : 1);
   const noGas = signedIn && !!address && balances?.native.amount.raw === "0";
   const errorText = swap.error?.message ?? (swap.priceError && raw ? swap.priceError.message : null) ?? (signedIn ? (wallet.error?.message ?? null) : null);
 
@@ -373,14 +516,14 @@ function SwapForm({
         className="swap__tok"
         aria-haspopup="listbox"
         aria-expanded={payMenu}
-        aria-label={`${side === "buy" ? "Pay with" : "Receive"} ${pay} on Base, change`}
+        aria-label={`${side === "buy" ? "Pay with" : "Receive"} ${paySymbol} on Base, change`}
         disabled={busy}
         onClick={() => setPayMenu((v) => !v)}
       >
-        <TokenMark className="swap__logo" symbol={pay} logo={PAY_LOGO[pay]} />
+        <TokenMark className="swap__logo" symbol={paySymbol} logo={via ? coinLogo(via) : PAY_LOGO[pay]} />
         <span className="swap__tok-id">
           <b>
-            {pay}
+            {paySymbol}
             <ChevronDown className="size-3.5" aria-hidden="true" />
           </b>
           <span>Base</span>
@@ -389,18 +532,20 @@ function SwapForm({
       {payMenu ? (
         <ul className="rx-raised swap__menu" role="listbox" aria-label={side === "buy" ? "Pay with" : "Receive"}>
           {(Object.keys(PAY_TOKENS) as PayTokenSymbol[]).map((p) => {
-            const bal = p === "ETH" ? balances?.native : balances?.tokens.find((t) => t.token.address.toLowerCase() === PAY_TOKENS[p].address.toLowerCase());
+            const bal = p === "ETH" ? balances?.native : entryOf(PAY_TOKENS[p].address);
+            const on = p === pay && !via;
             return (
               <li key={p} role="none">
                 <button
                   type="button"
                   role="option"
-                  aria-selected={p === pay}
-                  className={`swap__menu-item${p === pay ? " is-active" : ""}`}
+                  aria-selected={on}
+                  className={`swap__menu-item${on ? " is-active" : ""}`}
                   onClick={() => {
                     setPayMenu(false);
-                    if (p === pay) return;
+                    if (on) return;
                     setPay(p);
+                    setPayWith(null);
                     if (side === "buy") setText("");
                   }}
                 >
@@ -410,6 +555,38 @@ function SwapForm({
                     <span>{PAY_TOKENS[p].name}</span>
                   </span>
                   {bal ? <span className="rx-num swap__menu-bal">{short(bal.amount.amount)}</span> : null}
+                </button>
+              </li>
+            );
+          })}
+          {heldCoins.length ? (
+            <li role="presentation" className="rx-eyebrow swap__menu-group">
+              Your coins
+            </li>
+          ) : null}
+          {heldCoins.map((t) => {
+            const on = !!via && sameAddr(via.address, t.token.address);
+            return (
+              <li key={t.token.address} role="none">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  className={`swap__menu-item${on ? " is-active" : ""}`}
+                  title={`Pays by selling ${t.token.symbol} for ETH, then buying with it (two swaps)`}
+                  onClick={() => {
+                    setPayMenu(false);
+                    if (on) return;
+                    setPayWith(t.token);
+                    setText("");
+                  }}
+                >
+                  <TokenMark className="swap__logo" symbol={t.token.symbol} logo={coinLogo(t.token)} />
+                  <span className="swap__tok-id">
+                    <b>{t.token.symbol}</b>
+                    <span>{t.token.name}</span>
+                  </span>
+                  <span className="rx-num swap__menu-bal">{short(t.amount.amount)}</span>
                 </button>
               </li>
             );
@@ -667,6 +844,7 @@ function SwapForm({
                   <dd className="rx-num">
                     {tradePoints > 0 ? `≈ +${tradePoints.toLocaleString("en-US")}` : `From $${SWAP_POINTS_MIN_USD}`}
                     {side === "sell" && tradePoints > 0 ? ` (2× at ${PROFIT_MIN_RETURN_PCT}%+ profit)` : ""}
+                    {via && tradePoints > 0 ? " (sale + buy)" : ""}
                   </dd>
                 </div>
                 {livePrice.fees.networkUsd != null ? (

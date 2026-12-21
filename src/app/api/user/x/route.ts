@@ -30,14 +30,18 @@ const CLEARED = {
   xSyncedAt: null,
 } as const;
 
-/** The Privy user behind this request: from the identity token when sent (no Privy API call), else by id. */
-async function privyUserFor(request: Request, privyId: string): Promise<PrivyUser> {
+/**
+ * The Privy user behind this request: from the identity token when sent (no Privy API call), else by id.
+ * `linkedX`: the X account the RaptorX row holds. A token naming another one (a new link, or one disconnected
+ * a moment ago that an older token still lists) is checked with Privy before it is believed.
+ */
+async function privyUserFor(request: Request, privyId: string, linkedX: string | null): Promise<PrivyUser> {
   const privy = getPrivyClient();
   const idToken = request.headers.get("x-privy-id-token")?.trim();
   if (idToken) {
     try {
       const u = await privy.getUser({ idToken });
-      if (u.id === privyId) return u;
+      if (u.id === privyId && (u.twitter?.subject ?? null) === linkedX) return u;
     } catch {
       /* identity tokens off in the Privy dashboard, or expired: look the user up instead */
     }
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
     const { user, privyId } = await requireUser(request);
     rateLimit(`x-sync:${privyId}`, 10, 60_000);
 
-    const privyUser = await privyUserFor(request, privyId);
+    const privyUser = await privyUserFor(request, privyId, user.xUserId);
     const tw = privyUser.twitter;
 
     // no X account in Privy (never linked, or removed): nothing to show

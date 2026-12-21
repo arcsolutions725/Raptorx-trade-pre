@@ -42,16 +42,18 @@ function TierAvatar({
   size,
   decorative,
   x,
+  avatarUrl,
 }: {
   username: string;
   points: number;
   size: number;
   decorative?: boolean;
   x?: LeaderboardX | null;
+  avatarUrl?: string | null;
 }) {
   return (
     <span className="rw-av" style={{ width: size, height: size }}>
-      <Image src={userAvatarSrc({ username, xAvatarUrl: x?.avatarUrl })} alt="" width={size} height={size} />
+      <Image src={userAvatarSrc({ username, avatarUrl, xAvatarUrl: x?.avatarUrl })} alt="" width={size} height={size} />
       <TierBadge tier={tierOf(points)} size={Math.round(size * 0.42)} decorative={decorative} />
     </span>
   );
@@ -74,7 +76,7 @@ function XLine({ username, x, className }: { username: string; x?: LeaderboardX 
 
 type PodiumUser = Pick<
   LeaderboardEntry,
-  "id" | "username" | "points" | "rank" | "x"
+  "id" | "username" | "points" | "rank" | "x" | "avatarUrl"
 >;
 
 function PodiumSpot({
@@ -96,7 +98,7 @@ function PodiumSpot({
         {user ? (
           <>
             <Image
-              src={userAvatarSrc({ username: user.username, xAvatarUrl: user.x?.avatarUrl })}
+              src={userAvatarSrc({ username: user.username, avatarUrl: user.avatarUrl, xAvatarUrl: user.x?.avatarUrl })}
               alt=""
               width={size}
               height={size}
@@ -142,7 +144,7 @@ function LeaderboardRow({
     >
       <span className="lb-row__r">{user.rank}</span>
       <span className="lb-row__u">
-        <TierAvatar username={user.username} points={user.points} size={34} x={user.x} />
+        <TierAvatar username={user.username} points={user.points} size={34} x={user.x} avatarUrl={user.avatarUrl} />
         <span className="lb-row__who">
           <span title={user.username}>{user.username}</span>
           <XLine username={user.username} x={user.x} />
@@ -400,7 +402,7 @@ export function Leaderboard({
         {me && myTier && (
           <div className="lb-you rw-in" style={{ animationDelay: ".2s" }}>
             <span className="lb-you__rank">#{fmt(me.rank)}</span>
-            <TierAvatar username={me.username} points={me.points} size={40} decorative x={me.x} />
+            <TierAvatar username={me.username} points={me.points} size={40} decorative x={me.x} avatarUrl={me.avatarUrl} />
             <div className="lb-you__t">
               <b>You · {myTier.name}</b>
               <XLine username={me.username} x={me.x} />

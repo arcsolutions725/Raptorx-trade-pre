@@ -159,6 +159,12 @@
 .rx-wn__acts { display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
 
 .rx-wn__body { min-height: 0; padding: 20px 22px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* the product's slim gold scrollbar (ask-claw.css, account.css), not the browser's white one */
+.rx-wn__body, .rx-rh__scroll { scrollbar-width: thin; scrollbar-color: #ffc000 #0a0908; }
+.rx-wn__body::-webkit-scrollbar, .rx-rh__scroll::-webkit-scrollbar { width: 8px; }
+.rx-wn__body::-webkit-scrollbar-track, .rx-rh__scroll::-webkit-scrollbar-track { background: #0a0908; border-radius: 9999px; }
+.rx-wn__body::-webkit-scrollbar-thumb, .rx-rh__scroll::-webkit-scrollbar-thumb { background-color: #ffc000; border-radius: 9999px; border: 2px solid #0a0908; }
+.rx-wn__body::-webkit-scrollbar-button, .rx-rh__scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .rx-wn__main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .rx-wn__rail { display: none; }
 .rx-wn__lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--rx-text); }

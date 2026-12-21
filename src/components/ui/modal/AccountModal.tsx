@@ -42,6 +42,7 @@ import {
   ProfileLinks,
   type OrdersTabKey,
 } from "@/components/ui/modal/accountUi";
+import { ProfileEditor } from "@/components/ui/modal/ProfileEditor";
 
 type User = {
   id: string;
@@ -59,12 +60,16 @@ type User = {
   xUsername?: string | null;
   xAvatarUrl?: string | null;
   xFollowers?: number | null;
+  /** The picture the user uploaded (Edit profile), shown before the X one. */
+  avatarUrl?: string | null;
 };
 
 interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: User | null;
+  /** Edit profile saved a change: the account as the server now has it. */
+  onUserChange?: (user: User) => void;
   isLoadingUser: boolean;
   /** Why the account couldn't be loaded; shown with "Try again" instead of the profile. */
   userError?: string | null;
@@ -104,6 +109,7 @@ export default function AccountModal({
   isOpen,
   onClose,
   currentUser,
+  onUserChange,
   isLoadingUser,
   userError,
   onRetryUser,
@@ -114,8 +120,11 @@ export default function AccountModal({
   const [activeTab, setActiveTab] = useState<
     "profile" | "goldenReport" | "referral"
   >(initialTab);
+  /** Profile tab shows "Edit profile" (name, picture, X) instead of the overview. */
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     if (isOpen) setActiveTab(initialTab);
+    if (!isOpen) setEditing(false);
   }, [isOpen, initialTab]);
   // the RaptorX wallet that trades; until it is known, the one saved on the account
   const tradingWallet = useTradingWallet({ enabled: isOpen });
@@ -424,18 +433,28 @@ export default function AccountModal({
             <>
               {/* Profile: hero, links to the account pages (Portfolio, My orders and positions,
                   Trade history, Report history: one tabbed section), and the one Base wallet */}
-              {activeTab === "profile" && (
+              {activeTab === "profile" && editing && currentUser.privyId ? (
+                <ProfileEditor
+                  user={currentUser}
+                  onSaved={(u) => onUserChange?.({ ...currentUser, ...u })}
+                  onDone={() => setEditing(false)}
+                />
+              ) : null}
+              {activeTab === "profile" && !(editing && currentUser.privyId) && (
                 <>
                   <ProfileHero
                     username={currentUser.username}
                     points={currentUser.points}
                     rank={myRank}
                     avatarUrl={currentUser.xAvatarUrl}
+                    ownAvatarUrl={currentUser.avatarUrl}
                     x={
                       currentUser.xUserId
                         ? { username: currentUser.xUsername ?? null, followers: currentUser.xFollowers ?? null }
                         : null
                     }
+                    // a Phantom-only login has no RaptorX sign-in token for the profile routes
+                    onEdit={currentUser.privyId && onUserChange ? () => setEditing(true) : undefined}
                   />
                   <TierClimb points={currentUser.points} />
                   {/* Privy accounts without X can link it (a Phantom-only login can't) */}

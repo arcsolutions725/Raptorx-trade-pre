@@ -68,12 +68,16 @@ export function baseRpcUrl(): string {
 
 /**
  * Public URL of the site that shows shared PnL cards (no trailing slash).
- * PNL_SHARE_BASE_URL wins; else NEXT_PUBLIC_SITE_URL; else the live site. Never
- * taken from the request's Host header (a user could point card links at
- * another site); http://localhost:3000 only in local development.
+ * PNL_SHARE_BASE_URL wins; else the deployment serving the card (Vercel's
+ * VERCEL_PROJECT_PRODUCTION_URL: raptorx.trade live, the staging address on
+ * staging), so a card shared on staging links to a page that exists there; else
+ * NEXT_PUBLIC_SITE_URL; else the live site. Never taken from the request's Host
+ * header (a user could point card links at another site); http://localhost:3000
+ * only in local development.
  */
 export function siteUrl(): string {
-  for (const v of [process.env.PNL_SHARE_BASE_URL, process.env.NEXT_PUBLIC_SITE_URL]) {
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim().replace(/^https?:\/\//, "");
+  for (const v of [process.env.PNL_SHARE_BASE_URL, vercel ? `https://${vercel}` : undefined, process.env.NEXT_PUBLIC_SITE_URL]) {
     const s = v?.trim().replace(/\/+$/, "");
     if (s && /^https?:\/\/[^\s/]+$/.test(s)) return s;
   }

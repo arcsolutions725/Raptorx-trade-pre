@@ -131,11 +131,10 @@
 /* AI report family — same shape, two inks */
 .rx-btn--report{background:linear-gradient(180deg,#251C0A,#15100A);border-color:var(--rx-gold-line);color:#FFE2A0;box-shadow:inset 0 1px 0 rgba(var(--rx-hair),.12)}
 .rx-btn--report:hover{border-color:#6A511B}
-/* What's New: graphite with a soft gold edge. The hand stays on the left; the label is centered in the button. */
+/* What's New: graphite with a soft gold edge. Hand and label sit together, evenly spaced, centred in the button (owner, 21 Dec). */
 .rx-btn--news{background:linear-gradient(180deg,#24252C,#17181D);border-color:rgba(255,214,120,.30);color:#FFF3D6;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
-.rx-btn--news:not(.rx-rp-btn-icon){display:inline-grid;grid-template-columns:22px minmax(0,1fr) 22px;align-items:center;justify-items:center;column-gap:0}
-.rx-btn--news:not(.rx-rp-btn-icon) > .rx-emo--hand,
-.rx-btn--news:not(.rx-rp-btn-icon) > .rx-spin{grid-column:1;justify-self:center}
+.rx-btn--news:not(.rx-rp-btn-icon){display:inline-flex;justify-content:center;align-items:center;gap:9px}
+.rx-btn--s.rx-btn--news:not(.rx-rp-btn-icon){gap:8px}
 .rx-btn--news:hover{border-color:rgba(255,209,92,.65);color:#fff}
 .rx-btn--news .rx-ext{color:rgba(255,243,214,.55)}
 .rx-btn[aria-disabled="true"],.rx-btn:disabled{opacity:.42;cursor:not-allowed;filter:none;transform:none}

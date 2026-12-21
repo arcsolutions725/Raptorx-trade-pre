@@ -258,6 +258,9 @@ body.is-resizing-y,body.is-resizing-y *{cursor:row-resize !important}
 .rx-ss .ss-res__busy{font-size:12px;font-weight:600;color:var(--rx-up);white-space:nowrap}
 .rx-ss .ss-res__head .rx-btn{flex-shrink:0}
 .rx-ss .ss-res__body{padding:14px 16px 16px;font-size:14px;line-height:1.65;color:var(--rx-text);white-space:pre-wrap;overflow-wrap:anywhere}
+/* the technical analysis renders as report markdown (gold titles like the Intelligence Report) */
+.rx-ss .ss-res__body > .ss-md{white-space:normal}
+.rx-ss .ss-res__body > .ss-md > .ss-h2:first-child{margin-top:0;font-size:18px}
 
 /* ---------- phones (full-screen sidebar) ---------- */
 @media (max-width:767px){
