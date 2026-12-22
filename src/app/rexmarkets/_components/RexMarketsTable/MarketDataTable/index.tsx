@@ -67,6 +67,14 @@ const PAGE_SIZES: Record<string, readonly number[]> = {
   all: [25, 50, 100],
 };
 const DEFAULT_PAGE_SIZES: readonly number[] = [25, 50];
+/**
+ * Phones, "All": markets per venue (5 venues: ~40 cards, not 125). The page stays light for the live flow
+ * on iPhones, where a long page of cards is what ran the tab out of memory (2026-12-22).
+ */
+const PHONE_ALL_VENUE_SIZE = 8;
+/** The venues "All" doesn't size by the picker: their own default page off phones. */
+const ALL_SIDE_VENUE_SIZE = 25;
+const PHONE_QUERY = "(max-width: 767px)";
 /** Shared with the prototype's other lists: the last "Show N per page" choice. */
 const PAGE_SIZE_KEY = "rx-page-size";
 /** Venues paged by page number / offset: any page opens directly. The rest page by cursor. */
@@ -516,6 +524,21 @@ export default function MarketDataTable({
   ].filter((v) => !!v);
   const allModePageSize = allVenues.length ? Math.max(...allVenues.map((v) => v.pageSize)) : kalshiMarkets.pageSize;
 
+  // read at once: a first render as "not a phone" would load the full 125-card page first
+  const [isPhone, setIsPhone] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(PHONE_QUERY).matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE_QUERY);
+    const update = () => setIsPhone(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  const allPhone = isAllMode && isPhone;
+  /** Myriad and Predict.fun's page in "All". */
+  const allSideSize = allPhone ? PHONE_ALL_VENUE_SIZE : ALL_SIDE_VENUE_SIZE;
+
   // Select the appropriate data source
   const {
     markets,
@@ -576,6 +599,8 @@ export default function MarketDataTable({
           kalshiMarkets.setPageSize(size);
           polymarketMarkets.setPageSize(Math.min(size, 100));
           limitlessMarkets.setPageSize(Math.min(size, 25));
+          myriadMarkets.setPageSize(allSideSize);
+          predictFunMarkets.setPageSize(allSideSize);
         },
         isPageLoading: allVenues.some((v) => v.isPageLoading),
       }
@@ -616,8 +641,9 @@ export default function MarketDataTable({
     setLimitlessPage(1);
   }, [dataSource, setKalshiPage, setPolymarketPage, setLimitlessPage]);
 
-  // Rows per page: the viewer's last choice (kept across visits), fitted to what each venue's API accepts
-  const pageSizes = PAGE_SIZES[dataSource] ?? DEFAULT_PAGE_SIZES;
+  // Rows per page: the viewer's last choice (kept across visits), fitted to what each venue's API accepts.
+  // Phones, "All": a fixed small page per venue (the saved choice is kept for larger screens).
+  const pageSizes = allPhone ? [PHONE_ALL_VENUE_SIZE] : (PAGE_SIZES[dataSource] ?? DEFAULT_PAGE_SIZES);
   const [preferredPageSize, setPreferredPageSize] = useState(pageSizes[0]);
   useEffect(() => {
     try {
@@ -631,7 +657,9 @@ export default function MarketDataTable({
   const pageSizeOutOfStep = isAllMode
     ? kalshiMarkets.pageSize !== effectivePageSize ||
       polymarketMarkets.pageSize !== Math.min(effectivePageSize, 100) ||
-      limitlessMarkets.pageSize !== Math.min(effectivePageSize, 25)
+      limitlessMarkets.pageSize !== Math.min(effectivePageSize, 25) ||
+      myriadMarkets.pageSize !== allSideSize ||
+      predictFunMarkets.pageSize !== allSideSize
     : pageSize !== effectivePageSize;
   useEffect(() => {
     if (!pageSizeOutOfStep) return;

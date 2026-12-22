@@ -18,6 +18,8 @@ export const LIST_FLOW_SPEED = 34;
 type Built = {
   items: HTMLElement[];
   ys: Map<HTMLElement, number>;
+  /** Item heights (px), for `cull`. */
+  hs: Map<HTMLElement, number>;
   anims: Map<HTMLElement, Animation>;
   /** Full cycle (px), tallest row (px), cycle (ms). */
   L: number;
@@ -32,12 +34,14 @@ const itemsOf = (track: HTMLElement) =>
 function measure(items: HTMLElement[]) {
   const heights = items.map((el) => el.getBoundingClientRect().height);
   const ys = new Map<HTMLElement, number>();
+  const hs = new Map<HTMLElement, number>();
   let y = 0;
   items.forEach((el, i) => {
     ys.set(el, y);
+    hs.set(el, heights[i]);
     y += heights[i];
   });
-  return { ys, L: y, r: Math.ceil(Math.max(0, ...heights)) };
+  return { ys, hs, L: y, r: Math.ceil(Math.max(0, ...heights)) };
 }
 
 /**
@@ -47,29 +51,44 @@ function measure(items: HTMLElement[]) {
 function measureGrid(items: HTMLElement[], track: HTMLElement) {
   const gap = parseFloat(getComputedStyle(track).rowGap) || 0;
   const ys = new Map<HTMLElement, number>();
+  const hs = new Map<HTMLElement, number>();
   let bottom = 0;
   let tallest = 0;
   for (const el of items) {
     ys.set(el, el.offsetTop);
+    hs.set(el, el.offsetHeight);
     bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
     tallest = Math.max(tallest, el.offsetHeight);
   }
-  return { ys, L: bottom + gap, r: Math.ceil(tallest + gap) };
+  return { ys, hs, L: bottom + gap, r: Math.ceil(tallest + gap) };
 }
 
 const clock = () => Number(document.timeline?.currentTime ?? performance.now());
+
+/** `cull`: how often the items near the view are looked up (ms). The flow moves ~9 px in that time. */
+const CULL_TICK_MS = 250;
 
 export class Conveyor {
   private built: Built | null = null;
   private running = false;
   private zero = 0;
   private elapsed = 0;
+  private cullTimer: ReturnType<typeof setInterval> | null = null;
+  /** `cull`: where a still item was put (px from the top of the window). */
+  private stillAt = new Map<HTMLElement, number>();
 
   constructor(
     private readonly win: HTMLElement,
     private readonly track: HTMLElement,
     /** The items are a grid of cards, several to a row. */
     private readonly grid = false,
+    /**
+     * The scroll area, to animate only the items in or near its view; the rest stand still at their place
+     * (off screen), with no animation. Every animated item is a GPU layer: 125 prediction cards at 3x pixels
+     * are ~460 MB, and iOS kills the tab ("Can't open this page", 2026-12-22). The flow holds while the view
+     * scrolls, so the view itself never moves under it.
+     */
+    private readonly cullView?: () => HTMLElement | null,
   ) {}
 
   private measure(items: HTMLElement[]) {
@@ -106,16 +125,59 @@ export class Conveyor {
     const items = itemsOf(this.track);
     if (items.length < 3 || typeof items[0].animate !== "function") return false;
     // reads first, then writes: one layout
-    const { ys, L, r } = this.measure(items);
+    const { ys, hs, L, r } = this.measure(items);
     if (L <= r * 2) return false;
     const T = (L / LIST_FLOW_SPEED) * 1000;
-    this.built = { items, ys, anims: new Map(), L, r, T };
+    this.built = { items, ys, hs, anims: new Map(), L, r, T };
     this.running = false;
     this.elapsed = (offset / L) * T;
-    for (const el of items) this.animate(el);
     this.win.style.height = `${L - r}px`;
     this.win.classList.add("is-on");
+    if (this.cullView) {
+      this.cull();
+      this.cullTimer = setInterval(() => this.cull(), CULL_TICK_MS);
+    } else {
+      for (const el of items) this.animate(el);
+    }
     return true;
+  }
+
+  /** The window's part that shows in the scroll area (px from the top of the window), with a margin. */
+  private nearView(): { top: number; bottom: number } {
+    const sc = this.cullView?.();
+    const s = sc?.getBoundingClientRect();
+    const winTop = this.win.getBoundingClientRect().top;
+    const top = Math.max(s ? s.top : 0, 0) - winTop;
+    const bottom = Math.min(s ? s.bottom : window.innerHeight, window.innerHeight) - winTop;
+    const margin = Math.max(300, (bottom - top) / 2);
+    return { top: top - margin, bottom: bottom + margin };
+  }
+
+  /** `cull`: items near the view flow, the others stand still where they are now (off screen). */
+  private cull() {
+    const b = this.built;
+    if (!b) return;
+    const { top, bottom } = this.nearView();
+    const offset = this.offset();
+    const near = (p: number, el: HTMLElement) => p + (b.hs.get(el) ?? b.r) > top && p < bottom;
+    for (const el of b.items) {
+      const y = b.ys.get(el) ?? 0;
+      const p = this.place(y, offset);
+      if (near(p, el)) {
+        if (!b.anims.has(el)) {
+          this.stillAt.delete(el);
+          this.animate(el);
+        }
+        continue;
+      }
+      const still = this.stillAt.get(el);
+      if (b.anims.has(el) || still == null || near(still, el)) {
+        b.anims.get(el)?.cancel();
+        b.anims.delete(el);
+        el.style.transform = `translateY(${p - y}px)`;
+        this.stillAt.set(el, p);
+      }
+    }
   }
 
   /** After a render: rows that changed places get their new path, anything else rebuilds. */
@@ -138,8 +200,17 @@ export class Conveyor {
       (el) => Math.abs((now.ys.get(el) ?? 0) - (b.ys.get(el) ?? 0)) > 0.01,
     );
     b.items = items;
+    for (const el of items) b.hs.set(el, now.hs.get(el) ?? b.r);
     for (const el of moved) b.ys.set(el, now.ys.get(el) ?? 0);
-    for (const el of moved) this.animate(el);
+    if (!this.cullView) {
+      for (const el of moved) this.animate(el);
+      return;
+    }
+    for (const el of moved) {
+      if (b.anims.has(el)) this.animate(el);
+      else this.stillAt.delete(el);
+    }
+    this.cull();
   }
 
   play() {
@@ -198,6 +269,10 @@ export class Conveyor {
     this.running = false;
     this.built = null;
     for (const a of b.anims.values()) a.cancel();
+    if (this.cullTimer) clearInterval(this.cullTimer);
+    this.cullTimer = null;
+    for (const el of this.stillAt.keys()) el.style.transform = "";
+    this.stillAt.clear();
     this.win.style.height = "";
     this.win.classList.remove("is-on");
   }

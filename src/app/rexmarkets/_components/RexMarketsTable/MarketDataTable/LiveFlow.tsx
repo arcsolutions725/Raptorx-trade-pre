@@ -76,7 +76,8 @@ export function LiveFlow({
     const win = winRef.current;
     const track = trackRef.current;
     if (!flowing || !win || !track) return;
-    const c = new Conveyor(win, track, grid);
+    // only the markets near the view are animated (125 animated cards crash iPhones)
+    const c = new Conveyor(win, track, grid, () => scrollRef.current);
     conveyorRef.current = c;
     const apply = () => {
       if (focusedRef.current) c.drop();
