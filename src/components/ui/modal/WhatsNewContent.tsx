@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import copy from "copy-to-clipboard";
 import type { WhatsNewTweet } from "@/lib/api/tweetQuality";
+import type { NewsItem } from "@/lib/api/news";
 import type { ProjectSocialLinks } from "@/lib/api/projectSocials";
 import "@/styles/pages/reports.css";
 
@@ -20,6 +21,8 @@ export type WhatsNewResult = {
   summary: string;
   paragraphs?: WhatsNewParagraph[];
   tweets: WhatsNewTweet[];
+  /** Recent web articles about the token (lib/api/news). */
+  news?: NewsItem[];
   metadata?: {
     contractAddress: string;
     ticker: string;
@@ -170,11 +173,12 @@ function CopyUpdateButton({ text, what }: { text: string; what: string }) {
   );
 }
 
-type UpdateKind = "all" | "summary" | "posts" | "market";
+type UpdateKind = "all" | "summary" | "posts" | "news" | "market";
 const UPDATE_KINDS: { key: UpdateKind; label: string }[] = [
   { key: "all", label: "All updates" },
   { key: "summary", label: "Summary" },
   { key: "posts", label: "Posts on X" },
+  { key: "news", label: "News" },
   { key: "market", label: "Market" },
 ];
 
@@ -282,10 +286,12 @@ export function WhatsNewContent({
 
   const paragraphs = paragraphsFromResult(result);
   const tweets = result.tweets ?? [];
+  const news = result.news ?? [];
   const market = marketUpdate(ticker, marketFacts);
-  const kinds = UPDATE_KINDS.filter((k) => k.key !== "market" || market);
+  const kinds = UPDATE_KINDS.filter((k) => (k.key !== "market" || market) && (k.key !== "news" || news.length));
   const showSummary = kind === "all" || kind === "summary";
   const showPosts = kind === "all" || kind === "posts";
+  const showNews = news.length > 0 && (kind === "all" || kind === "news");
   const showMarket = !!market && (kind === "all" || kind === "market");
 
   return (
@@ -300,7 +306,7 @@ export function WhatsNewContent({
         ) : (
           <b>{ticker || "this token"}</b>
         )}
-        , from the top posts on X.
+        , from the top posts on X{news.length ? " and the news" : ""}.
       </p>
 
       {afterLead}
@@ -423,6 +429,38 @@ export function WhatsNewContent({
           })}
         </ol>
       )}
+
+      {showNews ? (
+        <>
+          <h3 className="rx-wn__sub">In the news</h3>
+          <ol className="rx-wn__list" aria-label="In the news">
+            {news.map((n) => {
+              const age = compactAge(n.publishedAt);
+              return (
+                <li key={n.url} className="rx-wn__item">
+                  <img className="rx-wn__src" src={WN("browser")} alt="" width={18} height={18} />
+                  <div className="min-w-0">
+                    <div className="rx-wn__by">
+                      <b>{n.source}</b>
+                    </div>
+                    <p className="rx-wn__text">{n.title}</p>
+                  </div>
+                  <a
+                    className="rx-wn__open"
+                    href={n.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Read “${n.title}” on ${n.source}${age ? `, ${age} ago` : ""}`}
+                  >
+                    {age ? <time dateTime={n.publishedAt}>{age}</time> : null}
+                    <IconExt />
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      ) : null}
 
       <ul className="rx-wn__checks" aria-label="Project links">
         {SOCIALS.map((s) => {

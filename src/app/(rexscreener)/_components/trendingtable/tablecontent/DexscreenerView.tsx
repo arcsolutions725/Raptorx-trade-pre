@@ -511,6 +511,7 @@ export default function DexscreenerView({
         summary: String(json.summary || ""),
         paragraphs: Array.isArray(json.paragraphs) ? json.paragraphs : undefined,
         tweets: Array.isArray(json.tweets) ? json.tweets : [],
+        news: Array.isArray(json.news) ? json.news : [],
         metadata: json.metadata,
       });
     } catch (err: unknown) {

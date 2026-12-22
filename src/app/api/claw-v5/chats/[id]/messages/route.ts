@@ -53,6 +53,8 @@ import {
   buildTopMarketsSuggestMessage,
   type TopMarketsEmbedPayload,
 } from "@/lib/ai/tools/market";
+import { loadTokenLiveContext, formatTokenLiveContext, loadQuestionNews, within } from "@/lib/ai/liveContext";
+import { formatNewsForPrompt, getCryptoHeadlines } from "@/lib/api/news";
 
 function extractUrls(text: string): string[] {
   // Match http(s) URLs and www.* URLs. Keep simple to avoid false positives.
@@ -317,7 +319,7 @@ export async function POST(
                 : phase === "report"
                   ? "Generating technical report…"
                   : phase === "research"
-                    ? "Web searching official sources…"
+                    ? "Researching the answer…"
                     : phase === "draft"
                       ? "Drafting response…"
                       : "Finalizing answer…";
@@ -812,6 +814,42 @@ export async function POST(
             movers: "24h price move",
             newest: "listing date (newest first)",
           };
+          // Pass 0d: what X and the press say now. A token gets its posts and news; any other question
+          // gets the news its own words find, and a market-wide crypto question today's crypto headlines.
+          let liveSourcesBlock = "";
+          if (!topMarketsPayload && !topTokensIntent) {
+            try {
+              const reportToken =
+                cryptoToolData?.kind === "technical_report" ? cryptoToolData.token : null;
+              if (tokenSnapshot || reportToken) {
+                const symbol = tokenSnapshot?.symbol ?? reportToken?.symbol ?? "";
+                sendStatus("research", `Reading X posts and news on ${symbol ? `$${symbol}` : "the token"}…`);
+                const ctx = await loadTokenLiveContext({
+                  snapshot: tokenSnapshot,
+                  address: tokenSnapshot?.tokenAddress ?? reportToken?.tokenAddress,
+                  ticker: symbol,
+                  projectName: tokenSnapshot?.name ?? reportToken?.name,
+                  // the report just written already carries its tweets
+                  tweets: !reportToken,
+                });
+                liveSourcesBlock = `\n\n${formatTokenLiveContext(ctx, { snapshot: false })}`;
+              } else {
+                sendStatus("research", "Checking the latest news…");
+                const marketWide =
+                  domain === "crypto" &&
+                  /\b(market|crypto|altcoins?|today|this week|sentiment|news|happening)\b/i.test(content);
+                const [news, headlines] = await Promise.all([
+                  loadQuestionNews(content),
+                  marketWide ? within(getCryptoHeadlines(8), 6_000, []) : Promise.resolve([]),
+                ]);
+                if (news.length) liveSourcesBlock += `\n\n### Web news on this question (recent articles)\n${formatNewsForPrompt(news)}`;
+                if (headlines.length) liveSourcesBlock += `\n\n### Today's crypto headlines (Cointelegraph, Decrypt, The Block)\n${formatNewsForPrompt(headlines)}`;
+              }
+            } catch (err) {
+              console.error("Claw v5 live sources failed:", err);
+            }
+          }
+
           const sectorName = topTokens?.sector ? SECTOR_LABEL[topTokens.sector] : "";
           const tableRows = (rows: Parameters<typeof tableRow>[0][] | undefined, sector = false) =>
             rows?.map((r) => tableRow(r, { sector }));
@@ -843,6 +881,7 @@ export async function POST(
             unresolvedTokenQuery
               ? `\n\nNote: "${unresolvedTokenQuery}" was not found among liquid Base pools right now. Still answer fully from your own knowledge (what it is, who is behind it, narrative, chain, risks). Say in one short line that live Base pool data wasn't available and that the 0x contract address gives exact numbers. Never answer only with "I couldn't find it".`
               : "",
+            liveSourcesBlock,
           ].join("");
 
           // Top-markets-only path: skip research, draft, and synthesis — show only cards.

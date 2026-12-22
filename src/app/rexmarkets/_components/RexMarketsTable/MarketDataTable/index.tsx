@@ -1016,6 +1016,7 @@ export default function MarketDataTable({
       showSize={where === "bottom" && showPageSizePicker}
       busy={!RANDOM_ACCESS_SOURCES.has(dataSource) && isFetching}
       label={where === "top" ? "Rex Predictions pages (top)" : undefined}
+      compact={where === "top"}
     />
   );
 
@@ -1155,7 +1156,7 @@ export default function MarketDataTable({
         >
           {/* the page buttons above the markets too (owner, 2026-12-02) */}
           {showPager && (hasPrev || hasNext || (totalPages ?? 1) > 1) ? (
-            <div className={clsx("pt-3", isTable ? "px-3 pb-3 sm:px-0" : "px-3 sm:px-5")}>{pager("top")}</div>
+            <div className={clsx("pt-2 md:pt-3", isTable ? "px-3 pb-2 sm:px-0 md:pb-3" : "px-3 sm:px-5")}>{pager("top")}</div>
           ) : null}
 
           {isTable ? (
@@ -1193,7 +1194,7 @@ export default function MarketDataTable({
               ref={contentRef}
               className={clsx(
                 "align-top w-full",
-                !isTable && "px-3 pt-4 sm:px-5",
+                !isTable && "px-3 pt-2 sm:px-5 md:pt-4",
                 !isTable && !showPager && "pb-6"
               )}
             >

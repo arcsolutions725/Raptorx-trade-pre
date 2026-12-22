@@ -1,14 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * POST /api/chat: follow-up questions on a token's Intelligence Report (the report's Ask Claw box).
+ * Every answer gets the report, DexScreener's live numbers and web news; questions about news, sentiment,
+ * price or what's new also get the best live X posts.
+ */
 import { NextRequest } from "next/server";
 import { getDeepseekClient } from "@/lib/ai/deepseekClient";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
-import { getTweetsSearch } from "@/lib/api/tweet";
-import {
-  formatTweetsForPrompt,
-  isLatestDevelopmentsQuery,
-  selectTopQualityTweets,
-  toWhatsNewTweet,
-} from "@/lib/api/tweetQuality";
+import { isLatestDevelopmentsQuery } from "@/lib/api/tweetQuality";
+import { loadTokenLiveContext, formatTokenLiveContext, LIVE_SOURCES_RULES } from "@/lib/ai/liveContext";
 
 function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/\S+|www\.\S+/gi) || [];
@@ -28,48 +28,14 @@ function hasSourcesSection(text: string): boolean {
   );
 }
 
-async function loadLatestTweetsContext(
-  contractAddress?: string,
-  ticker?: string,
-  projectName?: string,
-): Promise<string | null> {
-  if (!ticker?.trim()) return null;
-  try {
-    const tweetsResult = await getTweetsSearch(
-      contractAddress ?? "",
-      ticker,
-      projectName,
-      40,
-    );
-    const raw =
-      tweetsResult.success && Array.isArray(tweetsResult.data)
-        ? tweetsResult.data
-        : [];
-    const top = selectTopQualityTweets(raw, 5, {
-      ticker,
-      projectName,
-    }).map(toWhatsNewTweet);
-    if (!top.length) {
-      return "No high-quality recent tweets were found for this project.";
-    }
-    return formatTweetsForPrompt(top);
-  } catch (err) {
-    console.error("chat: latest tweets fetch failed:", err);
-    return null;
-  }
-}
+/** Questions whose answer lives on X: news, sentiment, hype, price moves, team or listing chatter. */
+const WANTS_POSTS_RE =
+  /\b(news|tweets?|posts?|twitter|x\.com|sentiment|community|hype|buzz|people|saying|why\s+(is|did|has)|pump|dump|dip|rall(y|ied)|moon|crash|listing|listed|partnership|announce|team|dev|rug|scam|whales?|today|now|update)\b/i;
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const {
-      message,
-      reportData,
-      contractAddress,
-      ticker,
-      history,
-      projectName,
-    } = body;
+    const { message, reportData, contractAddress, ticker, history, projectName } = body;
 
     if (!message) {
       return new Response(JSON.stringify({ error: "Message is required" }), {
@@ -77,59 +43,41 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const wantsLatest = isLatestDevelopmentsQuery(String(message));
-    let latestTweetsBlock = "";
-    if (wantsLatest) {
-      const tweetsContext = await loadLatestTweetsContext(
-        contractAddress,
-        ticker,
-        projectName,
-      );
-      if (tweetsContext) {
-        latestTweetsBlock = `
+    const text = String(message);
+    const wantsLatest = isLatestDevelopmentsQuery(text);
+    const live = await loadTokenLiveContext({
+      address: contractAddress,
+      ticker,
+      projectName,
+      tweets: Boolean(ticker) && (wantsLatest || WANTS_POSTS_RE.test(text)),
+    });
+    const asset = ticker ? `$${String(ticker).replace(/^\$/, "")}` : "this asset";
 
-### Latest high-quality tweets (live):
-${tweetsContext}
+    const systemPrompt = `You are Claw, RaptorX's expert crypto token analyst. Answer the user's question about ${asset} fully and directly.
 
-Latest-developments instructions:
-- Ground your answer in the tweets above.
-- Discuss only ${ticker || "this asset"} itself (its price, news, and developments). Ignore tweets about other tokens that only mention it as a chain or quote.
-- Summarize what is new in one clear paragraph, then optionally cite 2–5 notable tweets with @handles.
-- Do not invent tweets, partnerships, or prices that are not supported by the tweets or the technical report.
-`;
-      }
-    }
+Project Name: ${projectName || "Not provided"}
+Contract Address: ${contractAddress || "Not provided"}
+Ticker: ${ticker || "Not provided"}
 
-    const systemPrompt = `
-      You are an expert crypto token analyst.
-      Use the technical report and any live tweets included below to answer the user's question in detail.
-      
-      Project Name: ${projectName || "Not provided"}
-      Contract Address: ${contractAddress || "Not provided"}
-      Ticker: ${ticker || "Not provided"}
+### Intelligence Report (written earlier; the live data below is newer)
+${reportData || "No report provided."}
 
-      ### Technical Report:
-      ${reportData || "No report provided."}
-      ${latestTweetsBlock}
+${formatTokenLiveContext(live)}
 
-      Requirements:
-      - This assistant is crypto-only. Never refer to stocks, equities, or the stock market.
-      - When you use a section/title for the asset overview, use "Market information" (never "Stock market information").
-      - Use the technical report and the live tweets when they are included.
-      - Do not invent prices, tweets, partnerships, or links.
-      - Add clickable markdown links only for URLs that appear in the report or the tweets.
-      - Always end with a short "Sources:" section with 2-6 links when available.
-      ${
-        wantsLatest
-          ? `- The user asked about latest developments / what's new: prioritize the live tweet block when present, and only discuss ${ticker || "this asset"} itself.`
-          : ""
-      }
-    `;
+### How to answer
+- Answer every question, including ones the report doesn't cover: use the live data first, then the report, then your own expert knowledge (what the project is, how a mechanism works, market context). Mark figures from memory as approximate.
+- When the live numbers differ from the report, the live numbers are current: say what changed.
+- Never reply only with "I don't have that data". If one detail is unavailable, say so in one line and still answer the rest.
+- This assistant is crypto-only: never refer to stocks or the stock market. Title an asset overview "Market information".
+- Do not invent prices, tweets, partnerships, or links.
+${wantsLatest ? `- The user asked what's new: lead with the news and X posts, newest first, about ${asset} itself only (ignore posts about other tokens that merely mention it).\n` : ""}- End with a short "Sources:" section with 2-6 links from the live sources or the report when there are any.
+
+${LIVE_SOURCES_RULES}`;
 
     const messages = [
       { role: "system", content: systemPrompt },
       ...(history || []),
-      { role: "user", content: message },
+      { role: "user", content: text },
     ];
 
     const responseStream = await getDeepseekClient().chat.completions.create({

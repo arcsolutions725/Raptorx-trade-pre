@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { isAdminEmail } from "@/lib/auth/isAdmin";
 import { getTokenData } from "@/lib/api/tokenData";
 import { getTweetsSearch } from "@/lib/api/tweet";
+import { getTokenNews, formatNewsForPrompt, type NewsItem } from "@/lib/api/news";
+import { within } from "@/lib/ai/liveContext";
+import { formatReportTweets } from "@/lib/api/tweetQuality";
 import { isTokenOnBase } from "@/utils/detectChain";
 import { REPORT_IN_SHORT_RULE, REPORT_STYLE_RULES } from "@/lib/reportStyle";
 
@@ -83,7 +86,7 @@ Split into focused categories:
 - Current listings, trading pairs, accessibility
 
 ### Recent News & Updates
-- Latest developments from social media and official channels
+- Latest developments from the web news articles, social media and official channels, newest first, each with its date and source link
 
 ### Risk Assessment
 - Potential concerns, volatility analysis, caution areas
@@ -364,26 +367,19 @@ export async function POST(request: NextRequest) {
     }
     const detectedChain = "base";
 
+    const newsPromise = within(
+      getTokenNews({ ticker: tkr, projectName: projectName || (tokenData as any).dexData?.baseToken?.name }),
+      8_000,
+      [] as NewsItem[],
+    );
     const tweetsData = await getTweetsSearch(addr, tkr, projectName, 40);
     const rawTweetsArray =
       (tweetsData as any).success && (tweetsData as any).data?.length > 0
         ? (tweetsData as any).data
         : [];
 
-    const formattedTweets =
-      rawTweetsArray.length > 0
-        ? rawTweetsArray
-            .slice(0, 20)
-            .map(
-              (tweet: any, i: number) =>
-                `Tweet ${i + 1} by @${tweet.tweeter.username}:\n${
-                  tweet.text
-                }\n${
-                  tweet.media.mediaUrl ? `Media: ${tweet.media.mediaUrl}` : ""
-                }`
-            )
-            .join("\n\n")
-        : "No tweets available for analysis";
+    const formattedTweets = formatReportTweets(rawTweetsArray, tkr, projectName || undefined);
+    const news = await newsPromise;
 
     const aiPrompt = `Generate a structured technical report for the cryptocurrency project:
 
@@ -402,7 +398,11 @@ ${JSON.stringify((tokenData as any).coingeckoData, null, 2)}
 ### Top Tweets Analysis:
 ${formattedTweets}
 
+### Web News (recent articles):
+${formatNewsForPrompt(news)}
+
 ### Requirements:
+- Build "Recent News & Updates" from the web news and the tweets: what happened, when, and the source as a markdown link. If both are empty, say there is no recent coverage
 - Follow the exact report structure outlined in the system prompt
 - Include all available stats, links, and relevant insights
 - Analyze the tweets for sentiment, trends, and key mentions in the Community Chatter section

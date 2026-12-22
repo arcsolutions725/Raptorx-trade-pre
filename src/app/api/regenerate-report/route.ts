@@ -7,6 +7,9 @@ import { getTokenData } from "@/lib/api/tokenData";
 import { getTweetsSearch } from "@/lib/api/tweet";
 import { isTokenOnBase } from "@/utils/detectChain";
 import { REPORT_IN_SHORT_RULE, REPORT_STYLE_RULES } from "@/lib/reportStyle";
+import { getTokenNews, formatNewsForPrompt, type NewsItem } from "@/lib/api/news";
+import { within } from "@/lib/ai/liveContext";
+import { formatReportTweets } from "@/lib/api/tweetQuality";
 
 // Modified system prompt focused on updating data sections only
 const systemPrompt = `You are a professional crypto research analyst and technical writer. Your task is to update specific data-dependent sections of an existing cryptocurrency report with fresh data.
@@ -128,7 +131,12 @@ export async function POST(request: NextRequest) {
     }
     const detectedChain = "base";
 
-    // Fetch fresh tweets
+    // Fresh tweets and news
+    const newsPromise = within(
+      getTokenNews({ ticker, projectName: projectName || (tokenData as any).dexData?.baseToken?.name }),
+      8_000,
+      [] as NewsItem[],
+    );
     const tweetsData = await getTweetsSearch(
       contractAddress,
       ticker,
@@ -140,20 +148,8 @@ export async function POST(request: NextRequest) {
         ? (tweetsData as any).data
         : [];
 
-    const formattedTweets =
-      rawTweetsArray.length > 0
-        ? rawTweetsArray
-            .slice(0, 20)
-            .map(
-              (tweet: any, i: number) =>
-                `Tweet ${i + 1} by @${tweet.tweeter.username}:\n${
-                  tweet.text
-                }\n${
-                  tweet.media.mediaUrl ? `Media: ${tweet.media.mediaUrl}` : ""
-                }`
-            )
-            .join("\n\n")
-        : "No tweets available for analysis";
+    const formattedTweets = formatReportTweets(rawTweetsArray, ticker, projectName || undefined);
+    const news = await newsPromise;
 
     // Create optimized AI prompt for regeneration
     const aiPrompt = `Update the data-dependent sections of this cryptocurrency report with fresh data:
@@ -175,7 +171,11 @@ ${JSON.stringify((tokenData as any).coingeckoData, null, 2)}
 ### Fresh Tweets Analysis:
 ${formattedTweets}
 
+### Fresh Web News (recent articles):
+${formatNewsForPrompt(news)}
+
 ### Requirements:
+- Rewrite "Recent News & Updates" from the fresh web news and tweets: what happened, when, and the source as a markdown link. If both are empty, say there is no recent coverage
 - Preserve the overall structure and formatting of the original report
 - Update ONLY the data-dependent sections (Community Chatter, Top Tweets, Coin-O-Metry, Technical Analysis)
 - Keep the "What It Is" section mostly unchanged, but open it with a fresh "**In short:**" line from the new data (add one if the report has none)

@@ -275,6 +275,11 @@ export function toWhatsNewTweet(t: TweetData): WhatsNewTweet {
   };
 }
 
+const postedOn = (createdAt: string) => {
+  const d = new Date(createdAt);
+  return Number.isNaN(d.getTime()) ? "" : ` · ${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
+
 export function formatTweetsForPrompt(tweets: WhatsNewTweet[]): string {
   if (!tweets.length) return "No high-quality tweets available.";
   return tweets
@@ -284,9 +289,16 @@ export function formatTweetsForPrompt(tweets: WhatsNewTweet[]): string {
         `${t.tweeter.isBlueVerified ? " (verified)" : ""}` +
         ` · ${t.tweeter.followers} followers` +
         ` · ❤ ${t.likeCount} · ↻ ${t.retweetCount}` +
+        `${postedOn(t.createdAt)}` +
         `${t.url ? ` · ${t.url}` : ""}\n${t.text}`,
     )
     .join("\n\n");
+}
+
+/** The search's tweets for a report prompt: on-topic, best first, each with its author, reach and date. */
+export function formatReportTweets(raw: TweetData[], ticker: string, projectName?: string, topN = 20): string {
+  const top = selectTopQualityTweets(raw, topN, { ticker, projectName }).map(toWhatsNewTweet);
+  return top.length ? formatTweetsForPrompt(top) : "No tweets available for analysis";
 }
 
 export function isLatestDevelopmentsQuery(message: string): boolean {

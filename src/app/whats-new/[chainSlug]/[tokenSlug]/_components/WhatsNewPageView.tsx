@@ -62,7 +62,7 @@ import "@/styles/pages/screener-side.css";
 import "@/styles/pages/report-page.css";
 import "@/styles/pages/whats-new-page.css";
 
-type Kind = "insight" | "post" | "team" | "market";
+type Kind = "insight" | "post" | "news" | "team" | "market";
 
 type FeedItem = {
   id: string;
@@ -82,11 +82,12 @@ const FILTERS: { key: "all" | Kind; label: string }[] = [
   { key: "all", label: "All updates" },
   { key: "insight", label: "Claw AI insights" },
   { key: "post", label: "Posts on X" },
+  { key: "news", label: "News" },
   { key: "team", label: "Team updates" },
   { key: "market", label: "Market" },
 ];
 /** Same order among updates from the same moment. */
-const KIND_ORDER: Record<Kind, number> = { insight: 0, market: 1, team: 2, post: 3 };
+const KIND_ORDER: Record<Kind, number> = { insight: 0, market: 1, team: 2, news: 3, post: 4 };
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -330,6 +331,17 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
           body: t.text,
           source: t.url ? { label: "View on X", href: t.url, external: true } : { label: "X" },
           tweet: t,
+        }),
+      );
+      (result.news ?? []).forEach((n, i) =>
+        out.push({
+          id: `news-${i}`,
+          kind: "news",
+          at: timeOf(n.publishedAt),
+          tag: "News",
+          title: n.title,
+          body: n.summary ?? "",
+          source: { label: `Read on ${n.source}`, href: n.url, external: true },
         }),
       );
     }

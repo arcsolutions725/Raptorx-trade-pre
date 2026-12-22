@@ -7,11 +7,8 @@ import {
   collectProjectSocials,
   type ProjectSocialLinks,
 } from "@/lib/api/projectSocials";
-import {
-  formatTweetsForPrompt,
-  selectTopQualityTweets,
-  toWhatsNewTweet,
-} from "@/lib/api/tweetQuality";
+import { selectTopQualityTweets, toWhatsNewTweet } from "@/lib/api/tweetQuality";
+import { loadTokenLiveContext, formatTokenLiveContext } from "@/lib/ai/liveContext";
 
 const client = new OpenAI({
   baseURL: "https://api.deepseek.com",
@@ -100,7 +97,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let tweetsResult: Awaited<ReturnType<typeof getTweetsSearch>>;
+    // market numbers and news load beside the tweet search; any one of the three is enough for a briefing
+    const livePromise = loadTokenLiveContext({
+      address: contractAddress,
+      ticker,
+      projectName: projectName || undefined,
+      tweets: false,
+    });
+
+    let tweetsResult: Awaited<ReturnType<typeof getTweetsSearch>> | null = null;
+    let tweetError = "";
     try {
       tweetsResult = await getTweetsSearch(
         contractAddress,
@@ -108,42 +114,38 @@ export async function POST(req: NextRequest) {
         projectName || undefined,
         40,
       );
+      if (!tweetsResult.success && !(tweetsResult.data && tweetsResult.data.length)) {
+        tweetError =
+          typeof tweetsResult.error === "string"
+            ? tweetsResult.error
+            : tweetsResult.error?.message || "Tweet search is temporarily unavailable.";
+      }
     } catch (tweetErr: any) {
-      console.error("whats-new: tweet fetch failed:", tweetErr?.message || tweetErr);
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Couldn't load What's New right now. Please try again.",
-        },
-        { status: 503 },
-      );
+      tweetError = tweetErr?.message || String(tweetErr);
     }
+    if (tweetError) console.error("whats-new: tweet search failed:", tweetError);
 
-    if (!tweetsResult.success && !(tweetsResult.data && tweetsResult.data.length)) {
-      const detail =
-        typeof tweetsResult.error === "string"
-          ? tweetsResult.error
-          : tweetsResult.error?.message || "Tweet search is temporarily unavailable.";
-      console.error("whats-new: tweet search failed:", detail);
-      return NextResponse.json(
-        {
-          ok: false,
-          error: /timed out/i.test(detail)
-            ? "Tweet search timed out. Please try again."
-            : "Couldn't load recent tweets right now. Please try again.",
-        },
-        { status: 503 },
-      );
-    }
-
-    const raw = Array.isArray(tweetsResult.data) ? tweetsResult.data : [];
+    const live = await livePromise;
+    const raw = Array.isArray(tweetsResult?.data) ? tweetsResult!.data : [];
     const top = selectTopQualityTweets(raw, 5, {
       ticker,
       projectName: projectName || undefined,
     }).map(toWhatsNewTweet);
 
+    if (tweetError && !live.snapshot && !live.news.length) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: /timed out/i.test(tweetError)
+            ? "Tweet search timed out. Please try again."
+            : "Couldn't load What's New right now. Please try again.",
+        },
+        { status: 503 },
+      );
+    }
+
     let summary =
-      "No recent tweets were found for this ticker, so a social readout is not available yet.";
+      "No recent posts or news were found for this ticker, so a readout is not available yet.";
     let paragraphs: WhatsNewParagraph[] = [
       {
         title: "What's happening",
@@ -151,19 +153,19 @@ export async function POST(req: NextRequest) {
       },
     ];
 
-    if (top.length > 0) {
-      const prompt = `You are a markets social analyst. Write 3 to 5 mini-paragraphs about $${ticker} itself — its own price action, news, and developments.
-- Use only tweets that are about $${ticker} as the subject asset
-- Ignore tweets about other tokens that merely mention $${ticker} as a chain, quote, or launch venue
+    if (top.length > 0 || live.news.length > 0 || live.snapshot) {
+      const prompt = `You are a crypto markets analyst. Write 3 to 5 mini-paragraphs on what's new with $${ticker} itself: its price action, news and community, from the live sources below.
+- Lead with the market move from the DexScreener numbers (price change, volume, buy/sell balance) when they are given
+- Then what the news articles report (name the outlet), then the tone of the X posts
+- Use only posts and articles about $${ticker} as the subject asset; ignore ones about other tokens that merely mention $${ticker} as a chain, quote, or launch venue
 - Ignore airdrop tweets entirely; do not mention airdrops in the briefing
-- Interpret sentiment and notable claims (without inventing facts)
-- Flag hype, caution, or disagreement if present
+- Interpret sentiment and notable claims (without inventing facts); flag hype, caution, or disagreement
 - Do not list tweets one-by-one; synthesize them
-- Do not fabricate links, prices, or partnerships not in the tweets
-- If the tweets are not actually about $${ticker}, say that a clean readout is not available
+- Do not fabricate links, prices, or partnerships that are not in the sources
+- If a source is empty, skip it; never pad with generic statements
 
 Each item needs:
-- title: 2–6 words, a short label (e.g. "Market pulse", "Community tone")
+- title: 2–6 words, a short label (e.g. "Market pulse", "In the news", "Community tone")
 - body: 1–2 sentences
 
 Output ONLY a JSON array, no markdown:
@@ -172,8 +174,7 @@ Output ONLY a JSON array, no markdown:
 Project: ${projectName || ticker} ($${ticker})
 ${contractAddress ? `Contract: ${contractAddress}` : ""}
 
-Tweets:
-${formatTweetsForPrompt(top)}`;
+${formatTokenLiveContext({ ...live, tweets: top })}`;
 
       try {
         const completion = await client.chat.completions.create({
@@ -203,7 +204,7 @@ ${formatTweetsForPrompt(top)}`;
       } catch (llmErr: any) {
         console.error("whats-new: LLM failed:", llmErr?.message || llmErr);
         summary =
-          "Tweet data was retrieved, but the AI summary could not be generated. Review the top tweets below.";
+          "Live data was retrieved, but the AI summary could not be generated. Review the top posts and news below.";
         paragraphs = [
           {
             title: "What's happening",
@@ -219,6 +220,7 @@ ${formatTweetsForPrompt(top)}`;
       summary,
       paragraphs,
       tweets: top,
+      news: live.news,
       tweetsFetched: raw.length,
       metadata: {
         contractAddress,

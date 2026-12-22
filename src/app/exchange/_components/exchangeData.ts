@@ -194,6 +194,7 @@ async function fetchWhatsNew(userId: string, t: WhatsNewToken): Promise<WhatsNew
     summary?: string;
     paragraphs?: unknown;
     tweets?: unknown;
+    news?: unknown;
     metadata?: WhatsNewResult["metadata"];
   };
   if (!res.ok || !json?.ok) {
@@ -203,6 +204,7 @@ async function fetchWhatsNew(userId: string, t: WhatsNewToken): Promise<WhatsNew
     summary: String(json.summary || ""),
     paragraphs: Array.isArray(json.paragraphs) ? (json.paragraphs as WhatsNewResult["paragraphs"]) : undefined,
     tweets: Array.isArray(json.tweets) ? (json.tweets as WhatsNewResult["tweets"]) : [],
+    news: Array.isArray(json.news) ? (json.news as WhatsNewResult["news"]) : [],
     metadata: json.metadata,
   };
 }

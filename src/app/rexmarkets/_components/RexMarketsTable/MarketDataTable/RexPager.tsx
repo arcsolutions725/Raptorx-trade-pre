@@ -40,6 +40,8 @@ export type RexPagerProps = {
   /** A page is loading: clicks are ignored so cursor pages cannot get out of step. */
   busy?: boolean;
   label?: string;
+  /** Phones: arrow buttons only and a short row (the pager above the markets, owner 2026-12-23). */
+  compact?: boolean;
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -57,6 +59,7 @@ export default function RexPager({
   showSize,
   busy = false,
   label = "Rex Predictions pages",
+  compact = false,
 }: RexPagerProps) {
   const cur = Math.max(1, page);
   const total = totalPages && totalPages > 0 ? Math.max(totalPages, cur) : undefined;
@@ -79,12 +82,17 @@ export default function RexPager({
 
   const numClass =
     "rx-num h-9 min-w-9 rounded-[10px] border px-2 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi";
-  const stepClass =
-    "rx-btn rx-btn--secondary rx-btn--s gap-1.5 max-md:h-10 max-md:px-3.5";
+  const stepClass = compact
+    ? "rx-btn rx-btn--secondary rx-btn--s gap-1.5 max-md:size-8 max-md:justify-center max-md:p-0"
+    : "rx-btn rx-btn--secondary rx-btn--s gap-1.5 max-md:h-10 max-md:px-3.5";
+  const stepWord = compact ? "max-md:sr-only" : undefined;
 
   return (
     <nav
-      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 py-1 max-md:justify-center"
+      className={clsx(
+        "flex flex-wrap items-center justify-between gap-x-5 gap-y-3 max-md:justify-center",
+        compact ? "py-1 max-md:py-0" : "py-1",
+      )}
       aria-label={label}
       aria-busy={busy || undefined}
     >
@@ -116,7 +124,12 @@ export default function RexPager({
       )}
 
       {showNav ? (
-        <div className="ml-auto flex items-center gap-1.5 max-md:mx-auto max-md:w-full max-md:justify-between">
+        <div
+          className={clsx(
+            "ml-auto flex items-center gap-1.5 max-md:mx-auto",
+            compact ? "max-md:justify-center" : "max-md:w-full max-md:justify-between",
+          )}
+        >
           <button
             type="button"
             className={stepClass}
@@ -125,7 +138,7 @@ export default function RexPager({
             aria-label="Previous page"
           >
             <ChevronIcon direction="left" />
-            Previous
+            <span className={stepWord}>Previous</span>
           </button>
 
           {/* page buttons inherit the mono face from the list (buttons are forced to font-family: inherit) */}
@@ -176,7 +189,12 @@ export default function RexPager({
             ) : null}
           </ol>
 
-          <b className="rx-num hidden whitespace-nowrap px-2 text-[14px] font-normal text-rx-text-2 max-md:block">
+          <b
+            className={clsx(
+              "rx-num hidden whitespace-nowrap px-2 font-normal text-rx-text-2 max-md:block",
+              compact ? "text-[13px]" : "text-[14px]",
+            )}
+          >
             Page {fmt(cur)}
             {total ? ` of ${fmt(total)}` : ""}
           </b>
@@ -188,7 +206,7 @@ export default function RexPager({
             disabled={!canNext}
             aria-label="Next page"
           >
-            Next
+            <span className={stepWord}>Next</span>
             <ChevronIcon direction="right" />
           </button>
         </div>

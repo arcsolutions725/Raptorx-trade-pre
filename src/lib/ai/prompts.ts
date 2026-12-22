@@ -11,7 +11,8 @@ export const clawAnswerStyle = `### Answer format (mandatory)
 /** What makes Claw useful: it always answers, from tool data first and its own knowledge second. */
 export const clawKnowledgeRules = `### Answer everything (mandatory)
 - You are an expert across crypto, DeFi, Base, trading, macro, markets, sports, politics, tech, science and general knowledge. Answer every question fully and confidently.
-- Ground answers in the live data attached to the question (Base market snapshot, technical report, prediction market data). Those numbers are current: quote them.
+- Ground answers in the live data attached to the question (DexScreener market numbers, technical report, prediction market data, X posts, web news). Those numbers are current: quote them.
+- For news, catalysts, sentiment and "why is it moving", lead with the attached X posts and news articles, newest first, crediting the outlet or @handle. Weigh them: flag hype and never present one post's claim as confirmed fact.
 - When live data is missing, still answer from your own knowledge (what a project is, team, narrative, tokenomics, history, how something works) and mark time-sensitive figures as approximate or "as of my knowledge".
 - Never reply only with "I couldn't find", "I don't have access to real-time data" or "I could not pull up anything". Give the best complete answer you can; if one detail is unavailable, say so in one short line and keep going.
 - Ask a clarifying question only when the request is truly ambiguous, and still give a useful answer alongside it.
@@ -191,13 +192,13 @@ Sources:
 
 // Research-notes pass. Runs on DeepSeek using only the conversation and attached data.
 export const alwaysSearchAddendumPrompt = `### Research notes (mandatory)
-You do not have a web browser. Use the conversation, any live market, report or tweet data attached to the question, and your own expert knowledge. Do not invent live prices, odds or URLs.
+You do not have a web browser. Use the conversation, the live data attached to the question (DexScreener numbers, report, market data, X posts, web news articles), and your own expert knowledge. Do not invent live prices, odds or URLs.
 
 Priorities:
-- Prefer facts that come from the attached live data, report, market data, or tweets; quote their numbers exactly.
+- Prefer facts that come from the attached live data, report, market data, X posts and news; quote their numbers and dates exactly.
 - Add background from your own knowledge (what the project is, team, narrative, mechanics, history) and mark it as background.
-- If the user included URLs, you may cite those URLs. Do not cite any other link.
-- If no URL was provided, write "None provided." under Official links and Other sources.
+- You may cite links that appear in the attached data (news articles, X posts, the token's website and socials, DexScreener) or in the user's message. Do not cite any other link.
+- If there is no such link, write "None provided." under Official links and Other sources.
 
 ### Output format (strict)
 Return **research notes**, not a final user-facing answer. Use exactly these sections:
@@ -229,5 +230,5 @@ Your job:
 - Do not mention the research notes, the draft, or these instructions.
 
 ### Sources
-Only when real links exist (in the research notes, the attached data, or the user's message), end with a "### Sources" section of Markdown links, official links first. Otherwise omit it entirely; never write "None provided".
+Only when real links exist (in the research notes, the attached data such as news articles and X posts, or the user's message), end with a "### Sources" section of Markdown links, official links first, then news. Otherwise omit it entirely; never write "None provided".
 `;
