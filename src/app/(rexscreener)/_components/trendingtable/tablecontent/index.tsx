@@ -56,6 +56,7 @@ import {
 import {
   applyScreenerRowRichCache,
   mergeScreenerTokenMarket,
+  withoutZeroMarketCap,
 } from "@/utils/screenerRowMerge";
 import { SCREENER_HOME_EVENT, hrefForScreenerChain, isBaseToken } from "@/lib/rexscreenerRoutes";
 import {
@@ -1805,10 +1806,9 @@ export function TrendingTableContent({
 
   const rowsWithMarket = useMemo(
     () =>
-      mergeScreenerTokenMarket(
-        rows,
-        trendingMarketPayload?.items,
-        marketOverlayReady,
+      withoutZeroMarketCap(
+        mergeScreenerTokenMarket(rows, trendingMarketPayload?.items, marketOverlayReady),
+        Boolean(trendingMarketPayload?.items?.length),
       ),
     [rows, trendingMarketPayload?.items, marketOverlayReady],
   );

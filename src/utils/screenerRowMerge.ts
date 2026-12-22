@@ -135,6 +135,21 @@ export function mergeScreenerTokenMarket<
   });
 }
 
+/**
+ * The main list without the rows DexScreener gave no market cap (fake copies that show "—" / $0).
+ * When no row has one, DexScreener didn't answer: the list stays as it is.
+ */
+export function withoutZeroMarketCap<T extends { marketCap?: number }>(
+  rows: T[],
+  overlayAnswered: boolean,
+): T[] {
+  if (!overlayAnswered) return rows;
+  const priced = rows.filter(
+    (r) => typeof r.marketCap === "number" && Number.isFinite(r.marketCap) && r.marketCap > 0,
+  );
+  return priced.length ? priced : rows;
+}
+
 export function applyScreenerRowRichCache(
   incoming: TrendingToken[],
   cache: Map<string, TrendingToken>,

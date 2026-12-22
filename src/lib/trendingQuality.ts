@@ -115,13 +115,24 @@ export function passesLiquiditySanity(token: {
   return true;
 }
 
+/** Native ETH rows get their market cap later (withNativeMarketCap), after this filter. */
+const NATIVE_ETH = new Set([
+  "0x0000000000000000000000000000000000000000",
+  "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+]);
+
 export function shouldKeepTrendingToken(token: {
   chainId?: string | null;
+  tokenAddress?: string | null;
   symbol?: string | null;
   name?: string | null;
   marketCap?: number | null;
   liquidityUsd?: number | null;
 }): boolean {
   if (isBrandImpersonator(token)) return false;
+  // No market cap ($0 / unknown): fake copies with wash-traded volume (owner, 2026-12-22: the ELSA rows)
+  const mc = Number(token.marketCap);
+  const native = NATIVE_ETH.has(String(token.tokenAddress ?? "").toLowerCase());
+  if (!native && (!Number.isFinite(mc) || mc <= 0)) return false;
   return passesLiquiditySanity(token);
 }

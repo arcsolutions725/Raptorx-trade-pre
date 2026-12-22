@@ -7,6 +7,7 @@ import {
 import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { applyDexMarketOverlay } from "@/lib/dexscreenerMarketData";
 import { normGoldenDbChain } from "@/lib/goldenReportRegistryMatch";
+import { marketFromPools } from "@/lib/trading/market";
 import { prisma } from "@/lib/prisma";
 
 /** Invalidated by the admin dashboard when a project is added/edited/removed. */
@@ -226,6 +227,92 @@ async function tokenRowFromProject(
     : stubRowFromProject(addr);
 }
 
+async function getJsonWithin(url: string, ms: number): Promise<any | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(ms),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 24h volume change % of a pool: the last 24 hourly candles against the 24 before them (GeckoTerminal). */
+async function poolVolumeChange24h(pool: string, token: string): Promise<number | undefined> {
+  const j = await getJsonWithin(
+    `https://api.geckoterminal.com/api/v2/networks/base/pools/${pool}/ohlcv/hour?aggregate=1&limit=48&currency=usd&token=${token}`,
+    5_000,
+  );
+  const list: unknown[] = j?.data?.attributes?.ohlcv_list ?? [];
+  const now = Date.now() / 1000;
+  let last = 0;
+  let prev = 0;
+  for (const row of list) {
+    if (!Array.isArray(row)) continue;
+    const t = Number(row[0]);
+    const v = Number(row[5]);
+    if (!Number.isFinite(t) || !Number.isFinite(v) || v < 0) continue;
+    if (t >= now - 86_400) last += v;
+    else if (t >= now - 172_800) prev += v;
+  }
+  return prev > 0 ? (last / prev - 1) * 100 : undefined;
+}
+
+/** Rows checked per rebuild, so a large registry can't fan out. */
+const MARKET_FALLBACK_MAX = 12;
+
+/**
+ * Liquidity and 24h volume change for rows Birdeye has no overview for (DIEM: the Pump card showed
+ * "—"). Liquidity is summed over the token's DexScreener pools; the volume change comes from the
+ * deepest pool's hourly candles.
+ */
+async function fillMissingMarketStats(rows: any[]): Promise<any[]> {
+  const missing = rows
+    .filter(
+      (r) =>
+        String(r?.chainId ?? "").toLowerCase() === "base" &&
+        isEvmAddress(String(r?.tokenAddress ?? "")) &&
+        (coerceFiniteNumber(r?.liquidityUsd) == null ||
+          coerceFiniteNumber(r?.volumePercentChange?.["24h"]) == null),
+    )
+    .slice(0, MARKET_FALLBACK_MAX);
+  if (!missing.length) return rows;
+
+  const limiter = createLimiter(3);
+  const filled = new Map<string, { liquidityUsd?: number; volumeChange?: number }>();
+  await Promise.all(
+    missing.map((r) =>
+      limiter(async () => {
+        const addr = String(r.tokenAddress).toLowerCase();
+        const pools = await getJsonWithin(`https://api.dexscreener.com/token-pairs/v1/base/${addr}`, 4_000);
+        if (!Array.isArray(pools)) return;
+        const market = marketFromPools(addr, pools);
+        const volumeChange =
+          coerceFiniteNumber(r?.volumePercentChange?.["24h"]) == null && market.pairAddress
+            ? await poolVolumeChange24h(market.pairAddress, addr)
+            : undefined;
+        filled.set(addr, { liquidityUsd: market.liquidityUsd ?? undefined, volumeChange });
+      }),
+    ),
+  );
+
+  return rows.map((r) => {
+    const f = filled.get(String(r?.tokenAddress ?? "").toLowerCase());
+    if (!f) return r;
+    return {
+      ...r,
+      liquidityUsd: coerceFiniteNumber(r?.liquidityUsd) ?? f.liquidityUsd,
+      volumePercentChange: {
+        ...(r?.volumePercentChange ?? {}),
+        "24h": coerceFiniteNumber(r?.volumePercentChange?.["24h"]) ?? f.volumeChange,
+      },
+    };
+  });
+}
+
 /**
  * Golden (`isGolden: true`) or Pump (`isGolden: false`) registry → Birdeye overview rows.
  *
@@ -293,8 +380,9 @@ async function buildReportScreenerTokenRows(
       applyDexMarketOverlay(group, c).catch(() => group),
     ),
   );
+  const withStats = await fillMissingMarketStats(overlaidGroups.flat()).catch(() => overlaidGroups.flat());
   rows.length = 0;
-  rows.push(...overlaidGroups.flat().map(ensureRowLogo));
+  rows.push(...withStats.map(ensureRowLogo));
 
   rows.sort((a, b) => {
     const mcA = a?.marketCap ?? 0;
@@ -325,7 +413,7 @@ async function buildReportScreenerTokenRows(
 const buildReportScreenerTokenRowsCached = unstable_cache(
   async (isGolden: boolean, includeAge: boolean) =>
     buildReportScreenerTokenRows(isGolden, { includeAge }),
-  ["report-screener-rows-v3"],
+  ["report-screener-rows-v4"],
   { revalidate: 60, tags: [REPORT_SCREENER_ROWS_TAG] },
 );
 
