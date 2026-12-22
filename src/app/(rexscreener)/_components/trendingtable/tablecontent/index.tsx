@@ -2907,7 +2907,7 @@ export function TrendingTableContent({
             ref={horizScrollRef}
             // overflow-y hidden (beside overflow-x it can't be visible, only auto): nothing to scroll up or
             // down in here, the finger goes to the list
-            className="min-w-0 w-full overflow-x-auto overflow-y-hidden hide-bottom-hscroll"
+            className={`min-w-0 w-full overflow-x-auto overflow-y-hidden gold-hscroll${hasHorizontalOverflow ? " has-top-hscroll" : ""}`}
             onScroll={onHorizScroll}
             style={{
               WebkitOverflowScrolling: "touch",

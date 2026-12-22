@@ -542,7 +542,7 @@ a.chakra-link.custom-fcnbia {
 }
 
 .custom-hscroll-top {
-  /* scrollbar-width: thin;  */
+  scrollbar-width: thin;
   scrollbar-color: #ffc000 transparent;
 
   -webkit-overflow-scrolling: touch;
@@ -559,8 +559,19 @@ a.chakra-link.custom-fcnbia {
   height: auto;
 }
 
-.hide-bottom-hscroll::-webkit-scrollbar:horizontal {
-  height: 0 !important;
+/* RexScreener list's own sideways scroller: the slim black-and-gold bar used across the product. Desktop hides
+   it while the synced bar above the list (.custom-hscroll-top) is shown, so there is one bar, never none. */
+.gold-hscroll {
+  scrollbar-width: thin;
+  scrollbar-color: #ffc000 #0a0908;
+}
+.gold-hscroll::-webkit-scrollbar { height: 8px; }
+.gold-hscroll::-webkit-scrollbar-track { background: #0a0908; border-radius: 9999px; }
+.gold-hscroll::-webkit-scrollbar-thumb { background-color: #ffc000; border-radius: 9999px; border: 2px solid #0a0908; }
+.gold-hscroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@media (min-width: 1024px) {
+  .gold-hscroll.has-top-hscroll { scrollbar-width: none; }
+  .gold-hscroll.has-top-hscroll::-webkit-scrollbar { display: none; }
 }
 
 /* RexScreener trending table: clip and contain overscroll so iOS Safari doesn’t rubber-band the whole page */

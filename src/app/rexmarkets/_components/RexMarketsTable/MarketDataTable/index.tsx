@@ -1150,8 +1150,8 @@ export default function MarketDataTable({
             className={clsx(
               "min-w-0 w-full overflow-y-visible",
               isTable
-                ? "hide-bottom-hscroll overflow-x-auto"
-                : "hide-bottom-hscroll overflow-x-hidden"
+                ? "gold-hscroll has-top-hscroll overflow-x-auto"
+                : "gold-hscroll has-top-hscroll overflow-x-hidden"
             )}
             onScroll={isTable ? onHorizScroll : undefined}
             style={{
