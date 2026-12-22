@@ -1,5 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Tweet search for reports, What's New and Claw. TweetAPI (tweetapi.com, TWEETAPI_API_KEY) when its key is
+ * set, else twitterapi.io (TWITTER_API_KEY). Both take X's advanced search syntax.
+ */
 const TWITTER_API_KEY = (process.env.TWITTER_API_KEY || "") as string;
+const TWEETAPI_API_KEY = (process.env.TWEETAPI_API_KEY || "").trim();
+const TWEETAPI_BASE = "https://api.tweetapi.com/tw-v2";
 
 export interface TweetData {
   id: string;
@@ -236,6 +242,171 @@ function tweetFetchErrorMessage(err: unknown): string {
   return "Tweet search is temporarily unavailable.";
 }
 
+/** A TweetAPI tweet (tweetapi.com/docs/getting-started/tweet-object) in our shape. */
+function mapTweetApiTweet(t: any): TweetData {
+  const a = t?.author || {};
+  const userName = a.username || "";
+  return {
+    id: String(t?.id || ""),
+    text: t?.text || t?.fullText || "",
+    url: t?.url || (userName && t?.id ? `https://x.com/${userName}/status/${t.id}` : ""),
+    source: t?.source || "",
+    retweetCount: t?.retweetCount || 0,
+    replyCount: t?.replyCount || 0,
+    likeCount: t?.likeCount || 0,
+    quoteCount: t?.quoteCount || 0,
+    viewCount: t?.viewCount || 0,
+    bookmarkCount: t?.bookmarkCount || 0,
+    createdAt: t?.createdAt || "",
+    lang: t?.lang || "en",
+    isReply: Boolean(t?.isReply),
+    inReplyToId: t?.replyTo?.id ?? t?.replyTo?.tweetId,
+    inReplyToUserId: t?.replyTo?.userId,
+    inReplyToUsername: t?.replyTo?.username,
+    conversationId: t?.conversationId,
+    isLimitedReply: Boolean(t?.isLimitedReply),
+    media: { mediaUrl: "", mediaPreview: "" },
+    tweeter: {
+      userName,
+      id: String(a.id || ""),
+      name: a.name || userName,
+      isBlueVerified: Boolean(a.isBlueVerified),
+      verifiedType: a.verifiedType ?? a.verificationType ?? undefined,
+      publicImageUrl: a.avatar || "",
+      coverPicture: a.banner ?? undefined,
+      description: a.bio || "",
+      location: a.location ?? undefined,
+      followers: a.followerCount || 0,
+      following: a.followingCount || 0,
+      canDm: Boolean(a.canDm),
+      createdAt: a.createdAt || "",
+      favouritesCount: a.favoritesCount || 0,
+      hasCustomTimelines: Boolean(a.hasCustomTimelines),
+      isTranslator: Boolean(a.isTranslator),
+      mediaCount: a.mediaCount || 0,
+      statusesCount: a.tweetCount || 0,
+      withheldInCountries: a.withheldInCountries || [],
+      possiblySensitive: Boolean(a.possiblySensitive),
+      pinnedTweetIds: a.pinnedTweetIds || [],
+      isAutomated: Boolean(a.isAutomated),
+      automatedBy: a.automatedBy ?? undefined,
+      unavailable: Boolean(a.isUnavailable),
+      unavailableReason: a.unavailableReason ?? undefined,
+      username: userName,
+    },
+    entities: {
+      hashtags: (t?.entities?.hashtags || []).map((h: any) => ({ indices: h.indices || [], text: h.text || "" })),
+      urls: (t?.entities?.urls || []).map((u: any) => ({
+        display_url: u.displayUrl || "",
+        expanded_url: u.expandedUrl || "",
+        indices: u.indices || [],
+        url: u.url || "",
+      })),
+      user_mentions: (t?.entities?.userMentions || []).map((m: any) => ({
+        id_str: String(m.id || ""),
+        name: m.name || "",
+        screen_name: m.username || "",
+      })),
+    },
+  };
+}
+
+/** The longest TweetAPI's "search busy" / rate-limit wait we sit through (Retry-After, seconds). */
+const TWEETAPI_MAX_WAIT_S = 12;
+/** The same search within this time is answered from memory (search has its own per-minute limit). */
+const TWEETAPI_CACHE_MS = 90_000;
+const tweetApiCache = new Map<string, { at: number; tweets: TweetData[] }>();
+
+async function tweetApiGet(path: string, params: Record<string, string>): Promise<{ ok: boolean; status: number; json: any }> {
+  const url = `${TWEETAPI_BASE}${path}?${new URLSearchParams(params)}`;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, {
+      headers: { "X-API-Key": TWEETAPI_API_KEY, accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(TWEET_FETCH_TIMEOUT_MS),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    // 429 RATE_LIMITED / 503 SEARCH_BUSY: wait as told, once. Quota and subscription errors don't clear.
+    const wait = Number(res.headers.get("retry-after"));
+    const retryable =
+      (res.status === 429 && /^(RATE_LIMITED|API_KEY_RATE_LIMITED)$/.test(json?.code || "")) ||
+      res.status === 503 ||
+      (res.status === 429 && !json?.code);
+    if (retryable && attempt < 2) {
+      const s = Number.isFinite(wait) && wait > 0 ? wait : 3;
+      if (s <= TWEETAPI_MAX_WAIT_S) {
+        await new Promise((r) => setTimeout(r, s * 1000));
+        continue;
+      }
+    }
+    if (!res.ok) {
+      console.error("tweetapi HTTP", res.status, json?.code || "", String(json?.message || "").slice(0, 200));
+    }
+    return { ok: res.ok, status: res.status, json };
+  }
+}
+
+async function searchTweetApiOnce(
+  query: string,
+  queryType: "Latest" | "Top",
+): Promise<{ success: boolean; tweets: TweetData[]; error?: any; status?: number }> {
+  const key = `${queryType}|${query}`;
+  const hit = tweetApiCache.get(key);
+  if (hit && Date.now() - hit.at < TWEETAPI_CACHE_MS) return { success: true, tweets: hit.tweets };
+  try {
+    const { ok, status, json } = await tweetApiGet("/search", { query: query.slice(0, 512), type: queryType });
+    if (!ok) {
+      return { success: false, tweets: [], status, error: tweetFetchErrorMessage(json?.message || `HTTP ${status}`) };
+    }
+    const items: any[] = Array.isArray(json?.data) ? json.data : [];
+    // Top: items are { type, content }; Latest: the tweets themselves
+    const raw = items
+      .map((it) => (it?.content && typeof it.content === "object" ? (it.type === "tweet" ? it.content : null) : it))
+      .filter((t) => t && t.id && (t.text || t.fullText));
+    const tweets = raw.map(mapTweetApiTweet);
+    if (tweetApiCache.size > 500) tweetApiCache.clear();
+    tweetApiCache.set(key, { at: Date.now(), tweets });
+    return { success: true, tweets };
+  } catch (err) {
+    return { success: false, tweets: [], error: tweetFetchErrorMessage(err) };
+  }
+}
+
+/**
+ * Follower counts for the authors: TweetAPI's search leaves them at 0 (X sends none there), and the tweet
+ * ranking and filter need them. One profile lookup for up to 100 authors.
+ */
+async function fillTweetApiFollowers(tweets: TweetData[]): Promise<TweetData[]> {
+  const names = Array.from(
+    new Set(tweets.filter((t) => !t.tweeter.followers && t.tweeter.userName).map((t) => t.tweeter.userName.toLowerCase())),
+  ).slice(0, 100);
+  if (!names.length) return tweets;
+  try {
+    const { ok, json } = await tweetApiGet("/user/by-usernames", { usernames: names.join(",") });
+    if (!ok || !Array.isArray(json?.data)) return tweets;
+    const byName = new Map<string, any>();
+    for (const u of json.data) if (u?.username) byName.set(String(u.username).toLowerCase(), u);
+    return tweets.map((t) => {
+      const u = byName.get(t.tweeter.userName.toLowerCase());
+      if (!u) return t;
+      return {
+        ...t,
+        tweeter: {
+          ...t.tweeter,
+          followers: u.followerCount || t.tweeter.followers,
+          following: u.followingCount || t.tweeter.following,
+          statusesCount: u.tweetCount || t.tweeter.statusesCount,
+          createdAt: u.createdAt || t.tweeter.createdAt,
+          description: u.bio || t.tweeter.description,
+          location: u.location ?? t.tweeter.location,
+        },
+      };
+    });
+  } catch {
+    return tweets;
+  }
+}
+
 async function searchTweetsOnce(
   query: string,
   queryType: "Latest" | "Top",
@@ -245,6 +416,7 @@ async function searchTweetsOnce(
   error?: any;
   status?: number;
 }> {
+  if (TWEETAPI_API_KEY) return searchTweetApiOnce(query, queryType);
   let lastError: unknown;
   for (let attempt = 1; attempt <= TWEET_FETCH_ATTEMPTS; attempt++) {
     try {
@@ -331,8 +503,8 @@ export async function getTweetsSearch(
   error?: any;
   status?: number;
 }> {
-  if (!TWITTER_API_KEY) {
-    throw new Error("TWITTER_API_KEY is not set in environment variables");
+  if (!TWEETAPI_API_KEY && !TWITTER_API_KEY) {
+    throw new Error("TWEETAPI_API_KEY or TWITTER_API_KEY must be set in environment variables");
   }
 
   const queries = buildTweetSearchQueries(ticker, projectName, contractAddress);
@@ -367,7 +539,8 @@ export async function getTweetsSearch(
       }
     }
 
-    const data = mergeTweets(collected).slice(0, topN);
+    let data = mergeTweets(collected).slice(0, topN);
+    if (TWEETAPI_API_KEY) data = await fillTweetApiFollowers(data);
     if (data.length > 0) {
       return { success: true, data };
     }

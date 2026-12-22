@@ -435,6 +435,7 @@ wallets like any other login.
 | Setting | Needed | What it is |
 |---|---|---|
 | Privy dashboard → Login methods → Socials → **X** | yes | Switch it on in every Privy app (production and staging). Without it the X button reports that X login isn't switched on |
+| `TWEETAPI_API_KEY` | for follower counts and tweet search | tweetapi.com API key. When set, profile lookups and the tweet search for reports, What's New and Claw use TweetAPI; `X_BEARER_TOKEN` and `TWITTER_API_KEY` are then unused |
 | `X_BEARER_TOKEN` | for follower counts | Bearer token of an app in the X Developer Console (pay-per-use, about $0.01 per user read). Without it the handle and picture still show and follower counts don't |
 | Privy dashboard → identity tokens | optional | Lets the server read the X account from the login token instead of calling Privy's (rate-limited) user lookup |
 
