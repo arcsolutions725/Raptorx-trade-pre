@@ -246,7 +246,7 @@ function TableRowBase({
   const age = timeSince(fromEpochSeconds(token?.createdAt));
   const showTokenImage = Boolean(logoSrc) && !logoLoadFailed;
 
-  const priceChange24h = pct24h(token?.pricePercentChange);
+  const priceChange24h = token ? frameChange(token, "24h") : undefined;
   const volumeChange24h = pct24h(token?.volumePercentChange);
   /** Table row: change and volume for the list's timeframe (lib/screenerFrames.ts). */
   const frameChg = token ? frameChange(token, frame) : undefined;

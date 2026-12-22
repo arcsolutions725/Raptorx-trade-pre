@@ -314,6 +314,23 @@ async function fillMissingMarketStats(rows: any[]): Promise<any[]> {
 }
 
 /**
+ * 24h price change and volume from the DexScreener pair when Birdeye left them empty (2026-12-22: no 24h %
+ * on any Golden / Pump card, ELSA, ANTS, UMIA and DIEM alike).
+ */
+function withDexWindows24h(row: any): any {
+  const change = coerceFiniteNumber(row?.dexWindows?.priceChange?.["24h"]);
+  const volume = coerceFiniteNumber(row?.dexWindows?.volume?.["24h"]);
+  const needChange = coerceFiniteNumber(row?.pricePercentChange?.["24h"]) == null && change != null;
+  const needVolume = coerceFiniteNumber(row?.totalVolume?.["24h"]) == null && volume != null;
+  if (!needChange && !needVolume) return row;
+  return {
+    ...row,
+    ...(needChange ? { pricePercentChange: { ...(row?.pricePercentChange ?? {}), "24h": change } } : {}),
+    ...(needVolume ? { totalVolume: { ...(row?.totalVolume ?? {}), "24h": volume } } : {}),
+  };
+}
+
+/**
  * Golden (`isGolden: true`) or Pump (`isGolden: false`) registry → Birdeye overview rows.
  *
  * Expensive: one Birdeye `token_overview` call per registry project (a few more
@@ -380,7 +397,9 @@ async function buildReportScreenerTokenRows(
       applyDexMarketOverlay(group, c).catch(() => group),
     ),
   );
-  const withStats = await fillMissingMarketStats(overlaidGroups.flat()).catch(() => overlaidGroups.flat());
+  const withStats = (
+    await fillMissingMarketStats(overlaidGroups.flat()).catch(() => overlaidGroups.flat())
+  ).map(withDexWindows24h);
   rows.length = 0;
   rows.push(...withStats.map(ensureRowLogo));
 
@@ -413,7 +432,7 @@ async function buildReportScreenerTokenRows(
 const buildReportScreenerTokenRowsCached = unstable_cache(
   async (isGolden: boolean, includeAge: boolean) =>
     buildReportScreenerTokenRows(isGolden, { includeAge }),
-  ["report-screener-rows-v4"],
+  ["report-screener-rows-v5"],
   { revalidate: 60, tags: [REPORT_SCREENER_ROWS_TAG] },
 );
 

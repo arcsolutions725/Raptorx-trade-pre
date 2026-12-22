@@ -126,10 +126,15 @@ function allTime(daily: Candle[]): Candle[] {
   return mergeCandles(daily, 7 * D);
 }
 
-/** Our server's candles for a Base token (/api/token-candles): [] when it has none (another chain, no key…). */
-function fetchOwnCandles(token: string, type: string, signal?: AbortSignal): Promise<Candle[]> {
+/**
+ * Our server's candles for a Base token (/api/token-candles: Birdeye, else the pool's from GeckoTerminal read
+ * by the server): [] when it has none.
+ */
+function fetchOwnCandles(token: string, type: string, signal?: AbortSignal, pool?: string): Promise<Candle[]> {
   if (!/^0x[a-fA-F0-9]{40}$/.test(token)) return Promise.resolve([]);
-  return fetch(`/api/token-candles?address=${encodeURIComponent(token)}&type=${encodeURIComponent(type)}`, { signal })
+  const q = new URLSearchParams({ address: token, type });
+  if (pool) q.set("pool", pool);
+  return fetch(`/api/token-candles?${q}`, { signal })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => (Array.isArray(j?.candles) ? (j.candles as Candle[]) : []))
     .catch(() => [] as Candle[]);
@@ -148,7 +153,7 @@ const OWN_TYPE: Partial<Record<ChartFrameId, string>> = {
 };
 
 async function fetchDaily(network: string, pool: string, token: string, signal?: AbortSignal): Promise<Candle[]> {
-  const own = fetchOwnCandles(token, "1D", signal);
+  const own = fetchOwnCandles(token, "1D", signal, pool);
   const gt = fetchPoolCandles(network, pool, token, { unit: "day", aggregate: 1, limit: 1000 }, signal).catch(
     (e: unknown) => e as Error,
   );
@@ -195,7 +200,7 @@ export async function fetchFrameCandles(
   if (s.kind === "gt") {
     const ownType = OWN_TYPE[frame.id];
     const fromServer = async (err: unknown): Promise<Candle[]> => {
-      const own = ownType ? await fetchOwnCandles(token, ownType, signal) : [];
+      const own = ownType ? await fetchOwnCandles(token, ownType, signal, pool) : [];
       if (own.length >= 2) return own;
       throw err;
     };
@@ -214,7 +219,7 @@ export async function fetchFrameCandles(
       const candles = whole ? list : mergeCandles(list, s.step);
       // pools it barely covers (new coins, some Uniswap v4 pools): our server may have more
       if (candles.length < 2 && ownType) {
-        const own = await fetchOwnCandles(token, ownType, signal);
+        const own = await fetchOwnCandles(token, ownType, signal, pool);
         if (own.length > candles.length) return own;
       }
       return candles;

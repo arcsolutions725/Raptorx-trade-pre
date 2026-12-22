@@ -43,6 +43,7 @@ import { TokenSearchBar } from "@/app/(rexscreener)/_components/TokenSearchBar";
 import {
   DEFAULT_SCREENER_FRAME,
   SCREENER_FRAMES,
+  frameChange,
   sortRowsByFrame,
   type ScreenerFrame,
 } from "@/lib/screenerFrames";
@@ -637,7 +638,7 @@ const REPORTS_SORTS: { key: ReportsSortKey; label: string }[] = [
 
 /** Size of the 24h price move, or null when the row has no change figure (those sort last). */
 function moveSize(t: TrendingToken): number | null {
-  const v = pct24h(t.pricePercentChange);
+  const v = frameChange(t, "24h");
   return v == null ? null : Math.abs(v);
 }
 

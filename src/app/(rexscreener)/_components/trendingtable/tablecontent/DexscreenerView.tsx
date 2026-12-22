@@ -169,20 +169,6 @@ export default function DexscreenerView({
     }
   };
 
-  const params = useMemo(() => {
-    const p = new URLSearchParams({
-      embed: "1",
-      theme: "dark",
-      info: "0",
-      trades: "1",
-      tabs: "0",
-      chartLeftToolbar: "0",
-      loadChartSettings: "0",
-      interval: frame.embed,
-    });
-    return p;
-  }, [frame.embed]);
-
   const chain = "base";
 
   /**
@@ -218,14 +204,12 @@ export default function DexscreenerView({
     staleTime: 120_000,
   });
 
-  const embedTarget = rowPairAddress || dexPair?.pairAddress || tokenAddress;
   const awaitingDexPair =
     !rowPairAddress && dexPairFetching && !dexPairError && !dexPair;
-  const src = `https://dexscreener.com/${chain}/${embedTarget}?${params.toString()}`;
 
   /**
-   * The chart (design token.html): our own candles for the same pool, from GeckoTerminal's free API.
-   * A chain or pool it doesn't cover, or no data at all, falls back to the DexScreener embed.
+   * The chart (design token.html): our own candles for the same pool, from GeckoTerminal's free API, else our
+   * server (/api/token-candles).
    */
   const gtNet = gtNetwork(chain);
   const chartPool = rowPairAddress || dexPair?.pairAddress || undefined;
@@ -244,40 +228,22 @@ export default function DexscreenerView({
   /** Nothing to draw at this timeframe (a coin that rarely trades at 1s, a brand-new one at 1M). */
   const frameEmpty = candlesQuery.isSuccess && (candles?.length ?? 0) < 2;
   const frameFailed = candlesQuery.isError && !candles?.length;
-  // …then the default timeframe says whether the source covers this pool at all
-  const probeQuery = useQuery({
-    queryKey: ["gt-candles", gtNet, chartPool, tokenAddress, DEFAULT_CHART_FRAME],
-    queryFn: ({ signal }) =>
-      fetchFrameCandles(
-        chartFrame(DEFAULT_CHART_FRAME),
-        gtNet as string,
-        chartPool as string,
-        tokenAddress,
-        signal,
-      ),
-    enabled: canChart && !isBaseFrame && frameEmpty,
-    staleTime: 300_000,
-    retry: 1,
-  });
-  const base = isBaseFrame ? candlesQuery : probeQuery;
-  // A timeframe whose candles can't be read (GeckoTerminal refusing, our server without them) shows
-  // DexScreener's chart at that timeframe; it goes back to ours once they load (the query keeps polling).
-  const useEmbed =
-    !awaitingDexPair &&
-    (!gtNet ||
-      !chartPool ||
-      frameFailed ||
-      ((isBaseFrame || frameEmpty) &&
-        ((base.isError && !base.data?.length) || (base.isSuccess && base.data.length < 2))));
-  /** A timeframe without candles keeps the chart's place and says so. */
-  const frameNote =
-    useEmbed || isBaseFrame
-      ? null
-      : frameEmpty && base.isSuccess
-        ? `Not enough trades for ${frame.id} candles yet. Pick a longer timeframe.`
+  const noPool = !awaitingDexPair && !canChart;
+  /**
+   * Only our own chart, never DexScreener's (owner, 2026-12-22). Without candles the chart's place says why;
+   * a failed read keeps polling, and the chart draws as soon as candles come.
+   */
+  const frameNote = noPool
+    ? "No chart yet: this token has no trading pool to chart."
+    : frameFailed
+      ? "Chart data is busy. Retrying…"
+      : frameEmpty
+        ? isBaseFrame
+          ? "Not enough trades for candles yet."
+          : `Not enough trades for ${frame.id} candles yet. Pick a longer timeframe.`
         : null;
-  const chartLoading = !useEmbed && !frameNote && (awaitingDexPair || (candles?.length ?? 0) < 2);
-  const showTrades = !useEmbed && Boolean(gtNet && chartPool);
+  const chartLoading = !frameNote && (awaitingDexPair || (candles?.length ?? 0) < 2);
+  const showTrades = Boolean(gtNet && chartPool);
 
   /**
    * Chart / trades split (design token.js gTrades): drag the line between them, arrow keys
@@ -700,7 +666,7 @@ export default function DexscreenerView({
             takes the whole column. */}
         <div
           ref={chartRef}
-          className={clsx("rx-tk__main", useEmbed && "is-embed", showTrades && "has-trades")}
+          className={clsx("rx-tk__main", showTrades && "has-trades")}
           style={
             chartH != null ? ({ "--rx-chart-h": `${chartH}px` } as CSSProperties) : undefined
           }
@@ -755,22 +721,12 @@ export default function DexscreenerView({
             </div>
           </div>
 
-          <div className={clsx("rx-tk__body", !useEmbed && "is-candles")}>
+          <div className="rx-tk__body is-candles">
             {chartLoading ? (
               <div className="rx-tk__loading" role="status">
                 <span className="rx-spin text-rx-gold" aria-hidden />
                 <span>Loading chart…</span>
               </div>
-            ) : useEmbed ? (
-              // DexScreener expects the liquidity pair address in the path, not the token contract.
-              <iframe
-                key={src}
-                src={src}
-                title="Dexscreener Chart"
-                style={{ width: "100%", height: "100%", border: 0 }}
-                loading="eager"
-                allow="clipboard-write"
-              />
             ) : frameNote ? (
               <div className="rx-tk__loading" role="status">
                 <span>{frameNote}</span>

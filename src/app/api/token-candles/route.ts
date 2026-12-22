@@ -12,6 +12,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
+import { mergeCandles } from "@/lib/chartFrames";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,59 @@ async function fetchCandles(address: string, type: CandleType): Promise<Row[]> {
   return rows.sort((a, b) => a.t - b.t);
 }
 
+const POOL_RE = /^0x([a-fA-F0-9]{40}|[a-fA-F0-9]{64})$/;
+/** GeckoTerminal's size for each type, and the size to put its candles together into. */
+const GT_TYPES: Record<CandleType, { unit: "minute" | "hour" | "day"; aggregate: number }> = {
+  "1m": { unit: "minute", aggregate: 1 },
+  "3m": { unit: "minute", aggregate: 1 },
+  "5m": { unit: "minute", aggregate: 5 },
+  "15m": { unit: "minute", aggregate: 15 },
+  "30m": { unit: "minute", aggregate: 15 },
+  "1H": { unit: "hour", aggregate: 1 },
+  "4H": { unit: "hour", aggregate: 4 },
+  "8H": { unit: "hour", aggregate: 4 },
+  "1D": { unit: "day", aggregate: 1 },
+};
+
+/**
+ * The pool's candles from GeckoTerminal, read by the server: when Birdeye has none (2026-12-22: ANTS, with
+ * the visitor's own GeckoTerminal calls refused, showed DexScreener's chart instead of ours). Cached and
+ * shared by every visitor, so it costs GeckoTerminal one call per pool and size per refresh.
+ */
+async function fetchGtCandles(pool: string, address: string, type: CandleType): Promise<Row[]> {
+  const { unit, aggregate } = GT_TYPES[type];
+  const res = await fetch(
+    `https://api.geckoterminal.com/api/v2/networks/base/pools/${pool}/ohlcv/${unit}?aggregate=${aggregate}&limit=1000&currency=usd&token=${address}`,
+    { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(10_000) },
+  );
+  if (!res.ok) throw new Error(`gt ohlcv ${res.status}`);
+  const json: any = await res.json();
+  const list: unknown[] = json?.data?.attributes?.ohlcv_list ?? [];
+  const rows: Row[] = [];
+  for (const x of list) {
+    if (!Array.isArray(x)) continue;
+    const [t, o, h, l, c, v] = x.map(num);
+    if (!(t > 0) || ![o, h, l, c].every((n) => n > 0)) continue;
+    rows.push({ t, o, h, l, c, v: Number.isFinite(v) ? v : 0 });
+  }
+  const sorted = mergeCandles(rows.sort((a, b) => a.t - b.t), TYPES[type].step);
+  if (sorted.length < 2) throw new Error("no candles");
+  return sorted;
+}
+
+const cachedGt = new Map<CandleType, (pool: string, address: string) => Promise<Row[]>>();
+function cachedGtFetch(type: CandleType) {
+  let fn = cachedGt.get(type);
+  if (!fn) {
+    fn = unstable_cache((pool: string, address: string) => fetchGtCandles(pool, address, type), [`gt-pool-candles-v1-${type}`], {
+      revalidate: TYPES[type].ttl,
+      tags: ["token-candles"],
+    });
+    cachedGt.set(type, fn);
+  }
+  return fn;
+}
+
 /** One cache per size, each kept as long as its candles stay current. */
 const cached = new Map<CandleType, (address: string) => Promise<Row[]>>();
 function cachedFetch(type: CandleType) {
@@ -101,17 +155,27 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid type" }, { status: 400 });
   }
   const { ttl } = TYPES[rawType];
-  try {
-    const candles = await cachedFetch(rawType)(address.toLowerCase());
-    return NextResponse.json(
+  const pool = (req.nextUrl.searchParams.get("pool") ?? "").trim();
+  const ok = (candles: Row[]) =>
+    NextResponse.json(
       { candles },
       { headers: { "Cache-Control": `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}` } },
     );
+  try {
+    return ok(await cachedFetch(rawType)(address.toLowerCase()));
   } catch {
-    // the page falls back to its free source
-    return NextResponse.json(
-      { candles: [] },
-      { headers: { "Cache-Control": `public, s-maxage=${Math.min(60, ttl)}` } },
-    );
+    /* Birdeye has none: the pool's from GeckoTerminal */
   }
+  if (POOL_RE.test(pool)) {
+    try {
+      return ok(await cachedGtFetch(rawType)(pool.toLowerCase(), address.toLowerCase()));
+    } catch {
+      /* nothing from either source */
+    }
+  }
+  // the page shows the candles it already has and asks again
+  return NextResponse.json(
+    { candles: [] },
+    { headers: { "Cache-Control": `public, s-maxage=${Math.min(60, ttl)}` } },
+  );
 }
