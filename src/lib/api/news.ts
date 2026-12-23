@@ -235,6 +235,67 @@ export async function searchNews(question: string, opts: { days?: number; limit?
   );
 }
 
+/** Words that name the venue or the bet, not the event a prediction market is about. */
+const MARKET_STOP = new Set(
+  "will wins win won market markets polymarket kalshi limitless myriad predict prediction yes no outcome outcomes odds price chance".split(
+    " ",
+  ),
+);
+
+function newsWords(text: string, extraStop?: Set<string>): string[] {
+  return Array.from(
+    new Set(
+      text
+        .replace(/https?:\/\/\S+/g, " ")
+        .replace(/[^\p{L}\p{N}$#.\- ]+/gu, " ")
+        .split(/\s+/)
+        .map((w) => w.replace(/^[.\-]+|[.\-]+$/g, ""))
+        .filter((w) => w.length >= 2 && !STOP.has(w.toLowerCase()) && !extraStop?.has(w.toLowerCase())),
+    ),
+  );
+}
+
+/**
+ * Recent news about a prediction market: the market's title searched, and an article kept only when it names
+ * most of the title's subject words. A follow-up question's own words are searched alongside the title so a
+ * specific angle ("when is the convention") finds the articles about it.
+ */
+export async function getMarketNews(
+  marketTitle: string,
+  question = "",
+  opts: { days?: number; limit?: number } = {},
+): Promise<NewsItem[]> {
+  const days = opts.days ?? 21;
+  const limit = opts.limit ?? 8;
+  const subject = newsWords(marketTitle, MARKET_STOP).slice(0, 8);
+  if (!subject.length) return searchNews(question || marketTitle, { days, limit });
+  const extra = newsWords(question, MARKET_STOP)
+    .filter((w) => !subject.some((s) => s.toLowerCase() === w.toLowerCase()))
+    .slice(0, 4);
+  const titleQuery = subject.join(" ");
+  const focusQuery = extra.length ? `${titleQuery} ${extra.join(" ")}` : "";
+  const queries = focusQuery ? [titleQuery, focusQuery] : [titleQuery];
+  const all = (
+    await Promise.all(queries.flatMap((q) => [bingSearch(q), googleSearch(q, days)]))
+  ).flat();
+  const need = subject.length <= 2 ? subject.length : 2;
+  // "Democratic" in the title should still match an article that says "Democrats"
+  const tests = subject.map((w) => {
+    const stem = w.replace(/(ics|ic|es|s)$/i, "");
+    const base = stem.length >= 4 ? stem : w;
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(base)}`, "iu");
+  });
+  return finish(
+    all,
+    (it) => {
+      const text = `${it.title} ${it.summary ?? ""}`;
+      return tests.filter((re) => re.test(text)).length >= need;
+    },
+    days,
+    limit,
+  );
+}
+
 /** Today's crypto headlines from the crypto desks, for market-wide questions. */
 export async function getCryptoHeadlines(limit = 8): Promise<NewsItem[]> {
   return finish(await cryptoFeeds(), () => true, 2, limit);

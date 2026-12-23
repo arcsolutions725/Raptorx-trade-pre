@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
 import { REPORT_STYLE_RULES } from "@/lib/reportStyle";
+import { getMarketNews, formatNewsForPrompt } from "@/lib/api/news";
 
 const systemPrompt = `You are a professional market analyst and technical writer specializing in prediction markets and political/economic forecasting. Your task is to generate a comprehensive, well-structured, and visually appealing report about a prediction market question.
 
@@ -22,8 +23,8 @@ Write a 5-6 line paragraph explaining the news and context related to this predi
 
 ## Recent Developments
 List 3-5 key highlights showing the latest news developments around which this prediction question is based. Format as bullet points with dates where applicable.
-- **CRITICAL: Use ONLY the dates and times provided in the market data. Do NOT make up dates. If dates are provided in the market timing information, use those exact dates. If no specific dates are provided, you may reference recent developments but must clearly indicate when you are using general timeframes rather than specific dates.**
-- **[Date]**: Development description (use exact dates from market data if available)
+- **CRITICAL: Use the dates on the web news articles, and the market open, close and expiration times when those are relevant. Do NOT make up dates. If no dated article is available, you may reference recent developments but must clearly indicate when you are using general timeframes rather than specific dates.**
+- **[Date]**: Development description (use the article's date)
 - **[Date]**: Development description (use exact dates from market data if available)
 - etc.
 
@@ -216,6 +217,11 @@ export async function POST(request: NextRequest) {
       closeTime ||
       null;
 
+    const news = await Promise.race([
+      getMarketNews(String(marketTitle), "", { days: 30, limit: 8 }).catch(() => []),
+      new Promise<[]>((r) => setTimeout(() => r([]), 8_000)),
+    ]);
+
     const formattedOpenTime = formatTimestamp(openTime);
     const formattedCloseTime = formatTimestamp(closeTime);
     const formattedExpirationTime = formatTimestamp(expirationTime);
@@ -233,7 +239,7 @@ export async function POST(request: NextRequest) {
       if (formattedExpirationTime) {
         dateTimeContext += `- Expected expiration: ${formattedExpirationTime} (ISO timestamp: ${expirationTime})\n`;
       }
-      dateTimeContext += "\n**CRITICAL INSTRUCTION:** When writing the 'Recent Developments' section, you MUST use the exact dates and times shown above if they are relevant. Do NOT make up, estimate, or use incorrect dates. Only reference dates/times that are explicitly provided in the market data. If you reference recent developments, ensure any dates you mention are accurate and sourced from the provided market timing information or clearly indicate when you are using general timeframes.\n";
+      dateTimeContext += "\n**CRITICAL INSTRUCTION:** Market open, close and expiration dates must be the exact dates shown above. News developments use the dates on the web news articles. Do NOT make up dates.\n";
     }
 
     // Build the AI prompt with market data
@@ -247,16 +253,21 @@ export async function POST(request: NextRequest) {
 ${dateTimeContext}
 - Market Data: ${JSON.stringify(summarizedData, null, 2)}
 
+### Web news about this market (fetched just now)
+${formatNewsForPrompt(news)}
+
 ### Requirements:
 - Follow the exact report structure outlined in the system prompt
 - Use the section format specified in the system prompt (excluding Title and Featured Image; those are shown in the app UI)
-- Include recent news and developments (use your knowledge cutoff for context)
+- Include recent news and developments from the web news below, with each article's date. Use your own knowledge only for background the articles don't cover, and say so.
 - Analyze the market probabilities and outcomes
 - Identify key influencers and power dynamics
 - **Do not** include a "## Title" section or "## Featured Image" section — the app shows the market title and symbol image in the header.
 - Format the Closing Line section title prominently with golden underline
 - Make sure to include a note about the chat dialogue box for follow-up questions
-- If specific real-time news data is not available, use contextual knowledge and clearly indicate when making informed assumptions
+- If the web news section says none were found, use contextual knowledge and clearly indicate when making informed assumptions
+- Link the live odds to the news: say what the market is pricing and which developments support or challenge that price
+- Cite article links from the web news as Markdown links. Do not invent links.
 - Focus on creating a professional, readable report structure
 ${dateTimeContext ? "- **CRITICAL: Use the exact dates and times provided in the Market Timing Information above. Do NOT make up dates in the Recent Developments section.**" : ""}`;
 

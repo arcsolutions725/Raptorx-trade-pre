@@ -286,6 +286,78 @@ function renderChatLine(row: string, key: string): ReactNode {
   );
 }
 
+const isTableLine = (line: string) => {
+  const t = line.trim();
+  return t.startsWith("|") && t.endsWith("|") && t.length > 1;
+};
+const isTableRule = (line: string) =>
+  /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(line.trim());
+const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+const isNumericCell = (cell: string) =>
+  /^[\s$€£+\-−~≈<>▲▼]*\d[\d.,\s]*[%kmbtx]?\s*$/i.test(cell.replace(/\*/g, ""));
+
+function ChatTable({ lines }: { lines: string[] }) {
+  const rows: string[][] = [];
+  let head: string[] | null = null;
+  for (const line of lines) {
+    if (isTableRule(line)) {
+      if (rows.length === 1 && !head) head = rows.pop()!;
+    } else rows.push(tableCells(line));
+  }
+  const cols = Math.max(head?.length ?? 0, ...rows.map((r) => r.length));
+  const numeric = Array.from({ length: cols }, (_, c) => {
+    const cells = rows.map((r) => r[c] ?? "").filter((v) => v.trim());
+    return cells.length > 0 && cells.every(isNumericCell);
+  });
+  const cell = (c: string) => ({ __html: linkifyInline(toHtmlWithBold(c)) });
+  return (
+    <div className="rx-chat-table">
+      <table>
+        {head ? (
+          <thead>
+            <tr>
+              {head.map((c, n) => (
+                <th key={n} scope="col" className={numeric[n] ? "n" : undefined} dangerouslySetInnerHTML={cell(c)} />
+              ))}
+            </tr>
+          </thead>
+        ) : null}
+        <tbody>
+          {rows.map((r, rn) => (
+            <tr key={rn}>
+              {r.map((c, n) => (
+                <td key={n} className={numeric[n] ? "n" : undefined} dangerouslySetInnerHTML={cell(c)} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Chat lines with runs of `| a | b |` rows drawn as one table. */
+function renderChatLines(lines: string[], keyPrefix: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (isTableLine(lines[i])) {
+      let j = i;
+      while (j < lines.length && isTableLine(lines[j])) j++;
+      out.push(<ChatTable key={`${keyPrefix}-t${i}`} lines={lines.slice(i, j)} />);
+      i = j - 1;
+      continue;
+    }
+    out.push(renderChatLine(lines[i], `${keyPrefix}-${i}`));
+  }
+  return out;
+}
+
 type Segment =
   | { type: "text"; lines: string[] }
   | { type: "cards"; title: string; citations: Citation[] };
@@ -398,9 +470,7 @@ export function formatRexPilotChatLines(content: string): ReactNode {
         }
         return (
           <Fragment key={`rex-txt-${segIdx}`}>
-            {seg.lines.map((line, li) =>
-              renderChatLine(line, `${segIdx}-${li}`),
-            )}
+            {renderChatLines(seg.lines, String(segIdx))}
           </Fragment>
         );
       })}

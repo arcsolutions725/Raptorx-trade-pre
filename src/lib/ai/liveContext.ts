@@ -6,7 +6,7 @@
 import { fetchBaseTokenSnapshot, type DexTokenSnapshot } from "@/lib/ai/tools/crypto/dexToken";
 import { getTweetsSearch } from "@/lib/api/tweet";
 import { selectTopQualityTweets, toWhatsNewTweet, formatTweetsForPrompt, type WhatsNewTweet } from "@/lib/api/tweetQuality";
-import { getTokenNews, searchNews, formatNewsForPrompt, type NewsItem } from "@/lib/api/news";
+import { getTokenNews, searchNews, getMarketNews, formatNewsForPrompt, type NewsItem } from "@/lib/api/news";
 
 export type TokenLiveContext = {
   snapshot: DexTokenSnapshot | null;
@@ -121,6 +121,11 @@ export function formatTokenLiveContext(ctx: TokenLiveContext, opts: { snapshot?:
 /** News for a question that isn't about one token (macro, sports, politics, a protocol). */
 export function loadQuestionNews(question: string): Promise<NewsItem[]> {
   return within(searchNews(question, { limit: 6 }), 7_000, []);
+}
+
+/** News about the prediction market on screen, plus the angle of the follow-up question. */
+export function loadMarketNews(marketTitle: string, question: string): Promise<NewsItem[]> {
+  return within(getMarketNews(marketTitle, question, { limit: 8 }), 8_000, []);
 }
 
 export const LIVE_SOURCES_RULES = `### Using live sources

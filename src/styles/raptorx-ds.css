@@ -91,6 +91,16 @@
 .rx-eyebrow{font-family:var(--rx-mono);font-size:11px;font-weight:500;line-height:normal;letter-spacing:.14em;text-transform:uppercase;color:var(--rx-text-3)}
 .rx-num{font-family:var(--rx-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 
+/* markdown tables in AI chat answers (same look as the report's .ss-md tables) */
+.rx-chat-table{overflow-x:auto;margin:4px 0 12px;scrollbar-width:thin;scrollbar-color:var(--rx-line-strong) transparent}
+.rx-chat-table table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
+.rx-chat-table th,.rx-chat-table td{padding:8px 10px;border-bottom:1px solid var(--rx-line);text-align:left;vertical-align:top}
+.rx-chat-table th{font-family:var(--rx-mono);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--rx-text-3);white-space:nowrap}
+.rx-chat-table td{color:var(--rx-text)}
+.rx-chat-table td:first-child{color:var(--rx-text-2)}
+.rx-chat-table .n{font-family:var(--rx-mono);font-variant-numeric:tabular-nums;text-align:right}
+.rx-chat-table td strong{color:var(--rx-text)}
+
 /* ---------- surfaces (signature: foil edge) ---------- */
 .rx-raised{position:relative;background:linear-gradient(180deg,var(--rx-raise-a) 0%,var(--rx-raise-b) 100%);border:1px solid var(--rx-line);border-radius:var(--rx-r-l);box-shadow:var(--rx-depth-2)}
 .rx-raised::before{content:"";position:absolute;left:18px;right:18px;top:-1px;height:1px;background:var(--rx-foil);pointer-events:none}
