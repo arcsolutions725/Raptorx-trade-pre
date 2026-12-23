@@ -25,6 +25,8 @@ export interface TradeCardInput {
   qty?: string | number;
   /** USD price per token. */
   price?: number | null;
+  /** Sells: the average buy price of what was sold. With it, the Sold card offers Share PNL card. */
+  buyPrice?: number | null;
   /** Predictions: the market's question and the outcome traded. */
   market?: string;
   outcome?: string;

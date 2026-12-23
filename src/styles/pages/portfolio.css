@@ -77,7 +77,7 @@
 .rx-pf .pf-note:empty { display: none; }
 .rx-pf .pf-cover { margin-top: -10px; }
 .rx-pf .pf-share__preview canvas[hidden] { display: none; }
-.rx-pf .pf-share__none { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 5; padding: 16px; border-radius: 12px; border: 1px solid var(--rx-line); background: rgba(0, 0, 0, .3); color: var(--rx-text-2); font-size: 14px; text-align: center; }
+.rx-pf .pf-share__none { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1320 / 1600; padding: 16px; border-radius: 12px; border: 1px solid var(--rx-line); background: rgba(0, 0, 0, .3); color: var(--rx-text-2); font-size: 14px; text-align: center; }
 
 /* stats + allocation */
 .rx-pf .pf-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -185,20 +185,13 @@
 .rx-pf .pf-share__dlg { position: relative; width: min(820px, 100%); max-height: calc(100dvh - 40px); overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .rx-pf .pf-share__head { display: flex; justify-content: space-between; align-items: center; }
 .rx-pf .pf-share__body { display: grid; grid-template-columns: minmax(0, 440px) 300px; justify-content: center; gap: 24px; align-items: start; }
-/* the portrait card (1080x1350): never taller than the screen leaves room for */
-.rx-pf .pf-share__preview { width: 100%; max-width: min(440px, calc((100dvh - 150px) * .8)); justify-self: center; border-radius: 18px; overflow: hidden; border: 1px solid var(--rx-line-strong); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); background: #050505; }
+/* the portrait card (1320x1600): never taller than the screen leaves room for */
+.rx-pf .pf-share__preview { width: 100%; max-width: min(440px, calc((100dvh - 150px) * .825)); justify-self: center; border-radius: 18px; overflow: hidden; border: 1px solid var(--rx-line-strong); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); background: #050505; }
 .rx-pf .pf-share__preview canvas { display: block; width: 100%; height: auto; }
 .rx-pf .pf-share__opts { display: flex; flex-direction: column; gap: 16px; }
 .rx-pf .pf-field { display: flex; flex-direction: column; gap: 8px; }
 .rx-pf .pf-select { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--rx-line-strong); background: var(--rx-surface-2); color: var(--rx-text); font: 500 14px var(--rx-ui); }
-.rx-pf .pf-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.rx-pf .pf-theme { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--rx-line-strong); background: var(--rx-surface-1); color: var(--rx-text-2); font: 500 13px var(--rx-ui); cursor: pointer; }
-.rx-pf .pf-theme i { width: 100%; height: 28px; border-radius: 6px; }
-.rx-pf .pf-theme--gold i { background: radial-gradient(80% 120% at 80% 10%, rgba(255, 184, 0, .55), transparent 70%), linear-gradient(135deg, #1C1408, #050505); }
-.rx-pf .pf-theme--claw i { background: radial-gradient(80% 120% at 80% 10%, rgba(227, 49, 31, .6), transparent 70%), linear-gradient(135deg, #2A0A0C, #050505); }
-.rx-pf .pf-theme--night i { background: radial-gradient(80% 120% at 80% 10%, rgba(91, 140, 255, .55), transparent 70%), linear-gradient(135deg, #0B1222, #040507); }
-.rx-pf .pf-theme[aria-checked="true"] { border-color: var(--rx-gold); color: var(--rx-text); box-shadow: 0 0 0 1px var(--rx-gold) inset; }
-.rx-pf .pf-theme:focus-visible, .rx-pf .pf-select:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
+.rx-pf .pf-select:focus-visible { outline: 2px solid var(--rx-gold-hi); outline-offset: 2px; }
 .rx-pf .pf-toggle { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--rx-text-2); cursor: pointer; min-height: 28px; }
 .rx-pf .pf-share__acts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .rx-pf .pf-share__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -260,7 +253,7 @@
 
 /* ---------- public PNL card page (/pnl/<id>) ---------- */
 .rx-pf.pf-card { width: 100%; max-width: 520px; margin: 0 auto; }
-.rx-pf .pf-card__skel { width: 100%; aspect-ratio: 4 / 5; border-radius: 16px; }
+.rx-pf .pf-card__skel { width: 100%; aspect-ratio: 1320 / 1600; border-radius: 16px; }
 .rx-pf .pf-card__box { padding: 12px; }
 .rx-pf .pf-card__img { display: block; width: 100%; height: auto; border-radius: 14px; }
 .rx-pf .pf-card__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 8px 6px; }

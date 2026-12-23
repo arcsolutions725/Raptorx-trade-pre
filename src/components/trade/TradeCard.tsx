@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, X } from "lucide-react";
+import { Check, Share, X } from "lucide-react";
 import { TokenMark, priceText, shortAmount } from "@/components/trading/tradeUi";
 import { XLogoIcon, xPostUrl } from "@/components/ui/brandIcons";
 import { useReferrals } from "@/hooks/useReferrals";
+import { SoldPnlDialog } from "./SoldPnlDialog";
 import { ACCOUNT_HUB, hrefForOrders } from "@/lib/appRoutes";
 import { currentSite } from "@/lib/referrals/program";
 import {
@@ -34,6 +35,8 @@ export function TradeCard() {
   const card = useSyncExternalStore(subscribeTradeCard, getTradeCard, getServerTradeCard);
   const [shown, setShown] = useState<TradeCardState | null>(null);
   const [on, setOn] = useState(false);
+  const [sold, setSold] = useState<TradeCardState | null>(null);
+  const { data: referrals } = useReferrals();
 
   // in: mount, then fade/slide in next frame · out: fade, then unmount
   useEffect(() => {
@@ -64,13 +67,33 @@ export function TradeCard() {
   }, [card]);
 
   return (
-    <div className="tc-host" aria-live="polite">
-      {shown ? <CardBody key={shown.id} t={shown} on={on && card?.id === shown.id} /> : null}
-    </div>
+    <>
+      <div className="tc-host" aria-live="polite">
+        {shown ? (
+          <CardBody
+            key={shown.id}
+            t={shown}
+            on={on && card?.id === shown.id}
+            onSharePnl={() => {
+              setSold(shown);
+              closeTradeCard();
+            }}
+          />
+        ) : null}
+      </div>
+      {sold ? (
+        <SoldPnlDialog
+          trade={sold}
+          referralCode={referrals?.code ?? ""}
+          referralLink={referrals?.link ?? currentSite()}
+          onClose={() => setSold(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
-function CardBody({ t, on }: { t: TradeCardState; on: boolean }) {
+function CardBody({ t, on, onSharePnl }: { t: TradeCardState; on: boolean; onSharePnl: () => void }) {
   const bar = useRef<HTMLElement>(null);
   const anim = useRef<Animation | null>(null);
   const { data: referrals } = useReferrals();
@@ -122,6 +145,9 @@ function CardBody({ t, on }: { t: TradeCardState; on: boolean }) {
       : `Just placed a ${what} order on "${t.market}" on RaptorX`
     : `Just ${buy ? "bought" : "sold"} $${t.sym} on RaptorX`;
   const viewHref = pred ? hrefForOrders({ venue: t.venue, view: "positions" }) : ACCOUNT_HUB.portfolio;
+  // Designer PR #9: a crypto sell with the average buy price offers the realized PNL card.
+  // Without buyPrice, and on every prediction sell, the card keeps Share on X.
+  const sharePnl = !buy && !pred && filled && (t.buyPrice ?? 0) > 0 && t.price != null && t.qty != null;
 
   return (
     <div
@@ -157,15 +183,22 @@ function CardBody({ t, on }: { t: TradeCardState; on: boolean }) {
         </button>
       </div>
       <div className="tc__acts">
-        <a
-          className="rx-btn rx-btn--secondary rx-btn--s"
-          href={xPostUrl(`${said}\n\nTrade with me: ${ref}`)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <XLogoIcon size={13} />
-          Share on X
-        </a>
+        {sharePnl ? (
+          <button className="rx-btn rx-btn--primary rx-btn--s" type="button" onClick={onSharePnl}>
+            <Share className="size-3.5" aria-hidden="true" />
+            Share PNL card
+          </button>
+        ) : (
+          <a
+            className="rx-btn rx-btn--secondary rx-btn--s"
+            href={xPostUrl(`${said}\n\nTrade with me: ${ref}`)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <XLogoIcon size={13} />
+            Share on X
+          </a>
+        )}
         <Link className="rx-btn rx-btn--secondary rx-btn--s" href={viewHref} onClick={closeTradeCard}>
           {pred ? "View position" : "View portfolio"}
         </Link>

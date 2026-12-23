@@ -32,6 +32,7 @@ import {
   type SwapRequest,
   type Trade,
   type TradesPage,
+  type PositionDetail,
 } from "@/lib/contracts/trading";
 import { isSampleData, tradingApi, TradingApiError } from "@/lib/trading/client";
 import { showTradeCard } from "@/lib/tradeCard";
@@ -189,9 +190,22 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
       if (res.status === "failed") {
         setError(new TradingApiError(422, { error: res.failureReason ?? "The swap didn't go through.", code: "TX_MISMATCH" }));
       }
-      // the trade card (designer PR #7): only for a swap the server recorded on Base
+      // the trade card (designer PR #7): only for a swap the server recorded on Base.
+      // A sell also carries the average buy price from before this trade, so the card can offer the PNL card.
       if (res.status === "confirmed" && res.trade) {
         const t = res.trade;
+        let buyPrice: number | null = null;
+        if (t.side === "sell") {
+          const cached = qc.getQueryData<PositionDetail>(["trading", "position", t.token.address.toLowerCase()]);
+          buyPrice = cached?.position.avgEntryPriceUsd ?? null;
+          if (buyPrice == null) {
+            try {
+              buyPrice = (await tradingApi.position(t.token.address)).position.avgEntryPriceUsd;
+            } catch {
+              buyPrice = null;
+            }
+          }
+        }
         showTradeCard({
           side: t.side,
           sym: t.token.symbol,
@@ -199,6 +213,7 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
           usd: t.valueUsd ?? 0,
           qty: t.tokenAmount.amount,
           price: t.priceUsd,
+          buyPrice,
         });
       }
       void qc.invalidateQueries({ queryKey: ["trading"] });

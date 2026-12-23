@@ -53,6 +53,24 @@
   .tf-host { left: 12px; right: 12px; bottom: calc(105px + env(safe-area-inset-bottom)); }
   .tf { max-width: none; }
 }
+/* Realized PNL card after a sell (designer PR #9) */
+.pnlm { position: fixed; inset: 0; z-index: 210; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.pnlm__scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .72); backdrop-filter: blur(6px); }
+.pnlm__dlg { position: relative; width: min(420px, 100%); max-height: calc(100dvh - 40px); overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.pnlm__head { display: flex; justify-content: space-between; align-items: center; }
+.pnlm__t { font: 700 20px/1.2 var(--rx-ui); margin: 0; }
+.pnlm__prev { border-radius: 16px; overflow: hidden; border: 1px solid var(--rx-line-strong); background: #050505; }
+.pnlm__prev canvas { display: block; width: 100%; height: auto; }
+.pnlm__acts { display: flex; flex-direction: column; gap: 8px; }
+.pnlm__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pnlm__row .rx-btn { justify-content: center; }
+.pnlm .pf-toast-host { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 220; pointer-events: none; }
+@media (max-width: 767px) {
+  .pnlm { padding: 0; align-items: flex-end; }
+  .pnlm__dlg { max-height: 94dvh; border-radius: 20px 20px 0 0; padding: 16px; }
+  .pnlm__prev { max-width: 320px; margin: 0 auto; width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tc, .tf { transition: opacity .01s; transform: none; }
 }
