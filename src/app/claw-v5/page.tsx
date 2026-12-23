@@ -412,9 +412,8 @@ export default function ClawV5Page() {
 
                   {/* Welcome Message */}
                   <h1>
-                    Claw AI 5.0: The Thinking Engine for
-                    <br />
-                    <em>Prediction Markets &amp; Crypto</em>
+                    <span className="claw-empty__line">Claw AI 5.0: The Thinking Engine for</span>
+                    <em className="claw-empty__line">Prediction Markets &amp; Crypto</em>
                   </h1>
 
                   {/* Sample Prompts */}

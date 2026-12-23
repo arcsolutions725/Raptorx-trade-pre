@@ -914,6 +914,11 @@ export default function ChatInterface({
     const sentText = inputMessage.trim();
     const nowIso = new Date().toISOString();
     let acc = "";
+    // the last few turns, so a follow-up ("I mean the ants token") reads in context
+    const recentHistory = ((reportData?.conversation?.messages ?? []) as { role?: string; content?: string }[])
+      .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+      .slice(-8)
+      .map((m) => ({ role: m.role as "user" | "assistant", content: (m.content as string).slice(0, 2000) }));
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -945,6 +950,7 @@ export default function ChatInterface({
           contractAddress: reportData.contractAddress,
           ticker: reportData.ticker,
           projectName: reportData.projectName,
+          history: recentHistory,
         }),
         signal: controller.signal,
       });
