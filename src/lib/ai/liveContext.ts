@@ -12,6 +12,8 @@ export type TokenLiveContext = {
   snapshot: DexTokenSnapshot | null;
   tweets: WhatsNewTweet[];
   news: NewsItem[];
+  /** True when the X search failed or ran out of time, so an empty list is not "nobody posted". */
+  tweetsMissed?: boolean;
 };
 
 export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -45,20 +47,21 @@ export async function loadTokenLiveContext(opts: {
   };
   const tweetsP =
     opts.tweets === false
-      ? Promise.resolve([] as WhatsNewTweet[])
+      ? Promise.resolve({ tweets: [] as WhatsNewTweet[], missed: false })
       : within(
           (async () => {
             const { ticker, projectName } = await named();
-            if (!ticker) return [];
+            if (!ticker) return { tweets: [] as WhatsNewTweet[], missed: false };
             const res = await getTweetsSearch(address, ticker, projectName || undefined, 40);
             const raw = res.success && Array.isArray(res.data) ? res.data : [];
-            return selectTopQualityTweets(raw, opts.tweetCount ?? 6, {
+            const tweets = selectTopQualityTweets(raw, opts.tweetCount ?? 6, {
               ticker,
               projectName: projectName || undefined,
             }).map(toWhatsNewTweet);
+            return { tweets, missed: !res.success && tweets.length === 0 };
           })(),
-          12_000,
-          [] as WhatsNewTweet[],
+          22_000,
+          { tweets: [] as WhatsNewTweet[], missed: true },
         );
   const newsP =
     opts.news === false
@@ -71,8 +74,8 @@ export async function loadTokenLiveContext(opts: {
           8_000,
           [] as NewsItem[],
         );
-  const [snapshot, tweets, news] = await Promise.all([snapshotP, tweetsP, newsP]);
-  return { snapshot, tweets, news };
+  const [snapshot, tweetLoad, news] = await Promise.all([snapshotP, tweetsP, newsP]);
+  return { snapshot, tweets: tweetLoad.tweets, news, tweetsMissed: tweetLoad.missed };
 }
 
 const usd = (n?: number) =>
@@ -106,14 +109,22 @@ export function formatSnapshotForPrompt(s: DexTokenSnapshot): string {
 }
 
 /** The context as prompt sections; a source with nothing says so, so the model doesn't invent it. */
-export function formatTokenLiveContext(ctx: TokenLiveContext, opts: { snapshot?: boolean } = {}): string {
+export function formatTokenLiveContext(
+  ctx: TokenLiveContext,
+  opts: { snapshot?: boolean; tweets?: boolean } = {},
+): string {
   const parts: string[] = [];
   if (opts.snapshot !== false && ctx.snapshot) {
     parts.push(`### Live market data (DexScreener, just now)\n${formatSnapshotForPrompt(ctx.snapshot)}`);
   }
-  parts.push(
-    `### Latest X posts (live, ranked by quality)\n${ctx.tweets.length ? formatTweetsForPrompt(ctx.tweets) : "No quality X posts found right now."}`,
-  );
+  if (opts.tweets !== false) {
+    const xLine = ctx.tweets.length
+      ? formatTweetsForPrompt(ctx.tweets)
+      : ctx.tweetsMissed
+        ? "The live X search did not finish. Do not treat that as proof that nobody posted."
+        : "The live X search returned no on-topic posts this time.";
+    parts.push(`### Latest X posts (live, ranked by quality)\n${xLine}`);
+  }
   parts.push(`### Web news (recent articles)\n${formatNewsForPrompt(ctx.news)}`);
   return parts.join("\n\n");
 }

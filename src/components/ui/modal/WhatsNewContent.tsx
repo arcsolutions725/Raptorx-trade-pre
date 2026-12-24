@@ -93,6 +93,7 @@ export function whatsNewUpdatedLabel(raw?: string): string | null {
 
 /** The line under the What's New title (popup head). */
 export function whatsNewSubtitle(loading: boolean, result: WhatsNewResult | null): string {
+  if (loading && result?.tweets?.length) return "Posts are in. Writing the readout…";
   if (loading) return "Reading the latest posts on X…";
   if (!result) return "Mini-report from top posts on X";
   return ["Mini-report from top posts on X", whatsNewUpdatedLabel(result.metadata?.generatedAt)]
@@ -262,7 +263,7 @@ export function WhatsNewContent({
     setKind("all");
   }, [result]);
 
-  if (loading) {
+  if (loading && !result) {
     return (
       <>
         <WhatsNewLoading />
@@ -325,6 +326,12 @@ export function WhatsNewContent({
           </button>
         ))}
       </div>
+
+      {showSummary && !paragraphs.length && tweets.length ? (
+        <p className="rx-wn__lead" role="status">
+          Writing the readout…
+        </p>
+      ) : null}
 
       {showSummary ? (
         paragraphs.length ? (

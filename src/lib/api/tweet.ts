@@ -382,7 +382,14 @@ async function fillTweetApiFollowers(tweets: TweetData[]): Promise<TweetData[]> 
   ).slice(0, 100);
   if (!names.length) return tweets;
   try {
-    const { ok, json } = await tweetApiGet("/user/by-usernames", { usernames: names.join(",") });
+    // A slow profile lookup must not hold the posts themselves past the chat's wait.
+    const lookup = tweetApiGet("/user/by-usernames", { usernames: names.join(",") });
+    const timed = await Promise.race([
+      lookup,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
+    ]);
+    if (!timed) return tweets;
+    const { ok, json } = timed;
     if (!ok || !Array.isArray(json?.data)) return tweets;
     const byName = new Map<string, any>();
     for (const u of json.data) if (u?.username) byName.set(String(u.username).toLowerCase(), u);
@@ -517,16 +524,16 @@ export async function getTweetsSearch(
     let lastError: any;
     let lastStatus: number | undefined;
 
-    for (const query of queries) {
-      const result = await searchTweetsOnce(query, "Latest");
+    // The ticker, name and contract searches do not depend on each other. Running them together
+    // is what What's New waits on; one slow query no longer holds the others.
+    const latest = await Promise.all(queries.map((query) => searchTweetsOnce(query, "Latest")));
+    for (const result of latest) {
       if (!result.success) {
         lastError = result.error;
         lastStatus = result.status;
-        if (/timed out/i.test(String(result.error || ""))) break;
         continue;
       }
       if (result.tweets.length) collected.push(result.tweets);
-      if (mergeTweets(collected).length >= Math.min(topN, 20)) break;
     }
 
     if (mergeTweets(collected).length < 8 && !/timed out/i.test(String(lastError || ""))) {

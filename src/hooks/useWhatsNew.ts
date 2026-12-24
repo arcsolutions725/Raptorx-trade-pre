@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { WhatsNewResult } from "@/components/ui/modal/WhatsNewModal";
+import { readWhatsNewResponse } from "@/lib/whatsNewClient";
 
 type Args = {
   contractAddress: string;
@@ -50,19 +51,7 @@ export function useWhatsNew(userId?: string | null) {
             imageUrl,
           }),
         });
-        const json = await res.json().catch(() => ({}));
-
-        if (!res.ok || !json?.ok) {
-          throw new Error(json?.error || `HTTP ${res.status}`);
-        }
-
-        const next: WhatsNewResult = {
-          summary: String(json.summary || ""),
-          paragraphs: Array.isArray(json.paragraphs) ? json.paragraphs : undefined,
-          tweets: Array.isArray(json.tweets) ? json.tweets : [],
-          news: Array.isArray(json.news) ? json.news : [],
-          metadata: json.metadata,
-        };
+        const next = await readWhatsNewResponse(res, (partial) => setResult(partial));
         setResult(next);
         return next;
       } catch (e: unknown) {

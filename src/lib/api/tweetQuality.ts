@@ -301,6 +301,28 @@ export function formatReportTweets(raw: TweetData[], ticker: string, projectName
   return top.length ? formatTweetsForPrompt(top) : "No tweets available for analysis";
 }
 
+/**
+ * Posts already saved on a report. Prefer the on-topic ranked set; if that filter drops every
+ * saved post, keep the report's own posts so a follow-up can still read what the report used.
+ */
+export function savedReportTweets(
+  raw: unknown,
+  ticker: string,
+  projectName?: string,
+  topN = 8,
+): WhatsNewTweet[] {
+  const list: TweetData[] = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { data?: unknown }).data)
+      ? ((raw as { data: TweetData[] }).data)
+      : [];
+  const usable = list.filter((t) => t && typeof t.text === "string" && t.text.trim().length >= 12).slice(0, 40);
+  if (!usable.length) return [];
+  const ranked = selectTopQualityTweets(usable, topN, { ticker, projectName });
+  const picked = ranked.length ? ranked : usable.slice(0, topN);
+  return picked.map(toWhatsNewTweet);
+}
+
 export function isLatestDevelopmentsQuery(message: string): boolean {
   return /\b(latest\s+developments?|what'?s\s+new|recent\s+(tweets?|news|updates?|chatter)|latest\s+(tweets?|news|updates?|chatter)|community\s+(buzz|chatter|sentiment|updates?)|social\s+(buzz|sentiment|updates?)|twitter\s+(buzz|updates?|sentiment)|x\s+updates?)\b/i.test(
     message.trim(),

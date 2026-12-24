@@ -950,6 +950,7 @@ export default function ChatInterface({
           contractAddress: reportData.contractAddress,
           ticker: reportData.ticker,
           projectName: reportData.projectName,
+          tweets: Array.isArray(reportData.tweetsData) ? reportData.tweetsData.slice(0, 20) : [],
           history: recentHistory,
         }),
         signal: controller.signal,

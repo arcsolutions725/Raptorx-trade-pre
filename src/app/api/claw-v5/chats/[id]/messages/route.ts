@@ -54,6 +54,7 @@ import {
   type TopMarketsEmbedPayload,
 } from "@/lib/ai/tools/market";
 import { loadTokenLiveContext, formatTokenLiveContext, loadQuestionNews, within } from "@/lib/ai/liveContext";
+import { formatTweetsForPrompt, savedReportTweets } from "@/lib/api/tweetQuality";
 import { formatNewsForPrompt, getCryptoHeadlines } from "@/lib/api/news";
 
 function extractUrls(text: string): string[] {
@@ -139,7 +140,7 @@ async function streamThinkingDeltasToClient(
 /** Extract the most recent technical report from conversation history so follow-up questions can be answered in context. */
 function extractReportContextFromHistory(
   messages: Array<{ role: string; content: string }>
-): { reportText: string; tokenSymbol: string; tokenName: string } | null {
+): { reportText: string; tokenSymbol: string; tokenName: string; tokenAddress: string; tweets: unknown } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (msg.role !== "assistant" || typeof msg.content !== "string") continue;
@@ -156,7 +157,8 @@ function extractReportContextFromHistory(
       const tokenSymbol = token?.symbol ?? payload?.report?.ticker ?? "";
       const tokenName =
         token?.name ?? payload?.report?.projectName ?? tokenSymbol;
-      return { reportText, tokenSymbol, tokenName };
+      const tokenAddress = String(token?.tokenAddress ?? payload?.report?.contractAddress ?? "");
+      return { reportText, tokenSymbol, tokenName, tokenAddress, tweets: payload?.tweetsData ?? null };
     } catch {
       continue;
     }
@@ -821,18 +823,34 @@ export async function POST(
             try {
               const reportToken =
                 cryptoToolData?.kind === "technical_report" ? cryptoToolData.token : null;
-              if (tokenSnapshot || reportToken) {
-                const symbol = tokenSnapshot?.symbol ?? reportToken?.symbol ?? "";
+              const historyToken =
+                !tokenSnapshot && !reportToken && reportContextFromHistory?.tokenSymbol
+                  ? reportContextFromHistory
+                  : null;
+              if (tokenSnapshot || reportToken || historyToken) {
+                const symbol = tokenSnapshot?.symbol ?? reportToken?.symbol ?? historyToken?.tokenSymbol ?? "";
+                const projectName = tokenSnapshot?.name ?? reportToken?.name ?? historyToken?.tokenName ?? "";
                 sendStatus("research", `Reading X posts and news on ${symbol ? `$${symbol}` : "the token"}…`);
                 const ctx = await loadTokenLiveContext({
                   snapshot: tokenSnapshot,
-                  address: tokenSnapshot?.tokenAddress ?? reportToken?.tokenAddress,
+                  address: tokenSnapshot?.tokenAddress ?? reportToken?.tokenAddress ?? historyToken?.tokenAddress,
                   ticker: symbol,
-                  projectName: tokenSnapshot?.name ?? reportToken?.name,
-                  // the report just written already carries its tweets
-                  tweets: !reportToken,
+                  projectName,
+                  tweets: true,
+                  tweetCount: 8,
                 });
-                liveSourcesBlock = `\n\n${formatTokenLiveContext(ctx, { snapshot: false })}`;
+                const savedRaw =
+                  cryptoToolData?.kind === "technical_report"
+                    ? cryptoToolData.report?.tweets
+                    : reportContextFromHistory &&
+                        reportContextFromHistory.tokenSymbol.toLowerCase() === symbol.toLowerCase()
+                      ? reportContextFromHistory.tweets
+                      : null;
+                const saved = savedReportTweets(savedRaw, symbol, projectName || undefined, 8);
+                const savedBlock = saved.length
+                  ? `\n\n### X posts saved with this report\nUse these when the live search is thin. Prefer a newer live post when both cover the same point.\n${formatTweetsForPrompt(saved)}`
+                  : "";
+                liveSourcesBlock = `\n\n${formatTokenLiveContext(ctx, { snapshot: false })}${savedBlock}`;
               } else {
                 sendStatus("research", "Checking the latest news…");
                 const marketWide =
@@ -960,7 +978,7 @@ export async function POST(
 - A full technical report has already been rendered for the user in a dedicated report card UI. DO NOT reprint or restate the report in full.
 - Instead, write a concise, high-signal answer to the user's message using the report as background context.
 - If the user asked for a "full report" or "analysis", reply with 5-10 bullet "Key takeaways" + 3-5 "Risks / Watchouts", and invite a follow-up question.
-- If the user asked about Twitter/X sentiment, public opinion, community chatter, or "what are people saying", focus ONLY on Community Chatter + Top Tweets insights from the report (summarize, do not quote long blocks).
+- If the user asked about Twitter/X sentiment, public opinion, community chatter, or "what are people saying", answer from the live X posts, the posts saved with the report, the report's Community Chatter, and the web news. Prefer newer live posts. Do not say X is silent when the report or its saved posts contain posts.
 - If the user asked a narrow question (e.g. safety, holders, liquidity), answer using ONLY the relevant section(s) and keep it short.`
               : "";
 
@@ -971,7 +989,7 @@ export async function POST(
           const followUpReportAddendum = isFollowUpAboutReport
             ? `\n\nIMPORTANT (Follow-up about scanned contract):
 - The user is asking a follow-up question about the contract/token that was just scanned in this conversation. You MUST answer in the context of the report below; do NOT give a generic or unrelated answer (e.g. do not say "I don't have access to real-time data" without first using the report).
-- Use the "Report context from this conversation" section below to answer. If the user asks for something not in the report (e.g. real-time 5-minute volume), say so clearly, then cite what the report does contain (e.g. 24h volume, liquidity) and suggest where they could get real-time data (e.g. DEX aggregators, CEX).`
+- Use the "Report context from this conversation" section below, plus the live X posts and web news when they are included. If the user asks for something not in the report and not in the live sources, say so clearly, then cite what the report does contain.`
             : "";
           const followUpReportContextBlock =
             isFollowUpAboutReport && reportContextFromHistory

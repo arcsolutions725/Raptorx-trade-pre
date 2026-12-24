@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { usePrivy } from "@privy-io/react-auth";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { readWhatsNewResponse } from "@/lib/whatsNewClient";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import type { WhatsNewResult } from "@/components/ui/modal/WhatsNewContent";
@@ -176,7 +177,11 @@ const friendlyWhatsNewError = (raw: string) =>
     ? "Couldn't load What's New right now. Please try again."
     : raw;
 
-async function fetchWhatsNew(userId: string, t: WhatsNewToken): Promise<WhatsNewResult> {
+async function fetchWhatsNew(
+  userId: string,
+  t: WhatsNewToken,
+  onTweets?: (partial: WhatsNewResult) => void,
+): Promise<WhatsNewResult> {
   const res = await fetch("/api/whats-new", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-user-id": userId },
@@ -188,25 +193,12 @@ async function fetchWhatsNew(userId: string, t: WhatsNewToken): Promise<WhatsNew
       imageUrl: t.logo || undefined,
     }),
   });
-  const json = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    error?: string;
-    summary?: string;
-    paragraphs?: unknown;
-    tweets?: unknown;
-    news?: unknown;
-    metadata?: WhatsNewResult["metadata"];
-  };
-  if (!res.ok || !json?.ok) {
-    throw new Error(friendlyWhatsNewError(json?.error || `Couldn't load What's New (HTTP ${res.status}).`));
+  try {
+    return await readWhatsNewResponse(res, onTweets);
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Couldn't load What's New.";
+    throw new Error(friendlyWhatsNewError(raw));
   }
-  return {
-    summary: String(json.summary || ""),
-    paragraphs: Array.isArray(json.paragraphs) ? (json.paragraphs as WhatsNewResult["paragraphs"]) : undefined,
-    tweets: Array.isArray(json.tweets) ? (json.tweets as WhatsNewResult["tweets"]) : [],
-    news: Array.isArray(json.news) ? (json.news as WhatsNewResult["news"]) : [],
-    metadata: json.metadata,
-  };
 }
 
 export const whatsNewQueryKey = (t: Pick<WhatsNewToken, "chain" | "address">) =>
@@ -226,9 +218,13 @@ export function useExchangeWhatsNew(userId: string | null, token: WhatsNewToken 
     return () => window.clearTimeout(t);
   }, [key, settleMs]);
 
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: token ? whatsNewQueryKey(token) : ["exchange-whats-new", "none"],
-    queryFn: () => fetchWhatsNew(userId!, token!),
+    queryFn: () =>
+      fetchWhatsNew(userId!, token!, (partial) => {
+        queryClient.setQueryData(whatsNewQueryKey(token!), partial);
+      }),
     enabled: !!userId && !!token?.symbol && armed === key,
     staleTime: 10 * 60_000,
     gcTime: 30 * 60_000,
@@ -240,7 +236,12 @@ export function useExchangeWhatsNew(userId: string | null, token: WhatsNewToken 
   return {
     result: query.data ?? null,
     // waiting for the pick to settle counts as loading (the read is on its way)
-    loading: !!userId && !!token && !query.data && !query.error && (query.isFetching || armed !== key || query.isPending),
+    loading:
+      !!userId &&
+      !!token &&
+      !query.error &&
+      (query.isFetching || armed !== key || query.isPending) &&
+      !query.data?.summary,
     error: query.error ? (query.error as Error).message : null,
     retry: () => void query.refetch(),
   };

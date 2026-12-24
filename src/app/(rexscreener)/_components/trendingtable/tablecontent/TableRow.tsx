@@ -18,6 +18,7 @@ import {
   WhatsNewModal,
   type WhatsNewResult,
 } from "@/components/ui/modal/WhatsNewModal";
+import { readWhatsNewResponse } from "@/lib/whatsNewClient";
 import {
   Token24hChangeBadge,
   Token24hSparkline,
@@ -339,17 +340,8 @@ function TableRowBase({
           imageUrl: token.logo,
         }),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.ok) {
-        throw new Error(json?.error || `HTTP ${res.status}`);
-      }
-      setWhatsNewResult({
-        summary: String(json.summary || ""),
-        paragraphs: Array.isArray(json.paragraphs) ? json.paragraphs : undefined,
-        tweets: Array.isArray(json.tweets) ? json.tweets : [],
-        news: Array.isArray(json.news) ? json.news : [],
-        metadata: json.metadata,
-      });
+      const next = await readWhatsNewResponse(res, (partial) => setWhatsNewResult(partial));
+      setWhatsNewResult(next);
     } catch (err: unknown) {
       setWhatsNewError(
         err instanceof Error ? err.message : "Failed to load What's New.",

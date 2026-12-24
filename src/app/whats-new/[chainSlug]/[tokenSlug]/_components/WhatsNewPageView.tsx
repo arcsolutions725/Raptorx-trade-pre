@@ -409,7 +409,7 @@ export default function WhatsNewPageView({ chain, address }: { chain: TokenChain
         </button>
       </div>
     );
-  } else if (wn.loading || (!result && !wn.error && (userLoading || !authReady || !sym))) {
+  } else if ((wn.loading && !result) || (!result && !wn.error && (userLoading || !authReady || !sym))) {
     state = (
       <div className="rx-raised wnp-loading">
         <WhatsNewLoading />
