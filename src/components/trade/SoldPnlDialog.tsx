@@ -6,7 +6,7 @@ import { Check, Copy, Share, X } from "lucide-react";
 import { XLogoIcon, xPostUrl } from "@/components/ui/brandIcons";
 import { CARD_H, CARD_W } from "@/lib/trading/cardDesign";
 import { drawPnlCard } from "@/lib/trading/pnlCardDraw";
-import { pct, pnlUsd, priceFmt, proxiedImage } from "@/app/portfolio/_components/portfolioMath";
+import { pct, pnlUsd, priceFmt, tokenCardLogo } from "@/app/portfolio/_components/portfolioMath";
 import type { TradeCardState } from "@/lib/tradeCard";
 
 /**
@@ -40,7 +40,8 @@ export function SoldPnlDialog({
     if (!cv) return;
     void drawPnlCard(cv, {
       title: `${sym}-USD`,
-      logo: trade.logo ? proxiedImage(trade.logo) : null,
+      sym,
+      logo: tokenCardLogo(trade.logo, trade.address),
       up,
       big: pct(pc),
       usd: pnlUsd(pnl),

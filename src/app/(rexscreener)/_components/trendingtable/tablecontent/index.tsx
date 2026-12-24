@@ -623,13 +623,13 @@ const REPORTS_LAYOUT_KEY = "rx-rp-view";
  *  (biggest 24h price move, either way). */
 type ReportsSortKey = SortField | "move" | "newest";
 type ReportsSort = { key: ReportsSortKey; dir: "asc" | "desc" };
-/** The report lists arrive sorted by market cap (largest first), so that is the starting sort. */
-const REPORTS_DEFAULT_SORT: ReportsSort = { key: "marketCap", dir: "desc" };
+/** Cards open on the day's move: gainers first, losers last. The live 24h figure keeps reordering them. */
+const REPORTS_DEFAULT_SORT: ReportsSort = { key: "change", dir: "desc" };
 
-/* Design order first (Newest, Volume, Biggest move). Newest uses `reportCreatedAt` (when the project
-   joined the list, from src/lib/reportScreenerRows.ts). Market cap stays from the old control: it is
-   the cards' headline number and the default order. */
+/* 24h is the starting order. Newest uses `reportCreatedAt` (when the project joined the list, from
+   src/lib/reportScreenerRows.ts). Biggest move is the size of the 24h change, either way. */
 const REPORTS_SORTS: { key: ReportsSortKey; label: string }[] = [
+  { key: "change", label: "24h" },
   { key: "newest", label: "Newest" },
   { key: "volume", label: "Volume" },
   { key: "move", label: "Biggest move" },
@@ -823,10 +823,16 @@ const liveRowKey = (t: TrendingToken, i: number) => t.tokenAddress ?? `${t.symbo
 const liveRowPrice = (t: TrendingToken) => t.usdPrice;
 
 function sortReportRows(rows: TrendingToken[], sort: ReportsSort): TrendingToken[] {
-  if (sort.key !== "move" && sort.key !== "newest") {
+  if (sort.key !== "move" && sort.key !== "newest" && sort.key !== "change") {
     return sortTokens(rows, sort.key, sort.dir) as TrendingToken[];
   }
-  const metric = sort.key === "move" ? moveSize : reportAddedAt;
+  // Same 24h figure the card prints, including the DexScreener window when the list has none.
+  const metric =
+    sort.key === "move"
+      ? moveSize
+      : sort.key === "newest"
+        ? reportAddedAt
+        : (t: TrendingToken) => frameChange(t, "24h") ?? null;
   return [...rows].sort((a, b) => {
     const A = metric(a);
     const B = metric(b);
@@ -1970,7 +1976,7 @@ export function TrendingTableContent({
     true,
   );
   /* Rows change places with their price in the list's default order (Volume, highest first; Golden / Pump:
-     Market cap, highest first). A column the trader sorts by, and search results, keep their own order. */
+     24h change, gainers first). A column the trader sorts by, and search results, keep their own order. */
   const priceMoves = reportsView
     ? reportsSort.key === REPORTS_DEFAULT_SORT.key &&
       reportsSort.dir === REPORTS_DEFAULT_SORT.dir &&

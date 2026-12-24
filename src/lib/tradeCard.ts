@@ -20,6 +20,8 @@ export interface TradeCardInput {
   usd: number;
   /** Swaps: the token. */
   sym?: string;
+  /** Swaps: the token contract, used to find a logo when the trade has none. */
+  address?: string | null;
   logo?: string | null;
   /** Tokens bought or sold, as a decimal string or number. */
   qty?: string | number;

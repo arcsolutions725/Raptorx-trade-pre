@@ -209,6 +209,7 @@ export function useSwap(input: SwapInput, opts: { enabled?: boolean } = {}) {
         showTradeCard({
           side: t.side,
           sym: t.token.symbol,
+          address: t.token.address,
           logo: t.token.logoUrl,
           usd: t.valueUsd ?? 0,
           qty: t.tokenAmount.amount,

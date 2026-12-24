@@ -5,6 +5,12 @@ import { unstable_cache } from "next/cache";
 import { enrichWithCreation } from "@/lib/birdeyeTokenCreationInfo";
 import { applyDexMarketOverlay, getDexMarketData, withNativeMarketCap } from "@/lib/dexscreenerMarketData";
 import { shouldKeepTrendingToken } from "@/lib/trendingQuality";
+import {
+  coinGeckoBackupTokens,
+  mergeBackupTokens,
+  sortBackupTokens,
+  type BackupToken,
+} from "@/lib/trendingBackupList";
 import { majorForQuery, realSearchTokens, searchOrder } from "@/lib/tokenSearchQuality";
 import { getMarkets, getTokenInfo } from "@/lib/trading/market";
 import type { Address } from "viem";
@@ -1604,9 +1610,9 @@ function geckoSort(sort_by: string, sort_type: "asc" | "desc"): string {
 
 const gtRunning = new Map<string, Promise<any[]>>();
 
-/** GeckoTerminal refuses bursts: two pages at a time, one wait and retry on a 429, stop at the deadline. */
+/** GeckoTerminal refuses bursts: one page at a time, one wait and retry on a 429, stop at the deadline. */
 async function geckoTerminalPagesJson(sort: string): Promise<any[]> {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 25_000;
   const pageJson = async (page: number): Promise<any> => {
     const url = `${GT_LIST}?include=base_token&page=${page}&sort=${encodeURIComponent(sort)}`;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -1626,33 +1632,29 @@ async function geckoTerminalPagesJson(sort: string): Promise<any[]> {
     return null;
   };
   const out: any[] = [];
-  for (let page = 1; page <= GT_MAX_PAGES && Date.now() < deadline; page += 2) {
-    const pair = await Promise.all(
-      [page, page + 1].filter((p) => p <= GT_MAX_PAGES).map(pageJson),
-    );
-    out.push(...pair);
-    if (pair.some((j) => Array.isArray(j?.data) && j.data.length < 20)) break;
-    if (pair.every((j) => !j)) break;
+  for (let page = 1; page <= GT_MAX_PAGES && Date.now() < deadline; page++) {
+    const json = await pageJson(page);
+    out.push(json);
+    if (json && Array.isArray(json.data) && json.data.length < 20) break;
   }
   return out;
 }
 
 /**
- * The whole GeckoTerminal Base list (its pools endpoint stops at 10 pages), so the pager and
- * "25/N tokens" have a total. Used while Birdeye's monthly quota is used up.
+ * The Base list used while Birdeye's monthly quota is used up, so the pager and
+ * "25/N tokens" still have a total past the first few pages.
  */
 async function geckoTerminalTokens(opts: {
   sort_by: string;
   sort_type: "asc" | "desc";
   min_liquidity: number;
 }): Promise<any[]> {
-  const sort = geckoSort(opts.sort_by, opts.sort_type);
-  const key = `${sort}|${opts.min_liquidity}`;
+  const key = `${opts.sort_by}|${opts.sort_type}|${opts.min_liquidity}`;
   const hit = gtLists.get(key);
   if (hit && Date.now() - hit.at < GT_LIST_TTL_MS) return hit.tokens;
   const running = gtRunning.get(key);
   if (running) return running;
-  const run = geckoTerminalTokensCached(sort, opts.min_liquidity)
+  const run = geckoTerminalTokensCached(opts.sort_by, opts.sort_type, opts.min_liquidity)
     .catch(() => [] as any[])
     .then((tokens) => {
       if (tokens.length) gtLists.set(key, { at: Date.now(), tokens });
@@ -1663,15 +1665,38 @@ async function geckoTerminalTokens(opts: {
   return run;
 }
 
-/** Shared across server instances, so the rate-limited pages are read once per 5 minutes, not per instance. */
+/**
+ * Birdeye is the normal list. While it is unavailable, CoinGecko's Base ecosystem
+ * (liquidity from DexScreener) is the long list, and GeckoTerminal fills tokens
+ * CoinGecko does not carry. GeckoTerminal alone is only ~3 pages.
+ */
+async function buildBackupBaseTokens(
+  sort_by: string,
+  sort_type: "asc" | "desc",
+  min_liquidity: number,
+): Promise<any[]> {
+  const sort = geckoSort(sort_by, sort_type);
+  const [cg, gt] = await Promise.all([
+    coinGeckoBackupTokens(min_liquidity),
+    buildGeckoTerminalTokens(sort, min_liquidity),
+  ]);
+  const merged = sortBackupTokens(
+    mergeBackupTokens(cg, gt as BackupToken[]),
+    sort_by,
+    sort_type,
+  );
+  return merged;
+}
+
+/** Shared across server instances, so the backup list is read once per half hour, not per instance. */
 const geckoTerminalTokensCached = unstable_cache(
-  async (sort: string, min_liquidity: number): Promise<any[]> => {
-    const tokens = await buildGeckoTerminalTokens(sort, min_liquidity);
+  async (sort_by: string, sort_type: "asc" | "desc", min_liquidity: number): Promise<any[]> => {
+    const tokens = await buildBackupBaseTokens(sort_by, sort_type, min_liquidity);
     if (!tokens.length) throw new Error("gt-list-empty"); // not cached
     return tokens;
   },
-  ["gt-base-token-list-v1"],
-  { revalidate: 300, tags: ["gt-base-token-list"] },
+  ["base-backup-token-list-v2"],
+  { revalidate: 1800, tags: ["gt-base-token-list"] },
 );
 
 async function buildGeckoTerminalTokens(sort: string, min_liquidity: number): Promise<any[]> {
@@ -1843,7 +1868,7 @@ export async function POST(request: NextRequest) {
   const search_type = body?.search_type as "ticker" | "address" | undefined;
 
   const apiKey = process.env.UNIBLOCK_API_KEY || "";
-  if (!apiKey && (body?.count_only === true || (body?.search_query && body?.search_type))) {
+  if (!apiKey && body?.search_query && body?.search_type) {
     return NextResponse.json(
       { error: "Missing UNIBLOCK_API_KEY" },
       { status: 500 }
@@ -1858,7 +1883,7 @@ export async function POST(request: NextRequest) {
         ? NextResponse.json({ total: tokens.length, capped: false })
         : NextResponse.json({ total: null, capped: true, retryAfter: 90 });
     };
-    if (uniblockQuotaBlocked()) return await backupTotal();
+    if (!apiKey || uniblockQuotaBlocked()) return await backupTotal();
     const counted = await handleListTotal({ chain, sort_by, sort_type, min_liquidity, ui_amount_mode });
     return uniblockQuotaBlocked() ? await backupTotal() : counted;
   }

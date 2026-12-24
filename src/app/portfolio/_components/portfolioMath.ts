@@ -1,4 +1,6 @@
 import type { PortfolioRange } from "@/lib/contracts/portfolio";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
+import { thumbUrl } from "@/lib/thumb";
 
 /** "all", or one wallet address */
 export const ALL_WALLETS = "all";
@@ -26,5 +28,22 @@ export function tickLabel(range: PortfolioRange, tSec: number): string {
 
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-/** Same-origin copy of a remote logo (next/image), so canvas exports stay untainted. */
-export const proxiedImage = (url: string, w = 128) => `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
+/**
+ * Same-origin copy of a token logo, so the PNL canvas can draw it and still export.
+ * `/_next/image` rejects these remote URLs, which left the card with the name and no logo.
+ */
+export function proxiedImage(url: string, w = 128): string | null {
+  if (url.startsWith("/")) return url;
+  const proxied = thumbUrl(url, w);
+  return proxied.startsWith("/api/thumb?") ? proxied : null;
+}
+
+/** Logo for a token card: the known image, else DexScreener's image for that contract. */
+export function tokenCardLogo(logoUrl: string | null | undefined, address?: string | null): string | null {
+  if (logoUrl) {
+    const proxied = proxiedImage(logoUrl);
+    if (proxied) return proxied;
+  }
+  const fallback = address ? dexScreenerTokenImageUrl("base", address) : undefined;
+  return fallback ? proxiedImage(fallback) : null;
+}

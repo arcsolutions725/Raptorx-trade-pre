@@ -16,6 +16,8 @@ import {
 export type PnlCardDraw = {
   /** "AERO-USD", or "Total portfolio". */
   title: string;
+  /** Token symbol. Set on a token card so the logo circle is drawn even if the image fails. */
+  sym?: string | null;
   /** Token logo URL, already same-origin. Omitted on a portfolio card. */
   logo?: string | null;
   up: boolean;
@@ -112,18 +114,26 @@ export async function drawPnlCard(cv: HTMLCanvasElement, d: PnlCardDraw) {
   spaced(0);
   if (logo) c.drawImage(logo, X - 125, 56, 250, 250);
 
-  const ps = fit(c, d.title, 700, 66, CW - (tok ? 88 : 0));
+  const tokenCard = Boolean(d.sym);
+  const ps = fit(c, d.title, 700, 66, CW - (tokenCard ? 88 : 0));
   const tw = c.measureText(d.title).width;
-  const iw = tok ? 70 + 18 : 0;
+  const iw = tokenCard ? 70 + 18 : 0;
   const x0 = X - (tw + iw) / 2;
-  if (tok) {
+  if (tokenCard) {
     c.save();
     c.beginPath();
     c.arc(x0 + 35, 369, 35, 0, Math.PI * 2);
-    c.fillStyle = "#fff";
+    c.fillStyle = tok ? "#fff" : "#1c2c28";
     c.fill();
     c.clip();
-    c.drawImage(tok, x0, 334, 70, 70);
+    if (tok) {
+      c.drawImage(tok, x0, 334, 70, 70);
+    } else {
+      c.fillStyle = "#F5F3F0";
+      c.textAlign = "center";
+      c.font = font(700, 24);
+      c.fillText(String(d.sym).slice(0, 2).toUpperCase(), x0 + 35, 371);
+    }
     c.restore();
   }
   c.fillStyle = "#F5F3F0";

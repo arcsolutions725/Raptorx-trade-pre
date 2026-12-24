@@ -12,6 +12,7 @@ import { ApiError, handle } from "@/lib/http/apiError";
 import { clientIp, rateLimit } from "@/lib/http/rateLimit";
 import type { PnlCard } from "@/lib/contracts/trading";
 import { getCard } from "@/lib/trading/cards";
+import { dexScreenerTokenImageUrl } from "@/lib/api/dexscreener";
 import { safeLogoUrl } from "@/lib/trading/market";
 import {
   CARD_GOLD,
@@ -78,8 +79,8 @@ async function logoImage(url: string | null): Promise<string | null> {
   const safe = safeLogoUrl(url);
   if (!safe) return null;
   try {
-    const res = await fetch(safe, { signal: AbortSignal.timeout(3_000), headers: { accept: "image/*" }, redirect: "error" });
-    if (!res.ok || !res.body) return null;
+    const res = await fetch(safe, { signal: AbortSignal.timeout(3_000), headers: { accept: "image/*" }, redirect: "follow" });
+    if (!res.ok || !res.body || !safeLogoUrl(res.url)) return null;
     if (Number(res.headers.get("content-length") ?? "0") > MAX_LOGO_BYTES) return null;
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -130,7 +131,7 @@ function PortraitCard({ card, art }: { card: PnlCard; art: Art }) {
   const title = card.token ? `${symbol}-USD` : "Total portfolio";
   const pctText = fmtPct(card.pnlPct);
   const big = fitCardText(pctText, 140, CARD_TEXT_W);
-  const titleSize = fitCardText(title, 66, CARD_TEXT_W - (art.token ? 88 : 0));
+  const titleSize = fitCardText(title, 66, CARD_TEXT_W - (card.token ? 88 : 0));
   const label = card.period === "ALL" ? "ALL-TIME PNL" : `${card.period} PNL`;
   const a: [string, string] = card.token
     ? ["Buy price", fmtPrice(card.entryPriceUsd)]
@@ -167,9 +168,25 @@ function PortraitCard({ card, art }: { card: PnlCard; art: Art }) {
       <div style={{ position: "absolute", top: 334, left: CARD_TEXT_L, width: CARD_TEXT_W, height: 74, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {card.token ? (
           art.token ? (
-            <img src={art.token} width={70} height={70} style={{ borderRadius: 35, marginRight: 18 }} alt="" />
+            <img src={art.token} width={70} height={70} style={{ borderRadius: 35, marginRight: 18, objectFit: "cover" }} alt="" />
           ) : (
-            <div style={{ width: 70, height: 70, borderRadius: 35, background: "#fff", marginRight: 18, display: "flex" }} />
+            <div
+              style={{
+                width: 70,
+                height: 70,
+                borderRadius: 35,
+                background: "#1c2c28",
+                marginRight: 18,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: TEXT,
+                fontSize: 24,
+                fontWeight: 700,
+              }}
+            >
+              {symbol.slice(0, 2).toUpperCase()}
+            </div>
           )
         ) : null}
         <div style={{ fontSize: titleSize, fontWeight: 700, color: TEXT }}>{title}</div>
@@ -285,12 +302,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!card) throw new ApiError(404, "NOT_FOUND", "This card doesn't exist or was deleted.");
     const og = new URL(request.url).searchParams.get("format") === "og";
     const up = card.result === "profit";
-    const [jungle, logo, token, fonts] = await Promise.all([
+    const [jungle, logo, storedLogo, fonts] = await Promise.all([
       publicImage(`pnl/art-${up ? "profit" : "loss"}.webp`, CARD_W, CARD_H),
       publicImage("pnl/logo.webp", 250, 250),
       logoImage(card.token?.logoUrl ?? null),
       cardFonts(),
     ]);
+    const token =
+      storedLogo ??
+      (card.token ? await logoImage(dexScreenerTokenImageUrl("base", card.token.address) ?? null) : null);
     const art = { jungle, logo, token };
     const portrait = new ImageResponse(<PortraitCard card={card} art={art} />, { width: CARD_W, height: CARD_H, fonts });
     let image: Response = portrait;

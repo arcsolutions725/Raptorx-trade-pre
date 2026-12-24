@@ -9,7 +9,7 @@ import { PNL_PERIODS, TRADING_API, type CreatePnlCardRequest, type PnlCard, type
 import { xShareUrl } from "@/lib/trading/client";
 import { CARD_H, CARD_W } from "@/lib/trading/cardDesign";
 import { drawPnlCard } from "@/lib/trading/pnlCardDraw";
-import { pct, pnlUsd, priceFmt, proxiedImage, usd } from "./portfolioMath";
+import { pct, pnlUsd, priceFmt, tokenCardLogo, usd } from "./portfolioMath";
 import type { PfUser } from "./usePortfolioData";
 
 const PERIODS = PNL_PERIODS;
@@ -17,6 +17,7 @@ const PERIODS = PNL_PERIODS;
 type Card = {
   title: string;
   sym: string | null;
+  address: string | null;
   pnl: number;
   pc: number;
   a: [string, string];
@@ -100,6 +101,7 @@ export function PnlShareDialog({
         card: {
           title: "Total portfolio",
           sym: null,
+          address: null,
           pnl: x.pnlUsd,
           pc: x.pnlPct,
           a: ["Value", usd(x.valueUsd)],
@@ -117,6 +119,7 @@ export function PnlShareDialog({
       card: {
         title: `${t.token.symbol}-USD`,
         sym: t.token.symbol,
+        address: t.token.address,
         pnl: t.pnlUsd,
         pc: t.pnlPct,
         a: ["Buy price", t.entryPriceUsd != null ? priceFmt(t.entryPriceUsd) : "—"],
@@ -132,7 +135,8 @@ export function PnlShareDialog({
     if (!cv || !card) return;
     await drawPnlCard(cv, {
       title: card.title,
-      logo: card.logo ? proxiedImage(card.logo) : null,
+      sym: card.sym,
+      logo: card.sym ? tokenCardLogo(card.logo, card.address) : null,
       up: card.pnl >= 0,
       big: pct(card.pc),
       usd: showAmt ? pnlUsd(card.pnl) : "",
