@@ -32,6 +32,7 @@ import {
   type TokenInfo,
 } from "@/lib/contracts/trading";
 import { PositionStrip } from "./PositionStrip";
+import { LimitOrderTicket } from "./LimitOrderTicket";
 import { TokenMark, shortAddress, shortAmount as short, usdText as usd } from "./tradeUi";
 import "@/styles/pages/swap.css";
 
@@ -105,6 +106,7 @@ export function BuySellPanel({
   variant = "default",
   onChooseToken,
 }: BuySellPanelProps) {
+  const [orderKind, setOrderKind] = useState<"market" | "limit">("market");
   const address = tokenAddress && ADDRESS_RE.test(tokenAddress) ? tokenAddress : null;
   const isPayment =
     !!address && findPayToken(address) !== undefined;
@@ -115,17 +117,30 @@ export function BuySellPanel({
       : isPayment
         ? "ETH, WETH and USDC are what you pay with. Pick another token to buy or sell."
         : null;
+  const tradeAddress = blocked ? null : address;
   return (
     <div className={`rx-swap${variant === "default" ? "" : ` rx-swap--${variant}`}`}>
-      <SwapForm
-        address={blocked ? null : address}
-        symbolHint={symbol?.replace(/^\$/, "") || null}
-        name={name ?? null}
-        logoUrl={logoUrl ?? null}
-        blocked={blocked}
-        notOnBase={notOnBase}
-        onChooseToken={onChooseToken}
-      />
+      <div className="swap__modes" role="group" aria-label="Market or limit">
+        <button type="button" className={`rx-chip${orderKind === "market" ? " is-active" : ""}`} aria-pressed={orderKind === "market"} onClick={() => setOrderKind("market")}>
+          Market
+        </button>
+        <button type="button" className={`rx-chip${orderKind === "limit" ? " is-active" : ""}`} aria-pressed={orderKind === "limit"} onClick={() => setOrderKind("limit")}>
+          Limit
+        </button>
+      </div>
+      {orderKind === "market" ? (
+        <SwapForm
+          address={tradeAddress}
+          symbolHint={symbol?.replace(/^\$/, "") || null}
+          name={name ?? null}
+          logoUrl={logoUrl ?? null}
+          blocked={blocked}
+          notOnBase={notOnBase}
+          onChooseToken={onChooseToken}
+        />
+      ) : (
+        <LimitOrderTicket address={tradeAddress} symbol={symbol?.replace(/^\$/, "") || null} />
+      )}
     </div>
   );
 }

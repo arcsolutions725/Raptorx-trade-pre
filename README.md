@@ -407,9 +407,12 @@ Environment variables (server only unless they start with `NEXT_PUBLIC_`):
 |---|---|---|
 | `ZEROX_API_KEY` | yes | 0x Swap API key. Without it every price and quote answers "temporarily unavailable" |
 | `PRIVY_APP_SECRET`, `NEXT_PUBLIC_PRIVY_APP_ID` | yes | The server reads the user's wallets from Privy and checks login tokens |
-| `SWAP_FEE_BPS`, `SWAP_FEE_RECIPIENT` | for a fee | RaptorX's fee (100 = 1%, at most 300) and the Base address that receives it. No fee until both are set |
+| `SWAP_FEE_BPS`, `SWAP_FEE_RECIPIENT` | for a fee | RaptorX's fee (100 = 1%, at most 300) and the Base address that receives it. No fee until both are set. Limit fills use the same fee |
+| `PRIVY_AUTHORIZATION_PRIVATE_KEY`, `NEXT_PUBLIC_PRIVY_LIMIT_SIGNER_ID` | for limit fills | Privy authorization key and key-quorum id. The trader adds this signer before a limit order can fill while they are offline |
+| `NEXT_PUBLIC_PRIVY_LIMIT_POLICY_ID` | optional | Privy policy that limits what the limit-order signer may send |
+| `LIMIT_ORDERS_PAUSED` | optional | `true` pauses new limit fills. Cancel stays available |
 | `BASE_RPC_URL` | strongly advised | Private Base RPC with about a day of history (Alchemy does). The public one is rate limited |
-| `CRON_SECRET` | yes | Vercel sends it to `/api/swap/reconcile` and `/api/portfolio/snapshot` (see `vercel.json`); without it they answer 401 |
+| `CRON_SECRET` | yes | Vercel sends it to `/api/swap/reconcile`, `/api/limit-orders/evaluate` and `/api/portfolio/snapshot` (see `vercel.json`); without it they answer 401 |
 | `PRIVY_VERIFICATION_KEY` | optional | Privy's verification key, so login tokens are checked without a call to Privy |
 | `PRIVY_WEBHOOK_SECRET` | optional | Signing secret of the Privy webhook (`/api/webhooks/privy`): records key exports and account changes |
 | `NEXT_PUBLIC_SITE_URL` | optional | Public address used in shared PnL card links (default `https://raptorx.trade`); `PNL_SHARE_BASE_URL` overrides it |

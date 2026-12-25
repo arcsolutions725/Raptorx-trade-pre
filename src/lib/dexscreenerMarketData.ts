@@ -50,8 +50,16 @@ type LivePool = boolean | "batch";
 
 type Window = "5m" | "1h" | "6h" | "24h";
 
+export type MarketValuation = "circulating" | "fdv" | "missing";
+
 export type DexMarketRow = {
   marketCap?: number;
+  /** DexScreener circulating market cap only. Absent when the source omitted it. */
+  circulatingMarketCap?: number;
+  /** DexScreener FDV only. Never used as a circulating-cap order input. */
+  fdv?: number;
+  /** Which source produced the displayed marketCap. */
+  valuation?: MarketValuation;
   usdPrice?: number;
   pairAddress?: string;
   quoteSymbol?: string;
@@ -214,7 +222,11 @@ async function fetchBatchInto(
 
     // `marketCap ?? fdv` mirrors what DexScreener prints as "MKT CAP":
     // it falls back to FDV itself when circulating supply is unknown.
-    let marketCap = num(p?.marketCap) ?? num(p?.fdv);
+    // Limit orders read circulatingMarketCap and valuation, never this fallback.
+    let circulatingMarketCap = num(p?.marketCap);
+    let fdv = num(p?.fdv);
+    let marketCap = circulatingMarketCap ?? fdv;
+    const valuation: MarketValuation = circulatingMarketCap ? "circulating" : fdv ? "fdv" : "missing";
     let usdPrice = num(p?.priceUsd);
 
     // Scale by the live/snapshot price ratio, both in the quote asset. Supply and
@@ -228,6 +240,8 @@ async function fetchBatchInto(
     const livePriced = ratio != null;
     if (ratio != null) {
       if (marketCap) marketCap *= ratio;
+      if (circulatingMarketCap) circulatingMarketCap *= ratio;
+      if (fdv) fdv *= ratio;
       if (usdPrice) usdPrice *= ratio;
     }
 
@@ -238,6 +252,9 @@ async function fetchBatchInto(
 
     const row: DexMarketRow = {
       marketCap,
+      circulatingMarketCap,
+      fdv,
+      valuation,
       usdPrice,
       pairAddress:
         typeof p?.pairAddress === "string" ? p.pairAddress : undefined,
@@ -521,6 +538,9 @@ async function overlayDexMarket(
     return {
       ...it,
       marketCap: dexOnly ? row.marketCap : (row.marketCap ?? it?.marketCap),
+      circulatingMarketCap: row.circulatingMarketCap ?? it?.circulatingMarketCap,
+      fdv: row.fdv ?? it?.fdv,
+      valuation: row.valuation ?? it?.valuation,
       usdPrice: dexOnly ? row.usdPrice : (row.usdPrice ?? it?.usdPrice),
       pairAddress: row.pairAddress ?? it?.pairAddress,
       quoteSymbol: row.quoteSymbol ?? it?.quoteSymbol,

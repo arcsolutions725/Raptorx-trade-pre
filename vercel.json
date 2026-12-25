@@ -10,6 +10,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/limit-orders/evaluate",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/portfolio/snapshot",
       "schedule": "5 * * * *"
     }

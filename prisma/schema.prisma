@@ -88,6 +88,8 @@ model User {
   wallets        Wallet[]
   swapQuotes     SwapQuote[]
   trades         Trade[]
+  limitOrderGroups LimitOrderGroup[]
+  limitOrders    LimitOrder[]
   withdrawals    Withdrawal[]
   pnlCards       PnlCard[]
   securityEvents SecurityEvent[]
@@ -615,4 +617,116 @@ model DepositConversion {
   @@index([walletAddress, chainId, tokenAddress, createdAt])
   @@index([status, createdAt])
   @@map("deposit_conversions")
+}
+
+enum LimitOrderStatus {
+  OPEN
+  CHECKING
+  PAUSED
+  SUBMITTED
+  CONFIRMING
+  FILLED
+  EXPIRED
+  CANCELLED
+  FAILED
+}
+
+enum LimitOrderSide {
+  BUY
+  SELL
+}
+
+enum LimitOrderMode {
+  PRICE
+  CAP
+}
+
+/// One review/sign action. Each level is its own LimitOrder.
+model LimitOrderGroup {
+  id              String       @id @default(cuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress   String
+  tokenAddress    String
+  idempotencyKey  String
+  createdAt       DateTime     @default(now())
+  orders          LimitOrder[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@map("limit_order_groups")
+}
+
+/// A signed Base limit order. Terms stay as signed. The signature is stored
+/// for later settlement and is never written to logs.
+model LimitOrder {
+  id                    String           @id @default(cuid())
+  userId                String
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId               String
+  group                 LimitOrderGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  walletAddress         String
+  chainId               Int              @default(8453)
+  tokenAddress          String
+  tokenSymbol           String
+  tokenName             String
+  tokenDecimals         Int
+  quoteSymbol           String
+  quoteAddress          String
+  side                  LimitOrderSide
+  mode                  LimitOrderMode
+  inputRaw              String
+  target                String
+  priceGuard            String
+  minOutRaw             String
+  expiryAt              DateTime
+  nonce                 String
+  signature             String
+  status                LimitOrderStatus @default(OPEN)
+  statusReason          String?
+  lastCheckAt           DateTime?
+  lastCheckNote         String?
+  cancelledAt           DateTime?
+  replaceOfId           String?
+  fillTxHash            String?          @unique
+  fillTokenRaw          String?
+  fillQuoteRaw          String?
+  fillFeeRaw            String?
+  submittedAt           DateTime?
+  filledAt              DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  attempts              LimitOrderAttempt[]
+
+  @@unique([walletAddress, nonce])
+  @@index([status, expiryAt])
+  @@index([userId, createdAt])
+  @@index([tokenAddress, status])
+  @@map("limit_orders")
+}
+
+/// Append-only record of one eligibility check. No signature is stored here.
+model LimitOrderAttempt {
+  id                    String     @id @default(cuid())
+  orderId               String
+  order                 LimitOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  priceUsd              Float?
+  circulatingMarketCap  Float?
+  circulatingSupply     Float?
+  quoteUsd              Float?
+  decision              String
+  createdAt             DateTime   @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("limit_order_attempts")
+}
+
+/// Global limit-order pause. Cancellation stays available while paused.
+model LimitOrderControl {
+  id        String   @id
+  paused    Boolean  @default(false)
+  reason    String?
+  updatedAt DateTime @updatedAt
+
+  @@map("limit_order_control")
 }

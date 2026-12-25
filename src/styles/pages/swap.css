@@ -4,6 +4,9 @@
 
 .rx-swap { width: 100%; height: 100%; overflow-x: hidden; overflow-y: auto; background: transparent; color: var(--rx-text); font-family: var(--rx-ui); container-type: inline-size; }
 .rx-swap .swap { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
+.rx-swap .swap__modes { display: flex; gap: 6px; padding: 12px 18px 0; }
+.rx-swap .swap__modes .rx-chip { height: 32px; padding: 0 12px; }
+.rx-swap .swap input.rx-num { width: 100%; min-width: 0; padding: 8px 0; background: transparent; border: 0; outline: none; color: var(--rx-text); font-size: 18px; font-weight: 600; }
 
 /* ---------- head: "SWAP" eyebrow, wallet, settings ---------- */
 .rx-swap .swap__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
@@ -140,6 +143,7 @@
 /* ---------- inside another card (design .rail-trade .swap: no padding, no own title) ---------- */
 .rx-swap--card { height: auto; overflow: visible; }
 .rx-swap--card .swap { padding: 0; }
+.rx-swap--card .swap__modes { padding: 0 0 8px; }
 .rx-swap--card .swap__title { visibility: hidden; }
 
 /* ---------- phones: the design's sizes (components.css .swap), only the slippage box's text grows ---------- */

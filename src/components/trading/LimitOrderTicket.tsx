@@ -1,0 +1,591 @@
+"use client";
+
+/**
+ * Limit ticket for one Base token. Market swaps stay on BuySellPanel.
+ * Uses the same swap card styles: chips, wells, gold actions.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { usePrivy, useSendTransaction, useSigners, useWallets } from "@privy-io/react-auth";
+import { getAccessToken } from "@privy-io/react-auth";
+import { createWalletClient, custom, encodeFunctionData, formatUnits, parseUnits } from "viem";
+import { base } from "viem/chains";
+import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
+import { BASE_CHAIN_ID, type Address } from "@/lib/contracts/trading";
+import { expiryMs, minOutputRaw, parseCapInput, parsePositiveDecimal, priceEligible, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
+import { limitOrderTypedData } from "@/lib/limitOrders/typedData";
+import { USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
+import { showSuccessNotification } from "@/components/ui/notification";
+import { shortAddress } from "./tradeUi";
+
+type Expiry = "1h" | "24h" | "7d" | "30d";
+
+interface Level {
+  id: string;
+  target: string;
+  amount: string;
+  expiry: Expiry;
+}
+
+interface Preview {
+  priceOrders: boolean;
+  capOrders: boolean;
+  reasons: string[];
+  recovery: string | null;
+  snapshot: {
+    tokenSymbol: string | null;
+    tokenDecimals: number | null;
+    priceQuote: number | null;
+    priceUsd: number | null;
+    circulatingMarketCap: number | null;
+    circulatingSupply: number | null;
+    quoteUsd: number | null;
+    valuation: string;
+  };
+}
+
+interface OpenOrder {
+  id: string;
+  side: string;
+  mode: string;
+  quoteSymbol: string;
+  target: string;
+  priceGuard: string;
+  status: string;
+  statusReason: string | null;
+  lastCheckNote: string | null;
+  expiryAt: string;
+  inputRaw: string;
+  fillTxHash: string | null;
+  fillTokenRaw: string | null;
+  fillQuoteRaw: string | null;
+  filledAt: string | null;
+  tokenDecimals: number | null;
+}
+
+export function LimitOrderTicket({
+  address,
+  symbol,
+}: {
+  address: string | null;
+  symbol: string | null;
+}) {
+  const { ready, authenticated, login } = usePrivy();
+  const { wallets } = useWallets();
+  const { addSigners } = useSigners();
+  const { sendTransaction } = useSendTransaction();
+  const wallet = useTradingWallet({ token: address, enabled: !!address });
+  const [wrapAmount, setWrapAmount] = useState("");
+  const seenStatus = useState(() => new Map<string, string>())[0];
+  const [side, setSide] = useState<LimitSide>("buy");
+  const [mode, setMode] = useState<LimitMode>("price");
+  const [quote, setQuote] = useState<LimitQuoteSymbol>("USDC");
+  const [levels, setLevels] = useState<Level[]>([{ id: "1", target: "", amount: "", expiry: "24h" }]);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [orders, setOrders] = useState<OpenOrder[]>([]);
+  const [review, setReview] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const tokenDecimals = preview?.snapshot.tokenDecimals ?? null;
+  const quoteDecimals = quote === "USDC" ? 6 : 18;
+  const label = symbol || preview?.snapshot.tokenSymbol || "Token";
+
+  useEffect(() => {
+    if (!address || !authenticated) return;
+    let cancelled = false;
+    void api<Preview>("GET", `/api/limit-orders/preview?token=${address}&quote=${quote}&mode=${mode}`)
+      .then((data) => {
+        if (!cancelled) setPreview(data);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      });
+    const loadOrders = () =>
+      api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?token=${address}`)
+        .then((data) => {
+          if (cancelled) return;
+          for (const order of data.orders) {
+            const prev = seenStatus.get(order.id);
+            if (prev && prev !== order.status && ["FILLED", "PAUSED", "EXPIRED", "CANCELLED", "FAILED"].includes(order.status)) {
+              showSuccessNotification(`Limit order ${order.status.toLowerCase()}`, order.lastCheckNote || `${order.side} ${order.target}`, { position: "top-right" });
+            }
+            seenStatus.set(order.id, order.status);
+          }
+          setOrders(data.orders);
+        })
+        .catch(() => undefined);
+    void loadOrders();
+    const timer = window.setInterval(() => void loadOrders(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [address, authenticated, quote, mode]);
+
+  const blocked = !address
+    ? "Pick a Base token to place a limit order."
+    : preview && mode === "price" && !preview.priceOrders
+      ? preview.reasons[0]
+      : preview && mode === "cap" && !preview.capOrders
+        ? preview.reasons[0]
+        : null;
+
+  const rows = useMemo(() => {
+    return levels.map((level) => reviewLevel(level, { side, mode, quote, tokenDecimals, quoteDecimals, preview }));
+  }, [levels, side, mode, quote, tokenDecimals, quoteDecimals, preview]);
+
+  const embedded = wallets.find((item) => item.address?.toLowerCase() === wallet.activeAddress?.toLowerCase());
+  const embeddedWallet = !!embedded && String(embedded.walletClientType || "").startsWith("privy");
+  const canReview = !!address && !blocked && rows.every((row) => row.ok) && !!wallet.activeAddress && embeddedWallet;
+  const spendBalance = side === "buy"
+    ? wallet.balances?.tokens.find((item) => item.token.address.toLowerCase() === (quote === "USDC" ? USDC_BASE_ADDRESS : WETH_BASE_ADDRESS).toLowerCase())?.amount ?? null
+    : wallet.balances?.tokens.find((item) => item.token.address.toLowerCase() === address?.toLowerCase())?.amount ?? null;
+
+  async function place() {
+    if (!address || !wallet.activeAddress || !confirmed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const account = wallet.activeAddress as Address;
+      const signerId = process.env.NEXT_PUBLIC_PRIVY_LIMIT_SIGNER_ID;
+      if (!signerId) throw new Error("Limit fills are not configured yet.");
+      const policyId = process.env.NEXT_PUBLIC_PRIVY_LIMIT_POLICY_ID;
+      try {
+        await addSigners({ address: account, signers: [{ signerId, policyIds: policyId ? [policyId] : [] }] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "";
+        if (!/already|exist|duplicate/i.test(message)) throw err;
+      }
+      const connected = wallets.find((w) => w.address?.toLowerCase() === account.toLowerCase());
+      const provider = connected ? await connected.getEthereumProvider() : null;
+      if (!provider) throw new Error("Wallet not available. Reconnect and try again.");
+      const client = createWalletClient({ account, chain: base, transport: custom(provider) });
+      const signed = [];
+      for (let i = 0; i < levels.length; i++) {
+        const row = rows[i];
+        if (!row.ok || !row.inputRaw || !row.guard || !row.minOutRaw || !row.target) throw new Error("Review each level again.");
+        const expiryUnix = String(Math.floor((Date.now() + expiryMs(levels[i].expiry)) / 1000));
+        const nonce = String(Date.now() + i + 1);
+        const typed = limitOrderTypedData({
+          wallet: account,
+          chainId: BASE_CHAIN_ID,
+          token: address as Address,
+          quote: quote === "USDC" ? USDC_BASE_ADDRESS : WETH_BASE_ADDRESS,
+          side,
+          mode,
+          inputRaw: row.inputRaw,
+          target: row.target,
+          priceGuard: row.guard,
+          minOutRaw: row.minOutRaw,
+          expiry: expiryUnix,
+          nonce,
+        });
+        const signature = await client.signTypedData(typed);
+        signed.push({
+          side,
+          mode,
+          quote,
+          inputRaw: row.inputRaw,
+          target: row.target,
+          priceGuard: row.guard,
+          minOutRaw: row.minOutRaw,
+          expiry: levels[i].expiry,
+          expiryUnix,
+          nonce,
+          signature,
+        });
+      }
+      const created = await api<{ orders: OpenOrder[] }>("POST", "/api/limit-orders", {
+        tokenAddress: address,
+        idempotencyKey: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        levels: signed,
+      });
+      setOrders((prev) => [...created.orders, ...prev]);
+      setReview(false);
+      setConfirmed(false);
+      setNotice(`${created.orders.length} limit ${created.orders.length === 1 ? "order" : "orders"} opened.`);
+      void wallet.refreshBalances();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not place the order.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<OpenOrder>("POST", `/api/limit-orders/${id}/cancel`);
+      setOrders((prev) => prev.map((order) => (order.id === id ? { ...order, ...updated } : order)));
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel the order.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelAll() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api<{ cancelled: number }>("DELETE", `/api/limit-orders?token=${address ?? ""}`);
+      const data = await api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?token=${address ?? ""}`);
+      setOrders(data.orders);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel the orders.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="swap" data-side={side}>
+      <div className="swap__head">
+        <span className="rx-eyebrow swap__title">Limit</span>
+        <span className="swap__tools">
+          {wallet.activeAddress ? <span className="rx-num rx-small">{shortAddress(wallet.activeAddress)}</span> : null}
+          <span className="rx-badge rx-badge--neutral">Base</span>
+        </span>
+      </div>
+
+      {address ? <p className="rx-small rx-num">{address}</p> : null}
+
+      <div className="swap__slip" role="group" aria-label="Buy or sell">
+        {(["buy", "sell"] as const).map((value) => (
+          <button key={value} type="button" className={`rx-chip${side === value ? " is-active" : ""}`} aria-pressed={side === value} onClick={() => setSide(value)}>
+            {value === "buy" ? "Buy" : "Sell"}
+          </button>
+        ))}
+      </div>
+      <div className="swap__slip" role="group" aria-label="Price or market cap">
+        {(["price", "cap"] as const).map((value) => (
+          <button key={value} type="button" className={`rx-chip${mode === value ? " is-active" : ""}`} aria-pressed={mode === value} onClick={() => setMode(value)}>
+            {value === "price" ? "Price" : "Market cap"}
+          </button>
+        ))}
+      </div>
+      <div className="swap__slip" role="group" aria-label="Quote asset">
+        {(["USDC", "WETH"] as const).map((value) => (
+          <button key={value} type="button" className={`rx-chip${quote === value ? " is-active" : ""}`} aria-pressed={quote === value} onClick={() => setQuote(value)}>
+            {value}
+          </button>
+        ))}
+      </div>
+
+      <p className="rx-help">
+        {mode === "price"
+          ? `Current price ${preview?.snapshot.priceQuote != null ? `${preview.snapshot.priceQuote} ${quote}` : "…"}.`
+          : `Circulating cap ${preview?.snapshot.circulatingMarketCap != null ? `$${Math.round(preview.snapshot.circulatingMarketCap).toLocaleString("en-US")}` : "unavailable"}.`}
+        {" "}A chart touching the target does not guarantee a fill.
+      </p>
+
+      {levels.map((level, index) => (
+        <div className="rx-well swap__send" key={level.id}>
+          <div className="swap__send-head">
+            <span className="rx-eyebrow">Level {index + 1}</span>
+            {levels.length > 1 ? (
+              <button type="button" className="rx-chip" onClick={() => setLevels((prev) => prev.filter((item) => item.id !== level.id))}>
+                Remove
+              </button>
+            ) : null}
+          </div>
+          <label className="rx-small" htmlFor={`limit-target-${level.id}`}>
+            {mode === "cap" ? "Target cap" : `Target price in ${quote}`}
+          </label>
+          <input
+            id={`limit-target-${level.id}`}
+            className="rx-num"
+            value={level.target}
+            placeholder={mode === "cap" ? "5M" : "0.005"}
+            onChange={(e) => setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, target: e.target.value } : item)))}
+          />
+          <label className="rx-small" htmlFor={`limit-amount-${level.id}`}>
+            {side === "buy" ? `Spend ${quote}` : `Sell ${label}`}
+          </label>
+          <input
+            id={`limit-amount-${level.id}`}
+            className="rx-num"
+            inputMode="decimal"
+            value={level.amount}
+            placeholder="0"
+            onChange={(e) => setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, amount: e.target.value } : item)))}
+          />
+          {spendBalance ? (
+            <span className="rx-pct">
+              {[25, 50, 100].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => {
+                    const raw = (BigInt(spendBalance.raw) * BigInt(pct)) / BigInt(100);
+                    const text = formatUnits(raw, spendBalance.decimals);
+                    setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, amount: text } : item)));
+                  }}
+                >
+                  {pct === 100 ? "Max" : `${pct}%`}
+                </button>
+              ))}
+            </span>
+          ) : null}
+          <div className="swap__slip" role="group" aria-label="Expiry">
+            {(["1h", "24h", "7d", "30d"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`rx-chip${level.expiry === value ? " is-active" : ""}`}
+                aria-pressed={level.expiry === value}
+                onClick={() => setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, expiry: value } : item)))}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          {rows[index]?.note ? <p className="rx-help">{rows[index].note}</p> : null}
+        </div>
+      ))}
+
+      <div className="swap__slip">
+        <button
+          type="button"
+          className="rx-chip"
+          onClick={() =>
+            setLevels((prev) => [...prev, { id: String(Date.now()), target: prev[prev.length - 1]?.target ?? "", amount: prev[prev.length - 1]?.amount ?? "", expiry: prev[prev.length - 1]?.expiry ?? "24h" }])
+          }
+        >
+          Add level
+        </button>
+      </div>
+
+      {blocked ? <p className="rx-help rx-help--error">{blocked}{preview?.recovery ? ` ${preview.recovery}` : ""}</p> : null}
+      {authenticated && wallet.activeAddress && !embeddedWallet ? (
+        <p className="rx-help rx-help--error">Limit orders need the RaptorX embedded wallet. This wallet can still use Market.</p>
+      ) : null}
+      {quote === "WETH" ? (
+        <div className="rx-well swap__send">
+          <span className="rx-eyebrow">Wrap ETH to WETH</span>
+          <input className="rx-num" inputMode="decimal" value={wrapAmount} placeholder="0" onChange={(e) => setWrapAmount(e.target.value)} />
+          <button
+            type="button"
+            className="rx-chip"
+            disabled={busy || !wallet.activeAddress}
+            onClick={() => {
+              void (async () => {
+                try {
+                  const value = parseUnits(wrapAmount || "0", 18);
+                  if (value <= BigInt(0) || !wallet.activeAddress) return;
+                  setBusy(true);
+                  await sendTransaction(
+                    { to: WETH_BASE_ADDRESS, data: encodeFunctionData({ abi: [{ type: "function", name: "deposit", stateMutability: "payable", inputs: [], outputs: [] }], functionName: "deposit" }), value, chainId: BASE_CHAIN_ID },
+                    { address: wallet.activeAddress },
+                  );
+                  setNotice("ETH wrapped to WETH.");
+                  void wallet.refreshBalances();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Could not wrap ETH.");
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            }}
+          >
+            Wrap
+          </button>
+        </div>
+      ) : null}
+
+      {review ? (
+        <div className="rx-well swap__recv">
+          <span className="rx-eyebrow">Review</span>
+          {rows.map((row, index) => (
+            <p className="rx-small" key={levels[index].id}>
+              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Guard {row.guard}. At least {row.minLabel}. Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone}). You pay network gas. The market-swap fee applies if one is configured. Cancel stops new fills and costs no extra fee.
+              {row.immediate ? " This level can fill immediately." : ""}
+            </p>
+          ))}
+          <label className="swap__accept">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            I reviewed these limits and want to sign each level.
+          </label>
+        </div>
+      ) : null}
+
+      <div className="swap__cta">
+        <button
+          type="button"
+          className="rx-btn rx-btn--primary rx-btn--l"
+          disabled={busy || (!review && !canReview) || (review && !confirmed)}
+          onClick={() => {
+            if (!authenticated) {
+              login();
+              return;
+            }
+            if (!review) {
+              setReview(true);
+              return;
+            }
+            void place();
+          }}
+        >
+          {!ready || !authenticated ? "Log in" : review ? "Sign orders" : "Review orders"}
+        </button>
+      </div>
+
+      {error ? <p className="rx-help rx-help--error">{error}</p> : null}
+      {notice ? <p className="rx-help">{notice}</p> : null}
+
+      {orders.length ? (
+        <div className="rx-well swap__recv">
+          <span className="rx-eyebrow">Orders</span>
+          <button type="button" className="rx-chip" disabled={busy} onClick={() => void cancelAll()}>
+            Cancel all
+          </button>
+          {orders.map((order) => (
+            <div key={order.id} className="swap__facts">
+              <div>
+                <dt>
+                  {order.side} {order.mode} {order.target} {order.quoteSymbol}
+                </dt>
+                <dd>
+                  {order.status}
+                  {order.lastCheckNote ? ` · ${order.lastCheckNote}` : ""}
+                  {order.statusReason && order.statusReason !== order.lastCheckNote ? ` · ${order.statusReason}` : ""}
+                  {fillLabel(order)}
+                </dd>
+              </div>
+              {order.fillTxHash ? (
+                <a className="swap__link" href={`https://basescan.org/tx/${order.fillTxHash}`} target="_blank" rel="noopener noreferrer">
+                  BaseScan
+                </a>
+              ) : null}
+              {order.status === "OPEN" || order.status === "PAUSED" || order.status === "CHECKING" ? (
+                <>
+                  <button type="button" className="rx-chip" disabled={busy} onClick={() => void cancel(order.id)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="rx-chip"
+                    disabled={busy}
+                    onClick={() => {
+                      void cancel(order.id).then((ok) => {
+                        if (!ok) return;
+                        const decimals = order.side === "buy" ? (order.quoteSymbol === "WETH" ? 18 : 6) : order.tokenDecimals;
+                        setSide(order.side === "sell" ? "sell" : "buy");
+                        setMode(order.mode === "cap" ? "cap" : "price");
+                        setQuote(order.quoteSymbol === "WETH" ? "WETH" : "USDC");
+                        setLevels([{
+                          id: String(Date.now()),
+                          target: order.target,
+                          amount: decimals != null ? formatUnits(BigInt(order.inputRaw), decimals) : "",
+                          expiry: "24h",
+                        }]);
+                        setReview(false);
+                        setConfirmed(false);
+                        setNotice("Previous order cancelled. Review the replacement before signing.");
+                      });
+                    }}
+                  >
+                    Replace
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function reviewLevel(
+  level: Level,
+  ctx: {
+    side: LimitSide;
+    mode: LimitMode;
+    quote: LimitQuoteSymbol;
+    tokenDecimals: number | null;
+    quoteDecimals: number;
+    preview: Preview | null;
+  },
+) {
+  const fail = (note: string) => ({ ok: false as const, note, inputRaw: null, guard: null, minOutRaw: null, target: null, amountLabel: "", minLabel: "", immediate: false });
+  if (ctx.tokenDecimals == null || !ctx.preview) return fail("Waiting for token details.");
+  const priceTarget = ctx.mode === "price" ? parsePositiveDecimal(level.target) : null;
+  const targetNum = ctx.mode === "cap" ? parseCapInput(level.target) : Number(priceTarget);
+  if (targetNum == null || !Number.isFinite(targetNum) || targetNum <= 0) return fail(ctx.mode === "cap" ? "Enter a cap such as 5M." : "Enter a price.");
+  let guard: string | null = null;
+  if (ctx.mode === "price") guard = priceTarget;
+  else if (ctx.preview.snapshot.circulatingSupply && ctx.preview.snapshot.quoteUsd) {
+    const price = targetNum / (ctx.preview.snapshot.circulatingSupply * ctx.preview.snapshot.quoteUsd);
+    guard = Number.isFinite(price) && price > 0 ? price.toFixed(18).replace(/\.?0+$/, "") : null;
+  }
+  if (!guard) return fail("Circulating supply is required for a cap order.");
+  let inputRaw: bigint;
+  try {
+    inputRaw = parseUnits(level.amount || "0", ctx.side === "buy" ? ctx.quoteDecimals : ctx.tokenDecimals);
+  } catch {
+    return fail("Enter an amount.");
+  }
+  if (inputRaw <= BigInt(0)) return fail("Enter an amount.");
+  const minOut = minOutputRaw(
+    inputRaw,
+    ctx.side === "buy" ? ctx.quoteDecimals : ctx.tokenDecimals,
+    ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals,
+    guard,
+    ctx.side,
+  );
+  const distance =
+    ctx.mode === "price" && ctx.preview.snapshot.priceQuote
+      ? `${(((Number(guard) - ctx.preview.snapshot.priceQuote) / ctx.preview.snapshot.priceQuote) * 100).toFixed(2)}% from the current price`
+      : `Guard ${guard} ${ctx.quote}`;
+  return {
+    ok: true as const,
+    note: distance,
+    inputRaw: inputRaw.toString(),
+    guard,
+    minOutRaw: minOut.toString(),
+    target: ctx.mode === "cap" ? String(targetNum) : priceTarget ?? String(targetNum),
+    amountLabel: `${level.amount} ${ctx.side === "buy" ? ctx.quote : "tokens"}`,
+    minLabel: `${formatUnits(minOut, ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals)} ${ctx.side === "buy" ? "tokens" : ctx.quote}`,
+    immediate:
+      ctx.mode === "price" && ctx.preview.snapshot.priceQuote != null
+        ? priceEligible(ctx.side, String(ctx.preview.snapshot.priceQuote), guard)
+        : ctx.mode === "cap" && ctx.preview.snapshot.circulatingMarketCap != null
+          ? ctx.side === "buy"
+            ? ctx.preview.snapshot.circulatingMarketCap <= targetNum
+            : ctx.preview.snapshot.circulatingMarketCap >= targetNum
+          : false,
+  };
+}
+
+function fillLabel(order: OpenOrder): string {
+  if (!order.fillTokenRaw || !order.fillQuoteRaw) return "";
+  const tokenDecimals = order.tokenDecimals;
+  const quoteDecimals = order.quoteSymbol === "WETH" ? 18 : 6;
+  const token = tokenDecimals != null ? formatUnits(BigInt(order.fillTokenRaw), tokenDecimals) : order.fillTokenRaw;
+  const quote = formatUnits(BigInt(order.fillQuoteRaw), quoteDecimals);
+  return ` · ${token} tokens / ${quote} ${order.quoteSymbol}`;
+}
+
+async function api<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const token = await getAccessToken();
+  if (!token) throw new Error("Sign in to continue.");
+  const res = await fetch(path, {
+    method,
+    headers: {
+      accept: "application/json",
+      authorization: `Bearer ${token}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : "Request failed.");
+  return data as T;
+}
