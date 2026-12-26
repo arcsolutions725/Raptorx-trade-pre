@@ -2,7 +2,7 @@
  * Whether a Base token can take a price or circulating-cap limit order.
  * Display market cap may still fall back to FDV; cap orders never do.
  */
-import { getAddress } from "viem";
+import { erc20Abi, getAddress } from "viem";
 import {
   BASE_CHAIN_ID,
   USDC_BASE_ADDRESS,
@@ -33,8 +33,13 @@ export interface LimitMarketSnapshot {
   observedAt: string;
   pairAddress: string | null;
   blockNumber: string | null;
+  blockTimestamp: number | null;
   secondPriceUsd: number | null;
   supplyDefinition: string;
+  sourceAgeMs: number;
+  poolCount: number;
+  totalSupply: string | null;
+  supplyStable: boolean;
 }
 
 export interface LimitEligibility {
@@ -46,7 +51,10 @@ export interface LimitEligibility {
 }
 
 const MIN_LIQUIDITY_USD = 10_000;
+const MIN_SINGLE_POOL_LIQUIDITY_USD = 50_000;
 const MAX_PRICE_DIVERGENCE = 0.08;
+export const MAX_SNAPSHOT_AGE_MS = 90_000;
+export const MAX_BLOCK_AGE_MS = 60_000;
 const QUOTE: Record<LimitQuoteSymbol, Address> = {
   USDC: USDC_BASE_ADDRESS,
   WETH: WETH_BASE_ADDRESS,
@@ -78,21 +86,30 @@ export async function loadLimitSnapshot(
     observedAt,
     pairAddress: null,
     blockNumber: null,
+    blockTimestamp: null,
     secondPriceUsd: null,
     supplyDefinition: "circulating",
+    sourceAgeMs: 0,
+    poolCount: 0,
+    totalSupply: null,
+    supplyStable: true,
   };
   if (!/^0x[a-fA-F0-9]{40}$/.test(tokenAddress)) return empty;
 
   const address = getAddress(tokenAddress);
-  const [meta, pools, quoteUsd, blockNumber] = await Promise.all([
+  const [meta, pools, quoteUsd, block, supplyA, supplyB] = await Promise.all([
     readTokenMeta(address).catch(() => null),
     fetchBasePools(address),
     quoteUsdPrice(quote),
     baseClient()
-      .getBlockNumber()
-      .then((n) => n.toString())
+      .getBlock()
       .catch(() => null),
+    readTotalSupply(address),
+    readTotalSupply(address),
   ]);
+  const blockNumber = block?.number != null ? block.number.toString() : null;
+  const blockTimestamp = block?.timestamp != null ? Number(block.timestamp) : null;
+  const supplyStable = supplyA != null && supplyB != null && supplyA === supplyB;
 
   const ranked = rankedBasePools(address, pools);
   const best = ranked[0] ?? null;
@@ -121,7 +138,12 @@ export async function loadLimitSnapshot(
     valuation: circulatingMarketCap ? "circulating" : fdv ? "fdv" : "missing",
     pairAddress: typeof best?.pairAddress === "string" ? best.pairAddress : null,
     blockNumber,
+    blockTimestamp,
     secondPriceUsd,
+    sourceAgeMs: Math.max(0, Date.now() - Date.parse(observedAt)),
+    poolCount: ranked.length,
+    totalSupply: supplyA,
+    supplyStable,
   };
 }
 
@@ -140,10 +162,18 @@ export function assessLimitEligibility(
   if (snapshot.liquidityUsd == null || snapshot.liquidityUsd < MIN_LIQUIDITY_USD) {
     reasons.push("The deepest pool is too thin for a limit order.");
   }
+  if (snapshot.poolCount <= 1 && (snapshot.liquidityUsd == null || snapshot.liquidityUsd < MIN_SINGLE_POOL_LIQUIDITY_USD)) {
+    reasons.push("Only one pool is available and it is too thin to trust a single trade.");
+  }
   if (pricesDiverge(snapshot.priceUsd, snapshot.secondPriceUsd)) {
     reasons.push("Independent pool prices disagree. Limit orders stay paused until they agree.");
   }
   if (!snapshot.blockNumber) reasons.push("The latest Base block could not be read.");
+  if (snapshot.sourceAgeMs > MAX_SNAPSHOT_AGE_MS) reasons.push("The price snapshot is stale.");
+  if (snapshot.blockTimestamp != null && Date.now() / 1000 - snapshot.blockTimestamp > MAX_BLOCK_AGE_MS / 1000) {
+    reasons.push("The latest Base block is stale.");
+  }
+  if (!snapshot.supplyStable) reasons.push("Token supply changed during the check. Limit orders stay paused.");
 
   const priceOrders = reasons.length === 0;
   const capReasons = [...reasons];
@@ -201,6 +231,15 @@ function rankedBasePools(address: string, pools: unknown[]): any[] {
   return (pools as any[])
     .filter((pool) => String(pool?.baseToken?.address ?? "").toLowerCase() === a)
     .sort((left, right) => (num(right?.liquidity?.usd) ?? 0) - (num(left?.liquidity?.usd) ?? 0));
+}
+
+async function readTotalSupply(address: Address): Promise<string | null> {
+  try {
+    const value = await baseClient().readContract({ address, abi: erc20Abi, functionName: "totalSupply" });
+    return value.toString();
+  } catch {
+    return null;
+  }
 }
 
 async function quoteUsdPrice(quote: LimitQuoteSymbol): Promise<number | null> {

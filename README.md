@@ -416,13 +416,13 @@ Environment variables (server only unless they start with `NEXT_PUBLIC_`):
 | `LIMIT_ORDERS_SHADOW` | optional | `true` checks routes without sending fills |
 | `LIMIT_ORDERS_CANARY_WALLETS` | optional | Comma-separated wallets allowed to place and fill during a canary |
 | `BASE_RPC_URL` | strongly advised | Private Base RPC with about a day of history (Alchemy does). The public one is rate limited |
-| `CRON_SECRET` | yes | Vercel sends it to `/api/swap/reconcile`, `/api/limit-orders/evaluate`, `/api/limit-orders/coverage` and `/api/portfolio/snapshot` (see `vercel.json`); without it they answer 401 |
+| `CRON_SECRET` | yes | Vercel sends it to `/api/swap/reconcile`, `/api/limit-orders/evaluate`, `/api/limit-orders/coverage`, `/api/limit-orders/metrics`, `/api/limit-orders/dashboard` and `/api/portfolio/snapshot` (see `vercel.json`); without it they answer 401 |
 | `PRIVY_VERIFICATION_KEY` | optional | Privy's verification key, so login tokens are checked without a call to Privy |
 | `PRIVY_WEBHOOK_SECRET` | optional | Signing secret of the Privy webhook (`/api/webhooks/privy`): records key exports and account changes |
 | `NEXT_PUBLIC_SITE_URL` | optional | Public address used in shared PnL card links (default `https://raptorx.trade`); `PNL_SHARE_BASE_URL` overrides it |
 | `BLOCKED_TOKENS` | optional | Token addresses nobody may trade here, comma separated |
 
-Limit orders use the RaptorX embedded wallet. External wallets stay on Market. Fills use a Privy session signer and a fresh 0x route; the server never holds the user key. Pause with `POST /api/limit-orders/pause` and `{ paused, scope }` where scope is `global`, `router`, or `token:<address>`. Metrics are at `/api/limit-orders/metrics`. To roll back fills, set `LIMIT_ORDERS_PAUSED=true` or `LIMIT_ORDERS_ENABLED=false`; cancel stays available.
+Limit orders use the RaptorX embedded wallet. External wallets stay on Market. Fills use a Privy session signer and a fresh 0x route; the server never holds the user key. Pause with `POST /api/limit-orders/pause` and `{ paused, scope }` where scope is `global`, `router`, or `token:<address>`. Metrics are at `/api/limit-orders/metrics`. The monitoring dashboard is `/api/limit-orders/dashboard`. Both need the cron secret. To roll back fills, set `LIMIT_ORDERS_PAUSED=true` or `LIMIT_ORDERS_ENABLED=false`; cancel stays available.
 
 The new database tables are added by `prisma db push` (part of `npm run build`); no existing table changes.
 Tests: `npm test` (unit, no network) and `scripts/e2e/README.md` (end to end, against a throwaway database).

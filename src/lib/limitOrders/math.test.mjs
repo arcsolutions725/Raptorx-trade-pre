@@ -55,3 +55,13 @@ test("an FX move changes the implied cap price", () => {
 test("missing supply never implies a cap price", () => {
   assert.equal(impliedPrice(5_000_000, 0, 1), null);
 });
+
+test("WETH sells keep 18-decimal quote minimums", () => {
+  const min = minOutputRaw(10n ** 18n, 18, 18, "0.5", "sell");
+  assert.equal(min, 5n * 10n ** 17n);
+});
+
+test("tiny prices still round the minimum up", () => {
+  const min = minOutputRaw(1_000_000n, 6, 18, "0.00000001", "buy");
+  assert.equal(min > 0n, true);
+});

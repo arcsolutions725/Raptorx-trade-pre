@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePrivy } from "@privy-io/react-auth";
+import { getAccessToken, usePrivy } from "@privy-io/react-auth";
 import { ArrowRight, ArrowUpFromLine, Check, ChevronDown, Plus, Share, Wallet } from "lucide-react";
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { hrefForScreenerToken } from "@/lib/rexscreenerRoutes";
@@ -67,6 +67,31 @@ export default function PortfolioView() {
   const trading = useTradingWallet();
   const walletsKnown = !!trading.overview || !!trading.error;
   const { data, isLoading, isError, error, refetch, isFetching } = usePortfolio(scope, { enabled: walletsKnown });
+  useEffect(() => {
+    if (!authenticated) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || cancelled) return;
+        const res = await fetch("/api/limit-orders/notices", {
+          headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const payload = (await res.json()) as { notices?: { status: string }[] };
+        if ((payload.notices ?? []).some((item) => item.status === "FILLED")) void refetch();
+      } catch {
+        // Portfolio still refreshes on its normal interval.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 20_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authenticated, refetch]);
   const wallets = data?.wallets ?? NO_WALLETS;
 
   // a wallet linked or unlinked in Privy changes the list: ask again

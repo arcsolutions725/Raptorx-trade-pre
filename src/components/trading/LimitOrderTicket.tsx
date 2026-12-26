@@ -128,6 +128,7 @@ export function LimitOrderTicket({
             const prev = seenStatus.get(order.id);
             if (prev && prev !== order.status && ["FILLED", "PAUSED", "EXPIRED", "CANCELLED", "FAILED"].includes(order.status)) {
               showSuccessNotification(`Limit order ${order.status.toLowerCase()}`, order.lastCheckNote || `${order.side} ${order.target}`, { position: "top-right" });
+              if (order.status === "FILLED") void wallet.refreshBalances();
             }
             seenStatus.set(order.id, order.status);
           }
@@ -422,6 +423,11 @@ export function LimitOrderTicket({
         Combined input {combinedInput ? `${combinedInput} ${side === "buy" ? quote : label}` : "—"}.
         {combinedUsd != null ? ` About $${combinedUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}.` : ""}
       </p>
+      {orders.filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status)).length ? (
+        <p className="rx-help">
+          Open targets: {orders.filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status)).map((order) => `${order.side} ${order.target} ${order.quoteSymbol}`).join(" · ")}
+        </p>
+      ) : null}
 
       {blocked ? <p className="rx-help rx-help--error">{blocked}{preview?.recovery ? ` ${preview.recovery}` : ""}</p> : null}
       {authenticated && wallet.activeAddress && !embeddedWallet ? (
