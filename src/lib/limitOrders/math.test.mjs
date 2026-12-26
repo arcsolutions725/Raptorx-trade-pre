@@ -40,3 +40,18 @@ test("sell floor requires the full quote out", () => {
   const min = minOutputRaw(10_000n * 10n ** 18n, 18, 6, "0.008", "sell");
   assert.equal(min, 80_000_000n);
 });
+
+test("8-decimal tokens keep integer minimums", () => {
+  const min = minOutputRaw(100_000_000n, 6, 8, "0.005", "buy");
+  assert.equal(min, 20_000n * 10n ** 8n);
+});
+
+test("an FX move changes the implied cap price", () => {
+  assert.equal(impliedPrice(5_000_000, 1_000_000_000, 1), "0.005");
+  const moved = impliedPrice(5_000_000, 1_000_000_000, 0.99);
+  assert.ok(moved && Number(moved) > 0.005);
+});
+
+test("missing supply never implies a cap price", () => {
+  assert.equal(impliedPrice(5_000_000, 0, 1), null);
+});

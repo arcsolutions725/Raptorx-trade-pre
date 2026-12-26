@@ -31,7 +31,7 @@ import TokenTradesPanel from "../../tokenchart/TokenTradesPanel";
 import { ChartFrameMenu } from "../../tokenchart/ChartFrameMenu";
 import { useQuery } from "@tanstack/react-query";
 import copy from "copy-to-clipboard";
-import { usePrivy } from "@privy-io/react-auth";
+import { getAccessToken, usePrivy } from "@privy-io/react-auth";
 import type { TrendingToken } from "@/hooks/useTrendingTokens";
 import {
   useReportGenStatus,
@@ -371,6 +371,43 @@ export default function DexscreenerView({
 
   // Auth + generate (generation hook lives in TrendingTableContent)
   const { authenticated, ready, login } = usePrivy();
+  const [limitMarkers, setLimitMarkers] = useState<{ price: number; label: string }[]>([]);
+  useEffect(() => {
+    if (!authenticated || !tokenAddress) {
+      setLimitMarkers([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const [ordersRes, usdcPreview, wethPreview] = await Promise.all([
+          fetch(`/api/limit-orders?token=${tokenAddress}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
+          fetch(`/api/limit-orders/preview?token=${tokenAddress}&quote=USDC&mode=price`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
+          fetch(`/api/limit-orders/preview?token=${tokenAddress}&quote=WETH&mode=price`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
+        ]);
+        if (!ordersRes.ok || cancelled) return;
+        const orders = (await ordersRes.json()) as { orders?: { status: string; side: string; priceGuard: string; quoteSymbol: string }[] };
+        const usdc = usdcPreview.ok ? ((await usdcPreview.json()) as { snapshot?: { quoteUsd?: number | null } }) : null;
+        const weth = wethPreview.ok ? ((await wethPreview.json()) as { snapshot?: { quoteUsd?: number | null } }) : null;
+        const markers = (orders.orders ?? [])
+          .filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status))
+          .map((order) => {
+            const guard = Number(order.priceGuard);
+            const quoteUsd = order.quoteSymbol === "WETH" ? weth?.snapshot?.quoteUsd : usdc?.snapshot?.quoteUsd;
+            return { price: quoteUsd ? guard * quoteUsd : NaN, label: `${order.side} ${order.priceGuard}` };
+          })
+          .filter((marker) => Number.isFinite(marker.price) && marker.price > 0);
+        if (!cancelled) setLimitMarkers(markers);
+      } catch {
+        if (!cancelled) setLimitMarkers([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, tokenAddress]);
 
   // 🔁 Shared generation status (persists if we came from Table mid-flight)
   const { isGenerating, startedAt } = useReportGenStatus(tokenAddress);
@@ -731,6 +768,7 @@ export default function DexscreenerView({
                 label={`${displaySymbol} price, ${frame.name} candles`}
                 seconds={frame.id === "1s"}
                 fit={frame.id === "ALL"}
+                markers={limitMarkers}
               />
             )}
           </div>

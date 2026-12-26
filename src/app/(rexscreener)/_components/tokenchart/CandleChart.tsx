@@ -40,12 +40,14 @@ type Props = {
   seconds?: boolean;
   /** show the whole history on one screen */
   fit?: boolean;
+  /** open limit-order prices in USD */
+  markers?: { price: number; label: string }[];
 };
 
 /** Widest bar when there are only a few candles (months of a young coin). */
 const MAX_BAR = 26;
 
-export default function CandleChart({ candles, label, seconds = false, fit = false }: Props) {
+export default function CandleChart({ candles, label, seconds = false, fit = false, markers = [] }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -161,6 +163,26 @@ export default function CandleChart({ candles, label, seconds = false, fit = fal
     latestRef.current = { o: lc.o, h: lc.h, l: lc.l, c: lc.c };
     setLegend((cur) => cur ?? latestRef.current);
   }, [candles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const lines = markers
+      .filter((marker) => Number.isFinite(marker.price) && marker.price > 0)
+      .map((marker) =>
+        series.createPriceLine({
+          price: marker.price,
+          color: "#E8C872",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: marker.label,
+        }),
+      );
+    return () => {
+      for (const line of lines) series.removePriceLine(line);
+    };
+  }, [markers]);
 
   const shown = legend;
   const tone = shown && shown.c >= shown.o ? UP : DOWN;

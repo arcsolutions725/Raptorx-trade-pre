@@ -2,9 +2,11 @@ import { BASE_CHAIN_ID, type Address, type Hex } from "@/lib/contracts/trading";
 
 export const LIMIT_ORDER_DOMAIN = {
   name: "RaptorX Limit Orders",
-  version: "1",
+  version: "2",
   chainId: BASE_CHAIN_ID,
 } as const;
+
+export const LIMIT_ORDER_EXECUTOR = "raptorx-limit-executor";
 
 export const LIMIT_ORDER_TYPES = {
   LimitOrder: [
@@ -18,6 +20,9 @@ export const LIMIT_ORDER_TYPES = {
     { name: "target", type: "string" },
     { name: "priceGuard", type: "string" },
     { name: "minOutRaw", type: "uint256" },
+    { name: "recipient", type: "address" },
+    { name: "feeCeilingBps", type: "uint256" },
+    { name: "executor", type: "string" },
     { name: "expiry", type: "uint256" },
     { name: "nonce", type: "uint256" },
   ],
@@ -34,6 +39,9 @@ export interface LimitOrderMessage {
   target: string;
   priceGuard: string;
   minOutRaw: string;
+  recipient: Address;
+  feeCeilingBps: string;
+  executor: string;
   expiry: string;
   nonce: string;
 }
@@ -48,6 +56,7 @@ export function limitOrderTypedData(message: LimitOrderMessage) {
       chainId: BigInt(message.chainId),
       inputRaw: BigInt(message.inputRaw),
       minOutRaw: BigInt(message.minOutRaw),
+      feeCeilingBps: BigInt(message.feeCeilingBps),
       expiry: BigInt(message.expiry),
       nonce: BigInt(message.nonce),
     },

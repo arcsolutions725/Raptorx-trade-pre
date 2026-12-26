@@ -14,6 +14,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/limit-orders/coverage",
+      "schedule": "15 * * * *"
+    },
+    {
       "path": "/api/portfolio/snapshot",
       "schedule": "5 * * * *"
     }

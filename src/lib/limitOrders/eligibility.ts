@@ -10,7 +10,7 @@ import {
   findPayToken,
   type Address,
 } from "@/lib/contracts/trading";
-import { readTokenMeta } from "@/lib/trading/chain";
+import { baseClient, readTokenMeta } from "@/lib/trading/chain";
 import { isBlockedToken } from "@/lib/trading/risk";
 import { impliedPrice, type LimitMode, type LimitQuoteSymbol } from "./math";
 
@@ -32,6 +32,9 @@ export interface LimitMarketSnapshot {
   source: string;
   observedAt: string;
   pairAddress: string | null;
+  blockNumber: string | null;
+  secondPriceUsd: number | null;
+  supplyDefinition: string;
 }
 
 export interface LimitEligibility {
@@ -43,6 +46,7 @@ export interface LimitEligibility {
 }
 
 const MIN_LIQUIDITY_USD = 10_000;
+const MAX_PRICE_DIVERGENCE = 0.08;
 const QUOTE: Record<LimitQuoteSymbol, Address> = {
   USDC: USDC_BASE_ADDRESS,
   WETH: WETH_BASE_ADDRESS,
@@ -73,18 +77,28 @@ export async function loadLimitSnapshot(
     source: "dexscreener",
     observedAt,
     pairAddress: null,
+    blockNumber: null,
+    secondPriceUsd: null,
+    supplyDefinition: "circulating",
   };
   if (!/^0x[a-fA-F0-9]{40}$/.test(tokenAddress)) return empty;
 
   const address = getAddress(tokenAddress);
-  const [meta, pools, quoteUsd] = await Promise.all([
+  const [meta, pools, quoteUsd, blockNumber] = await Promise.all([
     readTokenMeta(address).catch(() => null),
     fetchBasePools(address),
     quoteUsdPrice(quote),
+    baseClient()
+      .getBlockNumber()
+      .then((n) => n.toString())
+      .catch(() => null),
   ]);
 
-  const best = deepestBasePool(address, pools);
+  const ranked = rankedBasePools(address, pools);
+  const best = ranked[0] ?? null;
+  const second = ranked[1] ?? null;
   const priceUsd = num(best?.priceUsd);
+  const secondPriceUsd = num(second?.priceUsd);
   const circulatingMarketCap = num(best?.marketCap);
   const fdv = num(best?.fdv);
   const liquidityUsd = num(best?.liquidity?.usd);
@@ -106,6 +120,8 @@ export async function loadLimitSnapshot(
     liquidityUsd,
     valuation: circulatingMarketCap ? "circulating" : fdv ? "fdv" : "missing",
     pairAddress: typeof best?.pairAddress === "string" ? best.pairAddress : null,
+    blockNumber,
+    secondPriceUsd,
   };
 }
 
@@ -118,10 +134,16 @@ export function assessLimitEligibility(
   if (snapshot.tokenDecimals == null) reasons.push("The contract is not a readable Base token.");
   if (findPayToken(snapshot.tokenAddress)) reasons.push("ETH, WETH and USDC are quote assets, not limit-order tokens.");
   if (isBlockedToken(snapshot.tokenAddress)) reasons.push("Trading this token is blocked.");
-  if (snapshot.priceUsd == null || snapshot.priceQuote == null) reasons.push("No reliable token price is available.");
+  if (snapshot.priceUsd == null || snapshot.priceQuote == null || snapshot.quoteUsd == null) {
+    reasons.push("No reliable token price is available.");
+  }
   if (snapshot.liquidityUsd == null || snapshot.liquidityUsd < MIN_LIQUIDITY_USD) {
     reasons.push("The deepest pool is too thin for a limit order.");
   }
+  if (pricesDiverge(snapshot.priceUsd, snapshot.secondPriceUsd)) {
+    reasons.push("Independent pool prices disagree. Limit orders stay paused until they agree.");
+  }
+  if (!snapshot.blockNumber) reasons.push("The latest Base block could not be read.");
 
   const priceOrders = reasons.length === 0;
   const capReasons = [...reasons];
@@ -148,6 +170,17 @@ export function reviewGuard(snapshot: LimitMarketSnapshot, targetCap: number): s
   return impliedPrice(targetCap, snapshot.circulatingSupply, snapshot.quoteUsd);
 }
 
+export function liveCapUsd(snapshot: LimitMarketSnapshot): number | null {
+  if (snapshot.priceUsd == null || snapshot.quoteUsd == null || snapshot.circulatingSupply == null) return null;
+  const cap = snapshot.priceUsd * snapshot.circulatingSupply;
+  return Number.isFinite(cap) && cap > 0 ? cap : snapshot.circulatingMarketCap;
+}
+
+function pricesDiverge(a: number | null, b: number | null): boolean {
+  if (a == null || b == null || a <= 0 || b <= 0) return false;
+  return Math.abs(a - b) / Math.max(a, b) > MAX_PRICE_DIVERGENCE;
+}
+
 async function fetchBasePools(address: string): Promise<unknown[]> {
   try {
     const res = await fetch(`https://api.dexscreener.com/token-pairs/v1/base/${address}`, {
@@ -163,25 +196,17 @@ async function fetchBasePools(address: string): Promise<unknown[]> {
   }
 }
 
-function deepestBasePool(address: string, pools: unknown[]): any {
+function rankedBasePools(address: string, pools: unknown[]): any[] {
   const a = address.toLowerCase();
-  let best: any = null;
-  let bestLiq = -1;
-  for (const pool of pools as any[]) {
-    if (String(pool?.baseToken?.address ?? "").toLowerCase() !== a) continue;
-    const liq = num(pool?.liquidity?.usd) ?? 0;
-    if (liq > bestLiq) {
-      best = pool;
-      bestLiq = liq;
-    }
-  }
-  return best;
+  return (pools as any[])
+    .filter((pool) => String(pool?.baseToken?.address ?? "").toLowerCase() === a)
+    .sort((left, right) => (num(right?.liquidity?.usd) ?? 0) - (num(left?.liquidity?.usd) ?? 0));
 }
 
 async function quoteUsdPrice(quote: LimitQuoteSymbol): Promise<number | null> {
-  if (quote === "USDC") return 1;
-  const pools = await fetchBasePools(WETH_BASE_ADDRESS);
-  const best = deepestBasePool(WETH_BASE_ADDRESS, pools);
+  const address = quote === "USDC" ? USDC_BASE_ADDRESS : WETH_BASE_ADDRESS;
+  const pools = await fetchBasePools(address);
+  const best = rankedBasePools(address, pools)[0];
   return num(best?.priceUsd);
 }
 

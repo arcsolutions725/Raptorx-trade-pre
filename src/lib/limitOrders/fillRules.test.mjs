@@ -46,6 +46,19 @@ test("a live sell floor raises the required quote out", () => {
   assert.equal(need.minOut, 90_000_000n);
 });
 
+test("an 8-decimal one-unit shortfall fails", () => {
+  const need = requiredMinOut({
+    side: "buy",
+    inputRaw: 100_000_000n,
+    inputDecimals: 6,
+    outputDecimals: 8,
+    signedGuard: "0.005",
+    signedMinOut: 20_000n * 10n ** 8n,
+    liveGuard: null,
+  });
+  assert.equal(routeMeetsLimit(need.minOut - 1n, need.minOut), false);
+});
+
 test("open orders cannot reserve more than the wallet holds", () => {
   assert.equal(reservedCovers(300n, 200n, 100n), true);
   assert.equal(reservedCovers(300n, 200n, 101n), false);

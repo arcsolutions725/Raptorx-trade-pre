@@ -682,16 +682,27 @@ model LimitOrder {
   expiryAt              DateTime
   nonce                 String
   signature             String
+  recipient             String?
+  feeCeilingBps         Int              @default(0)
+  executor              String?
   status                LimitOrderStatus @default(OPEN)
   statusReason          String?
   lastCheckAt           DateTime?
   lastCheckNote         String?
   cancelledAt           DateTime?
   replaceOfId           String?
+  cancelRequested       Boolean          @default(false)
+  revision              Int              @default(1)
+  leaseUntil            DateTime?
+  leaseOwner            String?
+  requiredMinOutRaw     String?
   fillTxHash            String?          @unique
   fillTokenRaw          String?
   fillQuoteRaw          String?
   fillFeeRaw            String?
+  fillGasWei            String?
+  fillAvgPrice          String?
+  fillBlockNumber       String?
   submittedAt           DateTime?
   filledAt              DateTime?
   createdAt             DateTime         @default(now())
@@ -714,6 +725,10 @@ model LimitOrderAttempt {
   circulatingMarketCap  Float?
   circulatingSupply     Float?
   quoteUsd              Float?
+  source                String?
+  sourceAgeMs           Int?
+  blockNumber           String?
+  supplyDefinition      String?
   decision              String
   createdAt             DateTime   @default(now())
 
@@ -721,7 +736,8 @@ model LimitOrderAttempt {
   @@map("limit_order_attempts")
 }
 
-/// Global limit-order pause. Cancellation stays available while paused.
+/// Limit-order pause. id is "global", "router", or "token:<address>".
+/// Cancellation stays available while paused.
 model LimitOrderControl {
   id        String   @id
   paused    Boolean  @default(false)
@@ -729,4 +745,18 @@ model LimitOrderControl {
   updatedAt DateTime @updatedAt
 
   @@map("limit_order_control")
+}
+
+/// In-app notice for a fill, pause, expiry, cancel, or terminal failure.
+model LimitOrderNotice {
+  id        String   @id @default(cuid())
+  userId    String
+  orderId   String
+  status    String
+  message   String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("limit_order_notices")
 }

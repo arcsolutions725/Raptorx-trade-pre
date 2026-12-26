@@ -16,6 +16,9 @@ const levelSchema = z.object({
   target: z.string().min(1).max(40),
   priceGuard: z.string().min(1).max(40),
   minOutRaw: z.string().regex(/^[1-9][0-9]{0,77}$/),
+  recipient: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  feeCeilingBps: z.string().regex(/^[0-9]{1,3}$/),
+  executor: z.string().min(1).max(80),
   expiry: z.enum(["1h", "24h", "7d", "30d"]),
   expiryUnix: z.string().regex(/^[1-9][0-9]{0,12}$/),
   nonce: z.string().regex(/^[1-9][0-9]{0,77}$/),
@@ -32,8 +35,15 @@ export async function GET(request: Request) {
   return handle(async () => {
     const { user } = await requireUser(request);
     rateLimit(`limit-list:${user.id}`, 60, 60_000);
-    const token = new URL(request.url).searchParams.get("token") ?? undefined;
-    return privateJson(await listLimitOrders(user.id, token || undefined));
+    const url = new URL(request.url);
+    return privateJson(
+      await listLimitOrders(user.id, {
+        tokenAddress: url.searchParams.get("token") || undefined,
+        side: url.searchParams.get("side") || undefined,
+        status: url.searchParams.get("status") || undefined,
+        history: url.searchParams.get("history") === "1",
+      }),
+    );
   });
 }
 

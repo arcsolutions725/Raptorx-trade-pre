@@ -12,7 +12,7 @@ import { base } from "viem/chains";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { BASE_CHAIN_ID, type Address } from "@/lib/contracts/trading";
 import { expiryMs, minOutputRaw, parseCapInput, parsePositiveDecimal, priceEligible, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
-import { limitOrderTypedData } from "@/lib/limitOrders/typedData";
+import { LIMIT_ORDER_EXECUTOR, limitOrderTypedData } from "@/lib/limitOrders/typedData";
 import { USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
 import { showSuccessNotification } from "@/components/ui/notification";
 import { shortAddress } from "./tradeUi";
@@ -31,6 +31,8 @@ interface Preview {
   capOrders: boolean;
   reasons: string[];
   recovery: string | null;
+  feeBps: number;
+  executor: string;
   snapshot: {
     tokenSymbol: string | null;
     tokenDecimals: number | null;
@@ -45,6 +47,8 @@ interface Preview {
 
 interface OpenOrder {
   id: string;
+  tokenAddress: string;
+  tokenSymbol: string;
   side: string;
   mode: string;
   quoteSymbol: string;
@@ -54,12 +58,17 @@ interface OpenOrder {
   statusReason: string | null;
   lastCheckNote: string | null;
   expiryAt: string;
+  remainingMs: number;
   inputRaw: string;
   fillTxHash: string | null;
   fillTokenRaw: string | null;
   fillQuoteRaw: string | null;
+  fillFeeRaw: string | null;
+  fillGasWei: string | null;
+  fillAvgPrice: string | null;
   filledAt: string | null;
   tokenDecimals: number | null;
+  cancelRequested: boolean;
 }
 
 export function LimitOrderTicket({
@@ -87,6 +96,10 @@ export function LimitOrderTicket({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [book, setBook] = useState<"open" | "history">("open");
+  const [scope, setScope] = useState<"token" | "wallet">("token");
+  const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const tokenDecimals = preview?.snapshot.tokenDecimals ?? null;
   const quoteDecimals = quote === "USDC" ? 6 : 18;
@@ -102,10 +115,15 @@ export function LimitOrderTicket({
       .catch((err: Error) => {
         if (!cancelled) setError(err.message);
       });
-    const loadOrders = () =>
-      api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?token=${address}`)
+    const loadOrders = () => {
+      const params = new URLSearchParams();
+      if (scope === "token" && address) params.set("token", address);
+      if (sideFilter !== "all") params.set("side", sideFilter);
+      if (book === "history") params.set("history", "1");
+      return api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?${params.toString()}`)
         .then((data) => {
           if (cancelled) return;
+          const visible = book === "open" ? data.orders.filter((order) => !["FILLED", "EXPIRED", "CANCELLED", "FAILED"].includes(order.status)) : data.orders;
           for (const order of data.orders) {
             const prev = seenStatus.get(order.id);
             if (prev && prev !== order.status && ["FILLED", "PAUSED", "EXPIRED", "CANCELLED", "FAILED"].includes(order.status)) {
@@ -113,16 +131,17 @@ export function LimitOrderTicket({
             }
             seenStatus.set(order.id, order.status);
           }
-          setOrders(data.orders);
+          setOrders(visible);
         })
         .catch(() => undefined);
+    };
     void loadOrders();
     const timer = window.setInterval(() => void loadOrders(), 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [address, authenticated, quote, mode]);
+  }, [address, authenticated, quote, mode, book, scope, sideFilter]);
 
   const blocked = !address
     ? "Pick a Base token to place a limit order."
@@ -135,6 +154,13 @@ export function LimitOrderTicket({
   const rows = useMemo(() => {
     return levels.map((level) => reviewLevel(level, { side, mode, quote, tokenDecimals, quoteDecimals, preview }));
   }, [levels, side, mode, quote, tokenDecimals, quoteDecimals, preview]);
+
+  const combinedInput = rows.reduce((sum, row) => sum + (row.ok && row.inputRaw ? Number(formatUnits(BigInt(row.inputRaw), side === "buy" ? quoteDecimals : tokenDecimals ?? 18)) : 0), 0);
+  const combinedUsd = preview?.snapshot.quoteUsd && preview.snapshot.priceUsd
+    ? side === "buy"
+      ? combinedInput * preview.snapshot.quoteUsd
+      : combinedInput * preview.snapshot.priceUsd
+    : null;
 
   const embedded = wallets.find((item) => item.address?.toLowerCase() === wallet.activeAddress?.toLowerCase());
   const embeddedWallet = !!embedded && String(embedded.walletClientType || "").startsWith("privy");
@@ -163,6 +189,7 @@ export function LimitOrderTicket({
       if (!provider) throw new Error("Wallet not available. Reconnect and try again.");
       const client = createWalletClient({ account, chain: base, transport: custom(provider) });
       const signed = [];
+      const feeCeilingBps = String(preview?.feeBps ?? 0);
       for (let i = 0; i < levels.length; i++) {
         const row = rows[i];
         if (!row.ok || !row.inputRaw || !row.guard || !row.minOutRaw || !row.target) throw new Error("Review each level again.");
@@ -179,6 +206,9 @@ export function LimitOrderTicket({
           target: row.target,
           priceGuard: row.guard,
           minOutRaw: row.minOutRaw,
+          recipient: account,
+          feeCeilingBps,
+          executor: preview?.executor || LIMIT_ORDER_EXECUTOR,
           expiry: expiryUnix,
           nonce,
         });
@@ -191,13 +221,16 @@ export function LimitOrderTicket({
           target: row.target,
           priceGuard: row.guard,
           minOutRaw: row.minOutRaw,
+          recipient: account,
+          feeCeilingBps,
+          executor: preview?.executor || LIMIT_ORDER_EXECUTOR,
           expiry: levels[i].expiry,
           expiryUnix,
           nonce,
           signature,
         });
       }
-      const created = await api<{ orders: OpenOrder[] }>("POST", "/api/limit-orders", {
+      const created = await api<{ orders: OpenOrder[]; failed?: { index: number; error: string }[] }>("POST", "/api/limit-orders", {
         tokenAddress: address,
         idempotencyKey: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         levels: signed,
@@ -205,7 +238,12 @@ export function LimitOrderTicket({
       setOrders((prev) => [...created.orders, ...prev]);
       setReview(false);
       setConfirmed(false);
-      setNotice(`${created.orders.length} limit ${created.orders.length === 1 ? "order" : "orders"} opened.`);
+      const failed = created.failed ?? [];
+      setNotice(
+        failed.length
+          ? `${created.orders.length} ${created.orders.length === 1 ? "level" : "levels"} opened. ${failed.map((item) => `Level ${item.index + 1}: ${item.error}`).join(" ")}`
+          : `${created.orders.length} limit ${created.orders.length === 1 ? "order" : "orders"} opened.`,
+      );
       void wallet.refreshBalances();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not place the order.");
@@ -220,7 +258,7 @@ export function LimitOrderTicket({
     try {
       const updated = await api<OpenOrder>("POST", `/api/limit-orders/${id}/cancel`);
       setOrders((prev) => prev.map((order) => (order.id === id ? { ...order, ...updated } : order)));
-      return true;
+      return updated.status === "CANCELLED";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel the order.");
       return false;
@@ -233,9 +271,11 @@ export function LimitOrderTicket({
     setBusy(true);
     setError(null);
     try {
-      await api<{ cancelled: number }>("DELETE", `/api/limit-orders?token=${address ?? ""}`);
-      const data = await api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?token=${address ?? ""}`);
-      setOrders(data.orders);
+      await api<{ cancelled: number }>("DELETE", `/api/limit-orders${scope === "token" && address ? `?token=${address}` : ""}`);
+      const params = new URLSearchParams();
+      if (scope === "token" && address) params.set("token", address);
+      const data = await api<{ orders: OpenOrder[] }>("GET", `/api/limit-orders?${params.toString()}`);
+      setOrders(data.orders.filter((order) => !["FILLED", "EXPIRED", "CANCELLED", "FAILED"].includes(order.status)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel the orders.");
     } finally {
@@ -288,11 +328,28 @@ export function LimitOrderTicket({
         <div className="rx-well swap__send" key={level.id}>
           <div className="swap__send-head">
             <span className="rx-eyebrow">Level {index + 1}</span>
-            {levels.length > 1 ? (
-              <button type="button" className="rx-chip" onClick={() => setLevels((prev) => prev.filter((item) => item.id !== level.id))}>
-                Remove
+            <span className="swap__tools">
+              <button
+                type="button"
+                className="rx-chip"
+                onClick={() =>
+                  setLevels((prev) => {
+                    if (prev.length >= 8) return prev;
+                    const copy = { ...level, id: String(Date.now()) };
+                    const next = [...prev];
+                    next.splice(index + 1, 0, copy);
+                    return next;
+                  })
+                }
+              >
+                Duplicate
               </button>
-            ) : null}
+              {levels.length > 1 ? (
+                <button type="button" className="rx-chip" onClick={() => setLevels((prev) => prev.filter((item) => item.id !== level.id))}>
+                  Remove
+                </button>
+              ) : null}
+            </span>
           </div>
           <label className="rx-small" htmlFor={`limit-target-${level.id}`}>
             {mode === "cap" ? "Target cap" : `Target price in ${quote}`}
@@ -361,6 +418,11 @@ export function LimitOrderTicket({
         </button>
       </div>
 
+      <p className="rx-help">
+        Combined input {combinedInput ? `${combinedInput} ${side === "buy" ? quote : label}` : "—"}.
+        {combinedUsd != null ? ` About $${combinedUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}.` : ""}
+      </p>
+
       {blocked ? <p className="rx-help rx-help--error">{blocked}{preview?.recovery ? ` ${preview.recovery}` : ""}</p> : null}
       {authenticated && wallet.activeAddress && !embeddedWallet ? (
         <p className="rx-help rx-help--error">Limit orders need the RaptorX embedded wallet. This wallet can still use Market.</p>
@@ -403,10 +465,15 @@ export function LimitOrderTicket({
           <span className="rx-eyebrow">Review</span>
           {rows.map((row, index) => (
             <p className="rx-small" key={levels[index].id}>
-              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Guard {row.guard}. At least {row.minLabel}. Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone}). You pay network gas. The market-swap fee applies if one is configured. Cancel stops new fills and costs no extra fee.
+              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Guard {row.guard} {quote}. At least {row.minLabel}.
+              {row.usdLabel ? ` ${row.usdLabel}.` : ""} Estimated trading fee {preview?.feeBps ?? 0} bps.
+              Approval is the exact {side === "buy" ? quote : label} amount if needed. You pay network gas.
+              Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+              Cancel stops new fills and costs no extra fee.
               {row.immediate ? " This level can fill immediately." : ""}
             </p>
           ))}
+          <p className="rx-small">Combined reserved input {combinedInput} {side === "buy" ? quote : label}.</p>
           <label className="swap__accept">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             I reviewed these limits and want to sign each level.
@@ -438,66 +505,95 @@ export function LimitOrderTicket({
       {error ? <p className="rx-help rx-help--error">{error}</p> : null}
       {notice ? <p className="rx-help">{notice}</p> : null}
 
-      {orders.length ? (
-        <div className="rx-well swap__recv">
-          <span className="rx-eyebrow">Orders</span>
+      <div className="rx-well swap__recv">
+        <span className="rx-eyebrow">Orders</span>
+        <div className="swap__slip">
+          {(["open", "history"] as const).map((value) => (
+            <button key={value} type="button" className={`rx-chip${book === value ? " is-active" : ""}`} onClick={() => setBook(value)}>
+              {value === "open" ? "Open" : "History"}
+            </button>
+          ))}
+          {(["token", "wallet"] as const).map((value) => (
+            <button key={value} type="button" className={`rx-chip${scope === value ? " is-active" : ""}`} onClick={() => setScope(value)}>
+              {value === "token" ? "This token" : "Wallet"}
+            </button>
+          ))}
+          {(["all", "buy", "sell"] as const).map((value) => (
+            <button key={value} type="button" className={`rx-chip${sideFilter === value ? " is-active" : ""}`} onClick={() => setSideFilter(value)}>
+              {value === "all" ? "All sides" : value === "buy" ? "Buys" : "Sells"}
+            </button>
+          ))}
+        </div>
+        {book === "open" ? (
           <button type="button" className="rx-chip" disabled={busy} onClick={() => void cancelAll()}>
             Cancel all
           </button>
-          {orders.map((order) => (
-            <div key={order.id} className="swap__facts">
-              <div>
-                <dt>
-                  {order.side} {order.mode} {order.target} {order.quoteSymbol}
-                </dt>
-                <dd>
-                  {order.status}
-                  {order.lastCheckNote ? ` · ${order.lastCheckNote}` : ""}
-                  {order.statusReason && order.statusReason !== order.lastCheckNote ? ` · ${order.statusReason}` : ""}
-                  {fillLabel(order)}
-                </dd>
-              </div>
-              {order.fillTxHash ? (
-                <a className="swap__link" href={`https://basescan.org/tx/${order.fillTxHash}`} target="_blank" rel="noopener noreferrer">
-                  BaseScan
-                </a>
-              ) : null}
-              {order.status === "OPEN" || order.status === "PAUSED" || order.status === "CHECKING" ? (
-                <>
-                  <button type="button" className="rx-chip" disabled={busy} onClick={() => void cancel(order.id)}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="rx-chip"
-                    disabled={busy}
-                    onClick={() => {
-                      void cancel(order.id).then((ok) => {
-                        if (!ok) return;
-                        const decimals = order.side === "buy" ? (order.quoteSymbol === "WETH" ? 18 : 6) : order.tokenDecimals;
-                        setSide(order.side === "sell" ? "sell" : "buy");
-                        setMode(order.mode === "cap" ? "cap" : "price");
-                        setQuote(order.quoteSymbol === "WETH" ? "WETH" : "USDC");
-                        setLevels([{
-                          id: String(Date.now()),
-                          target: order.target,
-                          amount: decimals != null ? formatUnits(BigInt(order.inputRaw), decimals) : "",
-                          expiry: "24h",
-                        }]);
-                        setReview(false);
-                        setConfirmed(false);
-                        setNotice("Previous order cancelled. Review the replacement before signing.");
-                      });
-                    }}
-                  >
-                    Replace
-                  </button>
-                </>
-              ) : null}
+        ) : null}
+        {orders.length ? orders.map((order) => (
+          <div key={order.id} className="swap__facts">
+            <div>
+              <dt>
+                {order.tokenSymbol} {order.side} {order.mode} {order.target} {order.quoteSymbol}
+              </dt>
+              <dd>
+                {order.cancelRequested ? "Cancel pending" : order.status}
+                {` · ${remainingLabel(order.remainingMs)} left`}
+                {order.lastCheckNote ? ` · ${order.lastCheckNote}` : ""}
+                {order.statusReason && order.statusReason !== order.lastCheckNote ? ` · ${order.statusReason}` : ""}
+                {fillLabel(order)}
+              </dd>
             </div>
-          ))}
-        </div>
-      ) : null}
+            {order.status === "FILLED" ? (
+              <button type="button" className="rx-chip" onClick={() => setExpanded((cur) => (cur === order.id ? null : order.id))}>
+                {expanded === order.id ? "Hide fill" : "Fill details"}
+              </button>
+            ) : null}
+            {expanded === order.id ? (
+              <p className="rx-small">
+                Average price {order.fillAvgPrice || "—"}. Fee {order.fillFeeRaw || "0"}. Gas {order.fillGasWei ? `${formatUnits(BigInt(order.fillGasWei), 18)} ETH` : "—"}.
+                {order.filledAt ? ` Filled ${new Date(order.filledAt).toLocaleString()}.` : ""}
+              </p>
+            ) : null}
+            {order.fillTxHash ? (
+              <a className="swap__link" href={`https://basescan.org/tx/${order.fillTxHash}`} target="_blank" rel="noopener noreferrer">
+                BaseScan
+              </a>
+            ) : null}
+            {order.status === "OPEN" || order.status === "PAUSED" || order.status === "CHECKING" ? (
+              <>
+                <button type="button" className="rx-chip" disabled={busy} onClick={() => void cancel(order.id)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="rx-chip"
+                  disabled={busy}
+                  onClick={() => {
+                    void api<{ replaced: OpenOrder }>("POST", `/api/limit-orders/${order.id}/replace`).then((data) => {
+                      const replaced = data.replaced;
+                      const decimals = replaced.side === "buy" ? (replaced.quoteSymbol === "WETH" ? 18 : 6) : replaced.tokenDecimals;
+                      setSide(replaced.side === "sell" ? "sell" : "buy");
+                      setMode(replaced.mode === "cap" ? "cap" : "price");
+                      setQuote(replaced.quoteSymbol === "WETH" ? "WETH" : "USDC");
+                      setLevels([{
+                        id: String(Date.now()),
+                        target: replaced.target,
+                        amount: decimals != null ? formatUnits(BigInt(replaced.inputRaw), decimals) : "",
+                        expiry: "24h",
+                      }]);
+                      setReview(false);
+                      setConfirmed(false);
+                      setNotice("Previous order cancelled. Review the replacement before signing.");
+                    }).catch((err: Error) => setError(err.message));
+                  }}
+                >
+                  Replace
+                </button>
+              </>
+            ) : null}
+          </div>
+        )) : <p className="rx-help">{book === "open" ? "No open orders." : "No history yet."}</p>}
+      </div>
     </div>
   );
 }
@@ -513,7 +609,7 @@ function reviewLevel(
     preview: Preview | null;
   },
 ) {
-  const fail = (note: string) => ({ ok: false as const, note, inputRaw: null, guard: null, minOutRaw: null, target: null, amountLabel: "", minLabel: "", immediate: false });
+  const fail = (note: string) => ({ ok: false as const, note, inputRaw: null, guard: null, minOutRaw: null, target: null, amountLabel: "", minLabel: "", usdLabel: "", immediate: false });
   if (ctx.tokenDecimals == null || !ctx.preview) return fail("Waiting for token details.");
   const priceTarget = ctx.mode === "price" ? parsePositiveDecimal(level.target) : null;
   const targetNum = ctx.mode === "cap" ? parseCapInput(level.target) : Number(priceTarget);
@@ -539,19 +635,28 @@ function reviewLevel(
     guard,
     ctx.side,
   );
+  const unitUsd = ctx.preview.snapshot.priceUsd;
+  const quoteUsd = ctx.preview.snapshot.quoteUsd;
+  const usdLabel =
+    ctx.side === "buy" && quoteUsd
+      ? `About $${(Number(level.amount) * quoteUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+      : ctx.side === "sell" && unitUsd
+        ? `About $${(Number(level.amount) * unitUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+        : "";
   const distance =
     ctx.mode === "price" && ctx.preview.snapshot.priceQuote
-      ? `${(((Number(guard) - ctx.preview.snapshot.priceQuote) / ctx.preview.snapshot.priceQuote) * 100).toFixed(2)}% from the current price`
-      : `Guard ${guard} ${ctx.quote}`;
+      ? `${(((Number(guard) - ctx.preview.snapshot.priceQuote) / ctx.preview.snapshot.priceQuote) * 100).toFixed(2)}% from the current price · ${guard} ${ctx.quote}`
+      : `Implied price ${guard} ${ctx.quote}${ctx.mode === "cap" && ctx.preview.snapshot.circulatingSupply ? ` at ${Math.round(ctx.preview.snapshot.circulatingSupply).toLocaleString("en-US")} circulating tokens` : ""}`;
   return {
     ok: true as const,
-    note: distance,
+    note: `${distance}${usdLabel ? ` · ${usdLabel}` : ""}`,
     inputRaw: inputRaw.toString(),
     guard,
     minOutRaw: minOut.toString(),
     target: ctx.mode === "cap" ? String(targetNum) : priceTarget ?? String(targetNum),
     amountLabel: `${level.amount} ${ctx.side === "buy" ? ctx.quote : "tokens"}`,
     minLabel: `${formatUnits(minOut, ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals)} ${ctx.side === "buy" ? "tokens" : ctx.quote}`,
+    usdLabel,
     immediate:
       ctx.mode === "price" && ctx.preview.snapshot.priceQuote != null
         ? priceEligible(ctx.side, String(ctx.preview.snapshot.priceQuote), guard)
@@ -570,6 +675,15 @@ function fillLabel(order: OpenOrder): string {
   const token = tokenDecimals != null ? formatUnits(BigInt(order.fillTokenRaw), tokenDecimals) : order.fillTokenRaw;
   const quote = formatUnits(BigInt(order.fillQuoteRaw), quoteDecimals);
   return ` · ${token} tokens / ${quote} ${order.quoteSymbol}`;
+}
+
+function remainingLabel(ms: number): string {
+  if (ms <= 0) return "0m";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
 }
 
 async function api<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {

@@ -26,7 +26,15 @@ import {
   type LimitMode,
   type LimitSide,
 } from "./math";
-import { isSignature, limitOrderTypedData, type LimitOrderMessage } from "./typedData";
+import { encryptSignature } from "./crypto";
+import { currentFeeBps, limitOrdersEnabled, walletInCanary } from "./flags";
+import { recordLimitNotice } from "./notices";
+import {
+  LIMIT_ORDER_EXECUTOR,
+  isSignature,
+  limitOrderTypedData,
+  type LimitOrderMessage,
+} from "./typedData";
 
 export const LIMIT_EXPIRIES = ["1h", "24h", "7d", "30d"] as const;
 export type LimitExpiry = (typeof LIMIT_EXPIRIES)[number];
@@ -39,6 +47,9 @@ export interface LimitLevelInput {
   target: string;
   priceGuard: string;
   minOutRaw: string;
+  recipient: string;
+  feeCeilingBps: string;
+  executor: string;
   expiry: LimitExpiry;
   expiryUnix: string;
   nonce: string;
@@ -52,17 +63,25 @@ export interface CreateLimitOrdersInput {
 }
 
 const OPEN = ["OPEN", "CHECKING", "PAUSED"] as const;
+const TERMINAL = ["FILLED", "EXPIRED", "CANCELLED", "FAILED"] as const;
 
 export async function previewLimitOrder(tokenAddress: string, quote: LimitQuoteSymbol, mode: LimitMode) {
   const snapshot = await loadLimitSnapshot(tokenAddress, quote);
-  return assessLimitEligibility(snapshot, mode);
+  return {
+    ...assessLimitEligibility(snapshot, mode),
+    feeBps: currentFeeBps(),
+    executor: LIMIT_ORDER_EXECUTOR,
+    enabled: limitOrdersEnabled(),
+  };
 }
 
 export async function createLimitOrders(userId: string, input: CreateLimitOrdersInput) {
+  if (!limitOrdersEnabled()) throw new ApiError(503, "UPSTREAM_UNAVAILABLE", "Limit orders are not enabled yet.");
   if (!input.levels.length || input.levels.length > 8) {
     throw new ApiError(400, "VALIDATION_FAILED", "Add between 1 and 8 levels.");
   }
   const wallet = await requireActiveWallet(userId);
+  if (!walletInCanary(wallet)) throw new ApiError(403, "FORBIDDEN", "This wallet is outside the current limit-order canary.");
   const token = getAddress(input.tokenAddress);
   const info = await getTokenInfo(token);
   if (!info) throw new ApiError(422, "TOKEN_BLOCKED", "This contract is not a readable Base token.");
@@ -72,8 +91,6 @@ export async function createLimitOrders(userId: string, input: CreateLimitOrders
     include: { orders: true },
   });
   if (existing) return presentGroup(existing);
-
-  await assertReservations(wallet, token, input.levels);
 
   const group = await prisma.limitOrderGroup.create({
     data: {
@@ -85,13 +102,20 @@ export async function createLimitOrders(userId: string, input: CreateLimitOrders
   });
 
   const created = [];
-  for (const level of input.levels) {
-    created.push(await createOne(userId, group.id, wallet, token, info.decimals, info.symbol, info.name, level));
+  const failed: { index: number; error: string }[] = [];
+  for (let index = 0; index < input.levels.length; index++) {
+    try {
+      await assertReservations(wallet, token, [input.levels[index]]);
+      created.push(await createOne(userId, group.id, wallet, token, info.decimals, info.symbol, info.name, input.levels[index]));
+    } catch (err) {
+      failed.push({ index, error: err instanceof ApiError ? err.message : "This level could not be opened." });
+    }
   }
-  return {
-    groupId: group.id,
-    orders: created,
-  };
+  if (!created.length) {
+    await prisma.limitOrderGroup.delete({ where: { id: group.id } }).catch(() => undefined);
+    throw new ApiError(422, "INSUFFICIENT_LIQUIDITY", failed[0]?.error || "No level could be opened.");
+  }
+  return { groupId: group.id, orders: created, failed };
 }
 
 async function createOne(
@@ -146,6 +170,17 @@ async function createOne(
   if (level.minOutRaw !== minOut.toString()) {
     throw new ApiError(409, "QUOTE_EXPIRED", "The minimum received changed. Review and sign again.");
   }
+  if (getAddress(level.recipient) !== wallet) {
+    throw new ApiError(400, "VALIDATION_FAILED", "The recipient must be the signing wallet.");
+  }
+  if (level.executor !== LIMIT_ORDER_EXECUTOR) {
+    throw new ApiError(400, "VALIDATION_FAILED", "The permitted executor is not valid.");
+  }
+  const feeCeiling = Number(level.feeCeilingBps);
+  if (!Number.isInteger(feeCeiling) || feeCeiling < currentFeeBps() || feeCeiling > 300) {
+    throw new ApiError(400, "VALIDATION_FAILED", "The fee ceiling is not valid.");
+  }
+
   const message: LimitOrderMessage = {
     wallet,
     chainId: BASE_CHAIN_ID,
@@ -157,6 +192,9 @@ async function createOne(
     target: targetText,
     priceGuard: guard,
     minOutRaw: minOut.toString(),
+    recipient: wallet,
+    feeCeilingBps: String(feeCeiling),
+    executor: LIMIT_ORDER_EXECUTOR,
     expiry: String(expiry),
     nonce: level.nonce,
   };
@@ -192,20 +230,29 @@ async function createOne(
       minOutRaw: minOut.toString(),
       expiryAt: new Date(expiry * 1000),
       nonce: level.nonce,
-      signature: level.signature,
+      signature: encryptSignature(level.signature),
+      recipient: wallet.toLowerCase(),
+      feeCeilingBps: feeCeiling,
+      executor: LIMIT_ORDER_EXECUTOR,
       status: "OPEN",
     },
   });
   return presentOrder(row);
 }
 
-export async function listLimitOrders(userId: string, tokenAddress?: string) {
+export async function listLimitOrders(
+  userId: string,
+  filters: { tokenAddress?: string; side?: string; status?: string; history?: boolean } = {},
+) {
   const wallet = await requireActiveWallet(userId);
   const rows = await prisma.limitOrder.findMany({
     where: {
       userId,
       walletAddress: wallet.toLowerCase(),
-      ...(tokenAddress ? { tokenAddress: tokenAddress.toLowerCase() } : {}),
+      ...(filters.tokenAddress ? { tokenAddress: filters.tokenAddress.toLowerCase() } : {}),
+      ...(filters.side === "buy" || filters.side === "sell" ? { side: filters.side === "buy" ? "BUY" : "SELL" } : {}),
+      ...(filters.status ? { status: filters.status.toUpperCase() as never } : {}),
+      ...(filters.history ? { status: { in: [...TERMINAL] } } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: 100,
@@ -213,41 +260,95 @@ export async function listLimitOrders(userId: string, tokenAddress?: string) {
   return { orders: rows.map(presentOrder) };
 }
 
+export async function getLimitOrder(userId: string, orderId: string) {
+  const wallet = await requireActiveWallet(userId);
+  const row = await prisma.limitOrder.findFirst({
+    where: { id: orderId, userId },
+    include: { attempts: { orderBy: { createdAt: "desc" }, take: 40 } },
+  });
+  if (!row) throw new ApiError(404, "NOT_FOUND", "Order not found.");
+  if (row.walletAddress !== wallet.toLowerCase()) throw new ApiError(403, "FORBIDDEN", "That order belongs to another wallet.");
+  return {
+    order: presentOrder(row),
+    timeline: row.attempts.map((attempt) => ({
+      at: attempt.createdAt.toISOString(),
+      priceUsd: attempt.priceUsd,
+      circulatingMarketCap: attempt.circulatingMarketCap,
+      circulatingSupply: attempt.circulatingSupply,
+      quoteUsd: attempt.quoteUsd,
+      source: attempt.source,
+      sourceAgeMs: attempt.sourceAgeMs,
+      blockNumber: attempt.blockNumber,
+      supplyDefinition: attempt.supplyDefinition,
+      decision: attempt.decision,
+    })),
+  };
+}
+
 export async function cancelLimitOrder(userId: string, orderId: string) {
   const wallet = await requireActiveWallet(userId);
   const row = await prisma.limitOrder.findFirst({ where: { id: orderId, userId } });
   if (!row) throw new ApiError(404, "NOT_FOUND", "Order not found.");
   if (row.walletAddress !== wallet.toLowerCase()) throw new ApiError(403, "FORBIDDEN", "That order belongs to another wallet.");
+  if (row.status === "SUBMITTED" || row.status === "CONFIRMING") {
+    const pending = await prisma.limitOrder.update({
+      where: { id: row.id },
+      data: { cancelRequested: true, statusReason: "Cancel pending until the in-flight fill is final.", revision: { increment: 1 } },
+    });
+    return presentOrder(pending);
+  }
   if (!OPEN.includes(row.status as (typeof OPEN)[number])) {
-    throw new ApiError(409, "IN_PROGRESS", row.status === "SUBMITTED" || row.status === "CONFIRMING" ? "A fill is already in progress." : "This order can no longer be cancelled.");
+    throw new ApiError(409, "IN_PROGRESS", "This order can no longer be cancelled.");
   }
   const claimed = await prisma.limitOrder.updateMany({
     where: { id: row.id, userId, status: { in: [...OPEN] } },
-    data: { status: "CANCELLED", cancelledAt: new Date(), statusReason: "Cancelled by you." },
+    data: { status: "CANCELLED", cancelledAt: new Date(), statusReason: "Cancelled by you.", revision: { increment: 1 } },
   });
   if (claimed.count !== 1) {
+    const latest = await prisma.limitOrder.findUniqueOrThrow({ where: { id: row.id } });
+    if (latest.status === "SUBMITTED" || latest.status === "CONFIRMING") {
+      const pending = await prisma.limitOrder.update({
+        where: { id: row.id },
+        data: { cancelRequested: true, statusReason: "Cancel pending until the in-flight fill is final." },
+      });
+      return presentOrder(pending);
+    }
     throw new ApiError(409, "IN_PROGRESS", "A fill is already in progress.");
   }
+  await recordLimitNotice(userId, row.id, "CANCELLED", "Limit order cancelled.");
   const updated = await prisma.limitOrder.findUniqueOrThrow({ where: { id: row.id } });
   return presentOrder(updated);
 }
 
 export async function cancelAllLimitOrders(userId: string, tokenAddress?: string) {
   const wallet = await requireActiveWallet(userId);
-  const result = await prisma.limitOrder.updateMany({
+  const open = await prisma.limitOrder.findMany({
     where: {
       userId,
       walletAddress: wallet.toLowerCase(),
       status: { in: [...OPEN] },
       ...(tokenAddress ? { tokenAddress: tokenAddress.toLowerCase() } : {}),
     },
-    data: { status: "CANCELLED", cancelledAt: new Date(), statusReason: "Cancelled by you." },
+    select: { id: true },
   });
+  const result = await prisma.limitOrder.updateMany({
+    where: { id: { in: open.map((row) => row.id) }, status: { in: [...OPEN] } },
+    data: { status: "CANCELLED", cancelledAt: new Date(), statusReason: "Cancelled by you.", revision: { increment: 1 } },
+  });
+  for (const row of open) await recordLimitNotice(userId, row.id, "CANCELLED", "Limit order cancelled.");
   return { cancelled: result.count };
 }
 
+export async function replaceLimitOrder(userId: string, orderId: string) {
+  const cancelled = await cancelLimitOrder(userId, orderId);
+  if (cancelled.status !== "CANCELLED") {
+    throw new ApiError(409, "IN_PROGRESS", "Replace is available after the previous order cannot fill.");
+  }
+  return { replaced: cancelled, consent: "Sign a new order after reviewing the replacement." };
+}
+
 function presentGroup(group: { id: string; orders: Parameters<typeof presentOrder>[0][] }) {
-  return { groupId: group.id, orders: group.orders.map(presentOrder) };
+  return { groupId: group.id, orders: group.orders.map(presentOrder), failed: [] as { index: number; error: string }[] };
 }
 
 export function presentOrder(row: {
@@ -271,9 +372,17 @@ export function presentOrder(row: {
   fillTxHash?: string | null;
   fillTokenRaw?: string | null;
   fillQuoteRaw?: string | null;
+  fillFeeRaw?: string | null;
+  fillGasWei?: string | null;
+  fillAvgPrice?: string | null;
   filledAt?: Date | null;
   tokenDecimals?: number;
+  cancelRequested?: boolean;
+  revision?: number;
+  recipient?: string | null;
+  feeCeilingBps?: number;
 }) {
+  const remainingMs = Math.max(0, row.expiryAt.getTime() - Date.now());
   return {
     id: row.id,
     groupId: row.groupId,
@@ -289,14 +398,22 @@ export function presentOrder(row: {
     status: row.status,
     statusReason: row.statusReason,
     expiryAt: row.expiryAt.toISOString(),
+    remainingMs,
     lastCheckAt: row.lastCheckAt?.toISOString() ?? null,
     lastCheckNote: row.lastCheckNote,
     createdAt: row.createdAt.toISOString(),
     fillTxHash: row.fillTxHash ?? null,
     fillTokenRaw: row.fillTokenRaw ?? null,
     fillQuoteRaw: row.fillQuoteRaw ?? null,
+    fillFeeRaw: row.fillFeeRaw ?? null,
+    fillGasWei: row.fillGasWei ?? null,
+    fillAvgPrice: row.fillAvgPrice ?? null,
     filledAt: row.filledAt?.toISOString() ?? null,
     tokenDecimals: row.tokenDecimals ?? null,
+    cancelRequested: Boolean(row.cancelRequested),
+    revision: row.revision ?? 1,
+    recipient: row.recipient ?? null,
+    feeCeilingBps: row.feeCeilingBps ?? 0,
   };
 }
 

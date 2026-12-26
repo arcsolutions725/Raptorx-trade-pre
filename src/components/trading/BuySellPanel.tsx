@@ -10,7 +10,8 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePrivy } from "@privy-io/react-auth";
+import { getAccessToken, usePrivy } from "@privy-io/react-auth";
+import { showSuccessNotification } from "@/components/ui/notification";
 import { formatUnits, parseUnits } from "viem";
 import { Check, ChevronDown, ExternalLink, Settings2, Wallet } from "lucide-react";
 import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
@@ -107,6 +108,42 @@ export function BuySellPanel({
   onChooseToken,
 }: BuySellPanelProps) {
   const [orderKind, setOrderKind] = useState<"market" | "limit">("market");
+  const { authenticated } = usePrivy();
+  useEffect(() => {
+    if (!authenticated) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || cancelled) return;
+        const res = await fetch("/api/limit-orders/notices", {
+          headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { notices?: { id: string; status: string; message: string }[] };
+        const notices = data.notices ?? [];
+        for (const item of notices) {
+          showSuccessNotification(`Limit order ${item.status.toLowerCase()}`, item.message, { position: "top-right" });
+        }
+        if (notices.length) {
+          await fetch("/api/limit-orders/notices", {
+            method: "POST",
+            headers: { authorization: `Bearer ${token}`, accept: "application/json", "content-type": "application/json" },
+            body: JSON.stringify({ ids: notices.map((item) => item.id) }),
+          });
+        }
+      } catch {
+        // Notices are optional; the ticket still shows order status.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 20_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authenticated]);
   const address = tokenAddress && ADDRESS_RE.test(tokenAddress) ? tokenAddress : null;
   const isPayment =
     !!address && findPayToken(address) !== undefined;
