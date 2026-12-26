@@ -3,7 +3,7 @@
 /**
  * Rex Predictions pager (prototype "shared pagination", .pgr):
  * "Show N per page" on the left, Previous · 1 2 3 … N · Next on the right.
- * Phones: the size picker gets its own centred row, then Previous · "Page X of N" · Next.
+ * Phones: the size picker gets its own centred row, then Previous on the left, "Page X" in the centre, Next on the right.
  * Hidden when everything fits on one page.
  *
  * Cursor-paged venues (Kalshi, Predict.fun, the merged "All" list) can only open pages that were
@@ -90,7 +90,7 @@ export default function RexPager({
   return (
     <nav
       className={clsx(
-        "flex flex-wrap items-center justify-between gap-x-5 gap-y-3 max-md:justify-center",
+        "flex flex-wrap items-center justify-between gap-x-5 gap-y-3 max-md:w-full",
         compact ? "py-1 max-md:py-0" : "py-1",
       )}
       aria-label={label}
@@ -126,13 +126,12 @@ export default function RexPager({
       {showNav ? (
         <div
           className={clsx(
-            "ml-auto flex items-center gap-1.5 max-md:mx-auto",
-            compact ? "max-md:justify-center" : "max-md:w-full max-md:justify-between",
+            "ml-auto flex items-center gap-1.5 max-md:mx-0 max-md:grid max-md:w-full max-md:grid-cols-[1fr_auto_1fr] max-md:items-center",
           )}
         >
           <button
             type="button"
-            className={stepClass}
+            className={clsx(stepClass, "max-md:justify-self-start")}
             onClick={() => go(cur - 1)}
             disabled={!canPrev}
             aria-label="Previous page"
@@ -191,7 +190,7 @@ export default function RexPager({
 
           <b
             className={clsx(
-              "rx-num hidden whitespace-nowrap px-2 font-normal text-rx-text-2 max-md:block",
+              "rx-num hidden whitespace-nowrap px-2 text-center font-normal text-rx-text-2 max-md:block max-md:justify-self-center",
               compact ? "text-[13px]" : "text-[14px]",
             )}
           >
@@ -201,7 +200,7 @@ export default function RexPager({
 
           <button
             type="button"
-            className={stepClass}
+            className={clsx(stepClass, "max-md:justify-self-end")}
             onClick={() => go(cur + 1)}
             disabled={!canNext}
             aria-label="Next page"
