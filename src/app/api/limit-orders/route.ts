@@ -11,7 +11,7 @@ export const maxDuration = 45;
 const levelSchema = z.object({
   side: z.enum(["buy", "sell"]),
   mode: z.enum(["price", "cap"]),
-  quote: z.enum(["USDC", "WETH"]),
+  quote: z.enum(["USDC", "WETH", "ETH"]),
   inputRaw: z.string().regex(/^[1-9][0-9]{0,77}$/),
   target: z.string().min(1).max(40),
   priceGuard: z.string().min(1).max(40),

@@ -5,6 +5,7 @@
 import { erc20Abi, getAddress } from "viem";
 import {
   BASE_CHAIN_ID,
+  NATIVE_ETH_ADDRESS,
   USDC_BASE_ADDRESS,
   WETH_BASE_ADDRESS,
   findPayToken,
@@ -58,6 +59,7 @@ export const MAX_BLOCK_AGE_MS = 60_000;
 const QUOTE: Record<LimitQuoteSymbol, Address> = {
   USDC: USDC_BASE_ADDRESS,
   WETH: WETH_BASE_ADDRESS,
+  ETH: NATIVE_ETH_ADDRESS,
 };
 
 export function quoteAddress(symbol: LimitQuoteSymbol): Address {

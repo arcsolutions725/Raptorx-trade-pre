@@ -383,23 +383,28 @@ export default function DexscreenerView({
       try {
         const token = await getAccessToken();
         if (!token) return;
-        const [ordersRes, usdcPreview, wethPreview] = await Promise.all([
+        const [ordersRes, usdcPreview, wethPreview, ethPreview] = await Promise.all([
           fetch(`/api/limit-orders?token=${tokenAddress}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
           fetch(`/api/limit-orders/preview?token=${tokenAddress}&quote=USDC&mode=price`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
           fetch(`/api/limit-orders/preview?token=${tokenAddress}&quote=WETH&mode=price`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
+          fetch(`/api/limit-orders/preview?token=${tokenAddress}&quote=ETH&mode=price`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }),
         ]);
         if (!ordersRes.ok || cancelled) return;
         const orders = (await ordersRes.json()) as { orders?: { status: string; side: string; priceGuard: string; quoteSymbol: string }[] };
         const usdc = usdcPreview.ok ? ((await usdcPreview.json()) as { snapshot?: { quoteUsd?: number | null } }) : null;
         const weth = wethPreview.ok ? ((await wethPreview.json()) as { snapshot?: { quoteUsd?: number | null } }) : null;
+        const eth = ethPreview.ok ? ((await ethPreview.json()) as { snapshot?: { quoteUsd?: number | null } }) : null;
         const markers = (orders.orders ?? [])
           .filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status))
           .map((order) => {
-            const guard = Number(order.priceGuard);
-            const quoteUsd = order.quoteSymbol === "WETH" ? weth?.snapshot?.quoteUsd : usdc?.snapshot?.quoteUsd;
-            const usdText = order.quoteSymbol === "WETH"
-              ? (quoteUsd ? usdPriceFromQuote(order.priceGuard, quoteUsd) : null)
-              : order.priceGuard;
+            const quoteUsd = order.quoteSymbol === "ETH"
+              ? (eth?.snapshot?.quoteUsd ?? weth?.snapshot?.quoteUsd)
+              : order.quoteSymbol === "WETH"
+                ? weth?.snapshot?.quoteUsd
+                : usdc?.snapshot?.quoteUsd;
+            const usdText = order.quoteSymbol === "USDC"
+              ? order.priceGuard
+              : (quoteUsd ? usdPriceFromQuote(order.priceGuard, quoteUsd) : null);
             const usd = usdText ? Number(usdText) : NaN;
             return { price: usd, label: `${order.side} ${usdText ?? order.priceGuard} USDC` };
           })

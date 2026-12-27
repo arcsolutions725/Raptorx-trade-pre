@@ -6,8 +6,21 @@
 
 export type LimitSide = "buy" | "sell";
 export type LimitMode = "price" | "cap";
-export type LimitQuoteSymbol = "USDC" | "WETH";
+export type LimitQuoteSymbol = "USDC" | "WETH" | "ETH";
 export type CapUnit = "M" | "B";
+
+export function parseLimitQuote(raw: string | null | undefined): LimitQuoteSymbol {
+  if (raw === "WETH" || raw === "ETH") return raw;
+  return "USDC";
+}
+
+export function quoteDecimals(quote: LimitQuoteSymbol | string): number {
+  return quote === "USDC" ? 6 : 18;
+}
+
+export function isNativeQuote(quote: LimitQuoteSymbol | string): boolean {
+  return quote === "ETH";
+}
 
 const SCALE = 18;
 
@@ -90,6 +103,16 @@ export function quotePriceFromUsd(usdPrice: string | number, quoteUsd: string | 
   const scaled = (toScaled(usd) * BigInt(10) ** BigInt(SCALE)) / toScaled(quote);
   if (scaled <= BigInt(0)) return null;
   return fromScaled(scaled);
+}
+
+/** Round a token price for ticket and order-list display. */
+export function formatDisplayPrice(raw: string | number): string {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return String(raw);
+  if (n >= 1000) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (n >= 1) return n.toFixed(6).replace(/\.?0+$/, "");
+  const digits = Math.min(12, Math.max(4, Math.ceil(-Math.log10(n)) + 4));
+  return n.toFixed(digits).replace(/\.?0+$/, "");
 }
 
 /** Convert a quote-asset token price back into USDC/USD. */

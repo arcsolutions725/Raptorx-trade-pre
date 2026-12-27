@@ -12,6 +12,10 @@ import {
   usdPriceFromQuote,
   capFromUnit,
   capTicketValue,
+  formatDisplayPrice,
+  parseLimitQuote,
+  quoteDecimals,
+  isNativeQuote,
 } from "./math.ts";
 
 test("cap shorthand expands", () => {
@@ -76,6 +80,18 @@ test("WETH sells keep 18-decimal quote minimums", () => {
 test("tiny prices still round the minimum up", () => {
   const min = minOutputRaw(1_000_000n, 6, 18, "0.00000001", "buy");
   assert.equal(min > 0n, true);
+});
+
+test("ETH is a native 18-decimal limit quote", () => {
+  assert.equal(parseLimitQuote("ETH"), "ETH");
+  assert.equal(quoteDecimals("ETH"), 18);
+  assert.equal(isNativeQuote("ETH"), true);
+  assert.equal(isNativeQuote("WETH"), false);
+});
+
+test("display prices drop float noise", () => {
+  assert.equal(formatDisplayPrice("0.559999999999999789"), "0.56");
+  assert.equal(formatDisplayPrice("1.165345"), "1.165345");
 });
 
 test("USDC targets convert into the WETH quote and back", () => {

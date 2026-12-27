@@ -23,6 +23,8 @@ import {
   minOutputRaw,
   parseCapInput,
   parsePositiveDecimal,
+  quoteDecimals,
+  isNativeQuote,
   type LimitMode,
   type LimitSide,
 } from "./math";
@@ -147,12 +149,12 @@ async function createOne(
       : parsePositiveDecimal(level.target);
   if (!guard) throw new ApiError(422, "INSUFFICIENT_LIQUIDITY", "Could not set the signed price guard.");
 
-  const quoteDecimals = quote === "USDC" ? 6 : 18;
+  const decimals = quoteDecimals(quote);
   const inputRaw = BigInt(level.inputRaw);
   const minOut = minOutputRaw(
     inputRaw,
-    level.side === "buy" ? quoteDecimals : tokenDecimals,
-    level.side === "buy" ? tokenDecimals : quoteDecimals,
+    level.side === "buy" ? decimals : tokenDecimals,
+    level.side === "buy" ? tokenDecimals : decimals,
     guard,
     level.side,
   );
@@ -434,7 +436,11 @@ async function assertReservations(wallet: Address, token: Address, levels: Limit
   const reserved = open.reduce((sum, row) => sum + BigInt(row.inputRaw), BigInt(0));
   const next = levels.reduce((sum, level) => sum + BigInt(level.inputRaw), BigInt(0));
   const balances = await readBalances(wallet, [sellToken]);
-  const available = balances.tokens.get(sellToken.toLowerCase()) ?? BigInt(0);
+  const gasReserve = BigInt(200_000_000_000_000);
+  const nativeQuote = levels[0].side === "buy" && isNativeQuote(quote);
+  const available = nativeQuote
+    ? (balances.native > gasReserve ? balances.native - gasReserve : BigInt(0))
+    : (balances.tokens.get(sellToken.toLowerCase()) ?? BigInt(0));
   if (!reservedCovers(available, reserved, next)) {
     throw new ApiError(422, "INSUFFICIENT_LIQUIDITY", "Open orders already reserve more than this wallet holds.");
   }

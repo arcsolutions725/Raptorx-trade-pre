@@ -12,7 +12,9 @@ import { assessLimitEligibility, loadLimitSnapshot, type LimitQuoteSymbol } from
 import {
   capEligible,
   impliedPrice,
+  isNativeQuote,
   priceEligible,
+  quoteDecimals,
   type LimitMode,
   type LimitSide,
 } from "./math";
@@ -125,12 +127,12 @@ async function fillOnce(orderId: string): Promise<"filled" | "submitted" | "skip
     mode === "cap" && snapshot.circulatingSupply != null && snapshot.quoteUsd != null
       ? impliedPrice(Number(order.target), snapshot.circulatingSupply, snapshot.quoteUsd)
       : null;
-  const quoteDecimals = quote === "USDC" ? 6 : 18;
+  const decimals = quoteDecimals(quote);
   const need = requiredMinOut({
     side,
     inputRaw: BigInt(order.inputRaw),
-    inputDecimals: side === "buy" ? quoteDecimals : order.tokenDecimals,
-    outputDecimals: side === "buy" ? order.tokenDecimals : quoteDecimals,
+    inputDecimals: side === "buy" ? decimals : order.tokenDecimals,
+    outputDecimals: side === "buy" ? order.tokenDecimals : decimals,
     signedGuard: order.priceGuard,
     signedMinOut: BigInt(order.minOutRaw),
     liveGuard,
@@ -145,13 +147,19 @@ async function fillOnce(orderId: string): Promise<"filled" | "submitted" | "skip
   const buyToken = getAddress(side === "buy" ? order.tokenAddress : order.quoteAddress);
   const taker = getAddress(order.walletAddress);
   const balances = await readBalances(taker, [sellToken]);
-  const available = balances.tokens.get(sellToken.toLowerCase()) ?? BigInt(0);
+  const nativeSell = side === "buy" && isNativeQuote(quote);
+  const available = nativeSell ? balances.native : (balances.tokens.get(sellToken.toLowerCase()) ?? BigInt(0));
   if (available < BigInt(order.inputRaw)) {
     await note(order.id, "PAUSED", "Not enough balance for this order.");
     await recordLimitNotice(order.userId, order.id, "PAUSED", "Not enough balance for this order.");
     return "skipped";
   }
-  if (balances.native === BigInt(0)) {
+  if (nativeSell && balances.native < BigInt(order.inputRaw) + BigInt(200_000_000_000_000)) {
+    await note(order.id, "PAUSED", "Add ETH on Base to pay the network fee.");
+    await recordLimitNotice(order.userId, order.id, "PAUSED", "Add ETH on Base to pay the network fee.");
+    return "skipped";
+  }
+  if (!nativeSell && balances.native === BigInt(0)) {
     await note(order.id, "PAUSED", "Add ETH on Base to pay the network fee.");
     await recordLimitNotice(order.userId, order.id, "PAUSED", "Add ETH on Base to pay the network fee.");
     return "skipped";
@@ -179,7 +187,7 @@ async function fillOnce(orderId: string): Promise<"filled" | "submitted" | "skip
     return "skipped";
   }
 
-  if (quoted.allowanceShortfall) {
+  if (quoted.allowanceShortfall && !nativeSell) {
     if (limitOrdersShadow()) {
       await note(order.id, "OPEN", "Shadow mode: approval would be requested. No trade was sent.");
       return "skipped";
@@ -202,7 +210,9 @@ async function fillOnce(orderId: string): Promise<"filled" | "submitted" | "skip
     quoted = await quoteAfterApproval(quoteReq, sellToken, taker, BigInt(order.inputRaw));
   }
 
-  if (quoted.totalNetworkFeeWei != null && balances.native < quoted.totalNetworkFeeWei) {
+  const gasNeed = quoted.totalNetworkFeeWei ?? BigInt(0);
+  const nativeNeed = nativeSell ? BigInt(order.inputRaw) + gasNeed : gasNeed;
+  if (balances.native < nativeNeed) {
     await note(order.id, "PAUSED", "Add ETH on Base to pay the network fee.");
     return "skipped";
   }
@@ -450,9 +460,8 @@ export async function reconcileLimitFill(orderId: string): Promise<boolean> {
   const side = order.side === "SELL" ? "sell" : "buy";
   const wallet = order.walletAddress;
   const tokenNet = netTransfer(receipt.logs, order.tokenAddress, wallet);
-  const quoteNet = netTransfer(receipt.logs, order.quoteAddress, wallet);
   const tokenRaw = side === "buy" ? tokenNet : -tokenNet;
-  const quoteRaw = side === "buy" ? -quoteNet : quoteNet;
+  const quoteRaw = await filledQuoteRaw(order, receipt, hash, side, wallet);
   if (tokenRaw <= BigInt(0) || quoteRaw <= BigInt(0)) {
     await prisma.limitOrder.update({
       where: { id: order.id },
@@ -473,7 +482,7 @@ export async function reconcileLimitFill(orderId: string): Promise<boolean> {
   }
 
   const gasWei = receipt.gasUsed * receipt.effectiveGasPrice;
-  const avg = averagePrice(side, tokenRaw, quoteRaw, order.tokenDecimals, order.quoteSymbol === "WETH" ? 18 : 6);
+  const avg = averagePrice(side, tokenRaw, quoteRaw, order.tokenDecimals, quoteDecimals(order.quoteSymbol));
   await prisma.limitOrder.update({
     where: { id: order.id },
     data: {
@@ -493,6 +502,35 @@ export async function reconcileLimitFill(orderId: string): Promise<boolean> {
   });
   await recordLimitNotice(order.userId, order.id, "FILLED", "Limit order filled.");
   return true;
+}
+
+async function filledQuoteRaw(
+  order: { quoteSymbol: string; quoteAddress: string; minOutRaw: string; requiredMinOutRaw?: string | null },
+  receipt: { logs: Parameters<typeof netTransfer>[0]; blockNumber: bigint; gasUsed: bigint; effectiveGasPrice: bigint },
+  hash: Hex,
+  side: "buy" | "sell",
+  wallet: string,
+): Promise<bigint> {
+  if (!isNativeQuote(order.quoteSymbol)) {
+    const quoteNet = netTransfer(receipt.logs, order.quoteAddress, wallet);
+    return side === "buy" ? -quoteNet : quoteNet;
+  }
+  if (side === "buy") {
+    const tx = await baseClient().getTransaction({ hash }).catch(() => null);
+    return tx?.value ?? BigInt(0);
+  }
+  try {
+    const [after, before] = await Promise.all([
+      baseClient().getBalance({ address: getAddress(wallet), blockNumber: receipt.blockNumber }),
+      baseClient().getBalance({ address: getAddress(wallet), blockNumber: receipt.blockNumber - BigInt(1) }),
+    ]);
+    const l1Fee = (receipt as { l1Fee?: bigint | null }).l1Fee ?? BigInt(0);
+    const received = after - before + receipt.gasUsed * receipt.effectiveGasPrice + l1Fee;
+    if (received > BigInt(0)) return received;
+  } catch {
+    // Fall through to the signed minimum when the ETH balance change cannot be read.
+  }
+  return BigInt(order.requiredMinOutRaw || order.minOutRaw);
 }
 
 function averagePrice(side: "buy" | "sell", tokenRaw: bigint, quoteRaw: bigint, tokenDecimals: number, quoteDecimals: number): string {
