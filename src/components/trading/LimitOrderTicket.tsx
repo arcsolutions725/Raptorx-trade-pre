@@ -529,9 +529,7 @@ export function LimitOrderTicket({
               <li>Guard {row.guard ? `${formatDisplayPrice(row.guard)} ${quote}` : "—"}</li>
               <li>At least {row.minLabel}</li>
               {row.usdLabel ? <li>{row.usdLabel}</li> : null}
-              <li>Estimated trading fee {preview?.feeBps ?? 0} bps</li>
               <li>Approval is the exact {side === "buy" ? quote : label} amount if needed</li>
-              <li>You pay network gas</li>
               <li>Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone})</li>
               <li>Cancel stops new fills and costs no extra fee</li>
               {row.immediate ? <li>This level can fill immediately</li> : null}
