@@ -530,7 +530,10 @@ export interface PnlSummary {
 
 /** GET one position with its trades (path: TRADING_API.pnlPosition(token)). */
 export interface PositionDetail {
+  /** The current round in this token: open while any of it is still held. */
   position: Position;
+  /** Earlier closed rounds in this token, newest first. */
+  pastPositions?: Position[];
   /** Newest first. */
   trades: Trade[];
 }

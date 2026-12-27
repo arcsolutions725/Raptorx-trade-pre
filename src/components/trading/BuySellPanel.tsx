@@ -728,7 +728,9 @@ function SwapForm({
         )}
       </div>
 
-      {signedIn && address ? <PositionStrip token={address} /> : null}
+      {signedIn && address ? (
+        <PositionStrip token={address} heldRaw={balances ? (held?.amount.raw ?? "0") : null} priceUsd={held?.priceUsd ?? price?.tokenPriceUsd ?? null} />
+      ) : null}
 
       <div className="swap__pair">
         <div className="rx-well swap__side">

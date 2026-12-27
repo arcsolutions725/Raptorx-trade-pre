@@ -115,7 +115,12 @@ async function heldOnChain(trades: readonly TradeRow[]): Promise<Map<string, big
 export async function computePositions(
   userId: string,
   onlyToken?: string,
-): Promise<{ positions: ComputedPosition[]; tradesByToken: Map<string, TradeRow[]> }> {
+): Promise<{
+  positions: ComputedPosition[];
+  tradesByToken: Map<string, TradeRow[]>;
+  markets: Map<string, MarketData>;
+  held: Map<string, bigint | undefined>;
+}> {
   const trades = await prisma.trade.findMany({
     where: { userId, status: "CONFIRMED", ...(onlyToken ? { tokenAddress: onlyToken.toLowerCase() } : {}) },
     orderBy: { createdAt: "asc" },
@@ -127,7 +132,7 @@ export async function computePositions(
     list.push(t);
     tradesByToken.set(t.tokenAddress, list);
   }
-  if (!tradesByToken.size) return { positions: [], tradesByToken };
+  if (!tradesByToken.size) return { positions: [], tradesByToken, markets: new Map(), held: new Map() };
 
   const tokens = Array.from(tradesByToken.keys());
   const [markets, held] = await Promise.all([getMarkets(tokens), heldOnChain(trades)]);
@@ -135,7 +140,31 @@ export async function computePositions(
   const positions = tokens.map((address) =>
     computePosition(tradesByToken.get(address)!, markets.get(address), held.get(address)),
   );
-  return { positions, tradesByToken };
+  return { positions, tradesByToken, markets, held };
+}
+
+/** Confirmed rows of one token, grouped into rounds the same way as the PnL engine. */
+function splitConfirmedRows(rows: readonly TradeRow[]): TradeRow[][] {
+  const ordered = [...rows].sort((a, b) => {
+    const at = (a.confirmedAt ?? a.createdAt).getTime() - (b.confirmedAt ?? b.createdAt).getTime();
+    return at !== 0 ? at : a.id.localeCompare(b.id);
+  });
+  const cycles: TradeRow[][] = [];
+  let current: TradeRow[] = [];
+  let holding = BigInt(0);
+  for (const row of ordered) {
+    const amount = BigInt(row.tokenAmountRaw || "0");
+    if (amount <= BigInt(0)) continue;
+    if (holding === BigInt(0) && current.length > 0 && row.side === "BUY") {
+      cycles.push(current);
+      current = [];
+    }
+    current.push(row);
+    if (row.side === "BUY") holding += amount;
+    else holding -= amount < holding ? amount : holding;
+  }
+  if (current.length) cycles.push(current);
+  return cycles;
 }
 
 const byDisplayOrder = (a: Position, b: Position) => {
@@ -160,13 +189,24 @@ export async function pnlSummary(userId: string, status: "open" | "closed" | "al
 
 /** One position with its trades (newest first), or null when the user never traded it. */
 export async function positionDetail(userId: string, token: string): Promise<PositionDetail | null> {
-  const { positions } = await computePositions(userId, token);
-  const p = positions[0];
-  if (!p) return null;
+  const key = token.toLowerCase();
+  const { tradesByToken, markets, held } = await computePositions(userId, token);
+  const confirmed = tradesByToken.get(key);
+  if (!confirmed?.length) return null;
+  const cycles = splitConfirmedRows(confirmed);
+  if (!cycles.length) return null;
+  const currentRows = cycles[cycles.length - 1];
+  if (!currentRows) return null;
+  const market = markets.get(key);
+  const current = computePosition(currentRows, market, held.get(key));
+  const pastPositions = cycles
+    .slice(0, -1)
+    .reverse()
+    .map((cycle) => computePosition(cycle, market, undefined).position);
   const rows = await prisma.trade.findMany({
-    where: { userId, tokenAddress: token.toLowerCase() },
+    where: { userId, tokenAddress: key },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 200,
   });
-  return { position: p.position, trades: await presentTrades(rows) };
+  return { position: current.position, pastPositions, trades: await presentTrades(rows) };
 }

@@ -146,6 +146,28 @@ export function replayTrades(trades: readonly PnlTrade[]): PositionState {
     .reduce(applyTrade, emptyPosition());
 }
 
+/**
+ * Splits a token's trades into rounds. A round ends when the tracked holding
+ * returns to zero; the next buy starts a new current position.
+ */
+export function splitTradeCycles(trades: readonly PnlTrade[]): PnlTrade[][] {
+  const ordered = [...trades].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const cycles: PnlTrade[][] = [];
+  let current: PnlTrade[] = [];
+  let holding = ZERO;
+  for (const trade of ordered) {
+    if (holding === ZERO && current.length > 0 && trade.side === "buy") {
+      cycles.push(current);
+      current = [];
+    }
+    current.push(trade);
+    if (trade.side === "buy") holding += trade.tokenAmountRaw;
+    else holding -= trade.tokenAmountRaw < holding ? trade.tokenAmountRaw : holding;
+  }
+  if (current.length) cycles.push(current);
+  return cycles;
+}
+
 export function valuePosition(
   state: PositionState,
   opts: { decimals: number; priceUsd: number | null; onChainBalanceRaw?: bigint },

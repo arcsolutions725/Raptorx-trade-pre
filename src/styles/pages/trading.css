@@ -33,6 +33,10 @@
 .rx-pos__facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; font-size: 13px; line-height: 1.4; }
 .rx-pos__facts dt { flex-shrink: 0; color: var(--rx-text-3); }
 .rx-pos__facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.rx-pos__past { margin: 0; padding: 10px 0 0; list-style: none; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--rx-line); font-size: 13px; }
+.rx-pos__past li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.rx-pos__past li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rx-text-2); }
+.rx-pos__past b { flex-shrink: 0; font-weight: 600; white-space: nowrap; }
 .rx-pos__trades { margin: 0; padding: 10px 0 0; list-style: none; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--rx-line); font-size: 13px; }
 .rx-pos__trades li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .rx-pos__trades li > span:first-child { flex: 0 0 52px; font-weight: 600; }

@@ -8,6 +8,7 @@ import {
   applyTrade,
   emptyPosition,
   replayTrades,
+  splitTradeCycles,
   summarizePositions,
   valuePosition,
 } from "./averageCost.ts";
@@ -67,6 +68,27 @@ test("buying after a sell blends the average cost", () => {
   const s = replayTrades([buy(100, 100, 1), sell(50, 60, 2), buy(50, 150, 3)]);
   close(s.costBasisUsd, 200);
   close(valuePosition(s, { decimals: D, priceUsd: 2 }).avgEntryPriceUsd, 2);
+});
+
+test("a full sell ends a round; the next buy is a new current position", () => {
+  const cycles = splitTradeCycles([buy(100, 100, 1), sell(100, 130, 2), buy(40, 20, 3)]);
+  assert.equal(cycles.length, 2);
+  const past = replayTrades(cycles[0]);
+  const current = replayTrades(cycles[1]);
+  assert.equal(past.holdingRaw, 0n);
+  close(past.realizedPnlUsd, 30);
+  assert.equal(current.holdingRaw, t(40));
+  close(current.costBasisUsd, 20);
+  close(current.realizedPnlUsd, 0);
+  const live = valuePosition(current, { decimals: D, priceUsd: 1 });
+  assert.equal(live.status, "open");
+  close(live.unrealizedPnlUsd, 20);
+});
+
+test("a partial sell stays in the same round", () => {
+  const cycles = splitTradeCycles([buy(100, 100, 1), sell(40, 50, 2), buy(10, 20, 3)]);
+  assert.equal(cycles.length, 1);
+  assert.equal(replayTrades(cycles[0]).holdingRaw, t(70));
 });
 
 test("trades out of order are replayed by time", () => {
