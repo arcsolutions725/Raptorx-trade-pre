@@ -535,7 +535,9 @@ export function LimitOrderTicket({
               {row.immediate ? <li>This level can fill immediately</li> : null}
             </ul>
           ))}
-          <p className="rx-small">Combined reserved input {formatDisplayPrice(combinedInput)} {side === "buy" ? quote : label}.</p>
+          <ul className="swap__review-list">
+            <li>Combined reserved input {formatDisplayPrice(combinedInput)} {side === "buy" ? quote : label}</li>
+          </ul>
           <label className="swap__accept">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             I reviewed these limits and want to sign each level.
