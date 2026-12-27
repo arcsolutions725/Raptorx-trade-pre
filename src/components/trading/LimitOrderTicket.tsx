@@ -11,7 +11,7 @@ import { createWalletClient, custom, encodeFunctionData, formatUnits, parseUnits
 import { base } from "viem/chains";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { BASE_CHAIN_ID, type Address } from "@/lib/contracts/trading";
-import { expiryMs, minOutputRaw, parseCapInput, parsePositiveDecimal, priceEligible, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
+import { capFromUnit, capTicketValue, expiryMs, minOutputRaw, parsePositiveDecimal, priceEligible, quotePriceFromUsd, usdPriceFromQuote, type CapUnit, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
 import { LIMIT_ORDER_EXECUTOR, limitOrderTypedData } from "@/lib/limitOrders/typedData";
 import { USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
 import { showSuccessNotification } from "@/components/ui/notification";
@@ -24,6 +24,7 @@ interface Level {
   target: string;
   amount: string;
   expiry: Expiry;
+  capUnit: CapUnit;
 }
 
 interface Preview {
@@ -88,7 +89,7 @@ export function LimitOrderTicket({
   const [side, setSide] = useState<LimitSide>("buy");
   const [mode, setMode] = useState<LimitMode>("price");
   const [quote, setQuote] = useState<LimitQuoteSymbol>("USDC");
-  const [levels, setLevels] = useState<Level[]>([{ id: "1", target: "", amount: "", expiry: "24h" }]);
+  const [levels, setLevels] = useState<Level[]>([{ id: "1", target: "", amount: "", expiry: "24h", capUnit: "M" }]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [orders, setOrders] = useState<OpenOrder[]>([]);
   const [review, setReview] = useState(false);
@@ -100,6 +101,7 @@ export function LimitOrderTicket({
   const [scope, setScope] = useState<"token" | "wallet">("token");
   const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [quoteUsdBySymbol, setQuoteUsdBySymbol] = useState<{ USDC: number | null; WETH: number | null }>({ USDC: null, WETH: null });
 
   const tokenDecimals = preview?.snapshot.tokenDecimals ?? null;
   const quoteDecimals = quote === "USDC" ? 6 : 18;
@@ -110,11 +112,20 @@ export function LimitOrderTicket({
     let cancelled = false;
     void api<Preview>("GET", `/api/limit-orders/preview?token=${address}&quote=${quote}&mode=${mode}`)
       .then((data) => {
-        if (!cancelled) setPreview(data);
+        if (!cancelled) {
+          setPreview(data);
+          setQuoteUsdBySymbol((prev) => ({ ...prev, [quote]: data.snapshot.quoteUsd }));
+        }
       })
       .catch((err: Error) => {
         if (!cancelled) setError(err.message);
       });
+    const otherQuote: LimitQuoteSymbol = quote === "WETH" ? "USDC" : "WETH";
+    void api<Preview>("GET", `/api/limit-orders/preview?token=${address}&quote=${otherQuote}&mode=price`)
+      .then((data) => {
+        if (!cancelled) setQuoteUsdBySymbol((prev) => ({ ...prev, [otherQuote]: data.snapshot.quoteUsd }));
+      })
+      .catch(() => undefined);
     const loadOrders = () => {
       const params = new URLSearchParams();
       if (scope === "token" && address) params.set("token", address);
@@ -305,7 +316,13 @@ export function LimitOrderTicket({
       </div>
       <div className="swap__slip" role="group" aria-label="Price or market cap">
         {(["price", "cap"] as const).map((value) => (
-          <button key={value} type="button" className={`rx-chip${mode === value ? " is-active" : ""}`} aria-pressed={mode === value} onClick={() => setMode(value)}>
+          <button key={value} type="button" className={`rx-chip${mode === value ? " is-active" : ""}`} aria-pressed={mode === value} onClick={() => {
+            if (value === mode) return;
+            setMode(value);
+            setReview(false);
+            setConfirmed(false);
+            setLevels((prev) => prev.map((item) => ({ ...item, target: "" })));
+          }}>
             {value === "price" ? "Price" : "Market cap"}
           </button>
         ))}
@@ -320,7 +337,7 @@ export function LimitOrderTicket({
 
       <p className="rx-help">
         {mode === "price"
-          ? `Current price ${preview?.snapshot.priceQuote != null ? `${preview.snapshot.priceQuote} ${quote}` : "…"}.`
+          ? `Current price ${preview?.snapshot.priceUsd != null ? `${preview.snapshot.priceUsd} USDC` : "…"}.`
           : `Circulating cap ${preview?.snapshot.circulatingMarketCap != null ? `$${Math.round(preview.snapshot.circulatingMarketCap).toLocaleString("en-US")}` : "unavailable"}.`}
         {" "}A chart touching the target does not guarantee a fill.
       </p>
@@ -353,15 +370,37 @@ export function LimitOrderTicket({
             </span>
           </div>
           <label className="rx-small" htmlFor={`limit-target-${level.id}`}>
-            {mode === "cap" ? "Target cap" : `Target price in ${quote}`}
+            {mode === "cap" ? `Target cap in ${level.capUnit === "B" ? "Billion" : "Million"} USD` : "Target price in USDC"}
           </label>
+          {mode === "cap" ? (
+            <div className="swap__slip" role="group" aria-label="Cap unit">
+              {([
+                ["M", "Million USD"],
+                ["B", "Billion USD"],
+              ] as const).map(([value, text]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`rx-chip${level.capUnit === value ? " is-active" : ""}`}
+                  aria-pressed={level.capUnit === value}
+                  onClick={() => setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, capUnit: value } : item)))}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <input
             id={`limit-target-${level.id}`}
             className="rx-num"
+            inputMode="decimal"
             value={level.target}
-            placeholder={mode === "cap" ? "5M" : "0.005"}
+            placeholder={mode === "cap" ? (level.capUnit === "B" ? "1" : "50") : "0.41"}
             onChange={(e) => setLevels((prev) => prev.map((item) => (item.id === level.id ? { ...item, target: e.target.value } : item)))}
           />
+          {mode === "cap" && capFromUnit(level.target, level.capUnit) != null ? (
+            <p className="rx-help">${capFromUnit(level.target, level.capUnit)!.toLocaleString("en-US")} market cap</p>
+          ) : null}
           <label className="rx-small" htmlFor={`limit-amount-${level.id}`}>
             {side === "buy" ? `Spend ${quote}` : `Sell ${label}`}
           </label>
@@ -412,7 +451,7 @@ export function LimitOrderTicket({
           type="button"
           className="rx-chip"
           onClick={() =>
-            setLevels((prev) => [...prev, { id: String(Date.now()), target: prev[prev.length - 1]?.target ?? "", amount: prev[prev.length - 1]?.amount ?? "", expiry: prev[prev.length - 1]?.expiry ?? "24h" }])
+            setLevels((prev) => [...prev, { id: String(Date.now()), target: prev[prev.length - 1]?.target ?? "", amount: prev[prev.length - 1]?.amount ?? "", expiry: prev[prev.length - 1]?.expiry ?? "24h", capUnit: prev[prev.length - 1]?.capUnit ?? "M" }])
           }
         >
           Add level
@@ -425,7 +464,7 @@ export function LimitOrderTicket({
       </p>
       {orders.filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status)).length ? (
         <p className="rx-help">
-          Open targets: {orders.filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status)).map((order) => `${order.side} ${order.target} ${order.quoteSymbol}`).join(" · ")}
+          Open targets: {orders.filter((order) => ["OPEN", "CHECKING", "PAUSED"].includes(order.status)).map((order) => `${order.side} ${orderTargetLabel(order, quoteUsdBySymbol)}`).join(" · ")}
         </p>
       ) : null}
 
@@ -471,7 +510,7 @@ export function LimitOrderTicket({
           <span className="rx-eyebrow">Review</span>
           {rows.map((row, index) => (
             <p className="rx-small" key={levels[index].id}>
-              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Guard {row.guard} {quote}. At least {row.minLabel}.
+              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Target {row.targetLabel}. Guard {row.guard} {quote}. At least {row.minLabel}.
               {row.usdLabel ? ` ${row.usdLabel}.` : ""} Estimated trading fee {preview?.feeBps ?? 0} bps.
               Approval is the exact {side === "buy" ? quote : label} amount if needed. You pay network gas.
               Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
@@ -539,7 +578,7 @@ export function LimitOrderTicket({
           <div key={order.id} className="swap__facts">
             <div>
               <dt>
-                {order.tokenSymbol} {order.side} {order.mode} {order.target} {order.quoteSymbol}
+                {order.tokenSymbol} {order.side} {order.mode} {orderTargetLabel(order, quoteUsdBySymbol)}
               </dt>
               <dd>
                 {order.cancelRequested ? "Cancel pending" : order.status}
@@ -556,7 +595,7 @@ export function LimitOrderTicket({
             ) : null}
             {expanded === order.id ? (
               <p className="rx-small">
-                Average price {order.fillAvgPrice || "—"}. Fee {order.fillFeeRaw || "0"}. Gas {order.fillGasWei ? `${formatUnits(BigInt(order.fillGasWei), 18)} ETH` : "—"}.
+                Average price {fillAvgUsd(order, quoteUsdBySymbol)}. Fee {order.fillFeeRaw || "0"}. Gas {order.fillGasWei ? `${formatUnits(BigInt(order.fillGasWei), 18)} ETH` : "—"}.
                 {order.filledAt ? ` Filled ${new Date(order.filledAt).toLocaleString()}.` : ""}
               </p>
             ) : null}
@@ -581,11 +620,13 @@ export function LimitOrderTicket({
                       setSide(replaced.side === "sell" ? "sell" : "buy");
                       setMode(replaced.mode === "cap" ? "cap" : "price");
                       setQuote(replaced.quoteSymbol === "WETH" ? "WETH" : "USDC");
+                      const capTicket = replaced.mode === "cap" ? capTicketValue(Number(replaced.target)) : null;
                       setLevels([{
                         id: String(Date.now()),
-                        target: replaced.target,
+                        target: capTicket ? capTicket.amount : orderUsdPrice(replaced, quoteUsdBySymbol) ?? replaced.target,
                         amount: decimals != null ? formatUnits(BigInt(replaced.inputRaw), decimals) : "",
                         expiry: "24h",
+                        capUnit: capTicket?.unit ?? "M",
                       }]);
                       setReview(false);
                       setConfirmed(false);
@@ -615,18 +656,22 @@ function reviewLevel(
     preview: Preview | null;
   },
 ) {
-  const fail = (note: string) => ({ ok: false as const, note, inputRaw: null, guard: null, minOutRaw: null, target: null, amountLabel: "", minLabel: "", usdLabel: "", immediate: false });
+  const fail = (note: string) => ({ ok: false as const, note, inputRaw: null, guard: null, minOutRaw: null, target: null, targetLabel: "", amountLabel: "", minLabel: "", usdLabel: "", immediate: false });
   if (ctx.tokenDecimals == null || !ctx.preview) return fail("Waiting for token details.");
   const priceTarget = ctx.mode === "price" ? parsePositiveDecimal(level.target) : null;
-  const targetNum = ctx.mode === "cap" ? parseCapInput(level.target) : Number(priceTarget);
-  if (targetNum == null || !Number.isFinite(targetNum) || targetNum <= 0) return fail(ctx.mode === "cap" ? "Enter a cap such as 5M." : "Enter a price.");
+  const targetNum = ctx.mode === "cap" ? capFromUnit(level.target, level.capUnit) : Number(priceTarget);
+  if (targetNum == null || !Number.isFinite(targetNum) || targetNum <= 0) return fail(ctx.mode === "cap" ? `Enter a cap such as ${level.capUnit === "B" ? "1" : "50"}.` : "Enter a price.");
+  const quoteUsd = ctx.preview.snapshot.quoteUsd;
   let guard: string | null = null;
-  if (ctx.mode === "price") guard = priceTarget;
-  else if (ctx.preview.snapshot.circulatingSupply && ctx.preview.snapshot.quoteUsd) {
-    const price = targetNum / (ctx.preview.snapshot.circulatingSupply * ctx.preview.snapshot.quoteUsd);
+  if (ctx.mode === "price") {
+    if (ctx.quote === "USDC") guard = priceTarget;
+    else if (quoteUsd && priceTarget) guard = quotePriceFromUsd(priceTarget, quoteUsd);
+    else return fail("Waiting for the WETH price.");
+  } else if (ctx.preview.snapshot.circulatingSupply && quoteUsd) {
+    const price = targetNum / (ctx.preview.snapshot.circulatingSupply * quoteUsd);
     guard = Number.isFinite(price) && price > 0 ? price.toFixed(18).replace(/\.?0+$/, "") : null;
   }
-  if (!guard) return fail("Circulating supply is required for a cap order.");
+  if (!guard) return fail(ctx.mode === "cap" ? "Circulating supply is required for a cap order." : "Enter a price.");
   let inputRaw: bigint;
   try {
     inputRaw = parseUnits(level.amount || "0", ctx.side === "buy" ? ctx.quoteDecimals : ctx.tokenDecimals);
@@ -642,36 +687,64 @@ function reviewLevel(
     ctx.side,
   );
   const unitUsd = ctx.preview.snapshot.priceUsd;
-  const quoteUsd = ctx.preview.snapshot.quoteUsd;
   const usdLabel =
     ctx.side === "buy" && quoteUsd
       ? `About $${(Number(level.amount) * quoteUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
       : ctx.side === "sell" && unitUsd
         ? `About $${(Number(level.amount) * unitUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
         : "";
+  const impliedUsd = quoteUsd ? usdPriceFromQuote(guard, quoteUsd) : null;
+  const targetLabel = ctx.mode === "price" ? `${priceTarget} USDC` : `$${Math.round(targetNum).toLocaleString("en-US")}`;
   const distance =
-    ctx.mode === "price" && ctx.preview.snapshot.priceQuote
-      ? `${(((Number(guard) - ctx.preview.snapshot.priceQuote) / ctx.preview.snapshot.priceQuote) * 100).toFixed(2)}% from the current price · ${guard} ${ctx.quote}`
-      : `Implied price ${guard} ${ctx.quote}${ctx.mode === "cap" && ctx.preview.snapshot.circulatingSupply ? ` at ${Math.round(ctx.preview.snapshot.circulatingSupply).toLocaleString("en-US")} circulating tokens` : ""}`;
+    ctx.mode === "price" && unitUsd
+      ? `${(((targetNum - unitUsd) / unitUsd) * 100).toFixed(2)}% from the current price · ${priceTarget} USDC${ctx.quote === "WETH" ? ` · signed ${guard} WETH` : ""}`
+      : `Implied price ${impliedUsd ?? guard} USDC${ctx.mode === "cap" && ctx.preview.snapshot.circulatingSupply ? ` at ${Math.round(ctx.preview.snapshot.circulatingSupply).toLocaleString("en-US")} circulating tokens` : ""}`;
   return {
     ok: true as const,
     note: `${distance}${usdLabel ? ` · ${usdLabel}` : ""}`,
     inputRaw: inputRaw.toString(),
     guard,
     minOutRaw: minOut.toString(),
-    target: ctx.mode === "cap" ? String(targetNum) : priceTarget ?? String(targetNum),
+    target: ctx.mode === "cap" ? String(targetNum) : guard,
+    targetLabel,
     amountLabel: `${level.amount} ${ctx.side === "buy" ? ctx.quote : "tokens"}`,
     minLabel: `${formatUnits(minOut, ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals)} ${ctx.side === "buy" ? "tokens" : ctx.quote}`,
     usdLabel,
     immediate:
-      ctx.mode === "price" && ctx.preview.snapshot.priceQuote != null
-        ? priceEligible(ctx.side, String(ctx.preview.snapshot.priceQuote), guard)
+      ctx.mode === "price" && unitUsd != null && priceTarget
+        ? priceEligible(ctx.side, String(unitUsd), priceTarget)
         : ctx.mode === "cap" && ctx.preview.snapshot.circulatingMarketCap != null
           ? ctx.side === "buy"
             ? ctx.preview.snapshot.circulatingMarketCap <= targetNum
             : ctx.preview.snapshot.circulatingMarketCap >= targetNum
           : false,
   };
+}
+
+function quoteUsdFor(symbol: string, quoteUsdBySymbol: { USDC: number | null; WETH: number | null }): number | null {
+  return symbol === "WETH" ? quoteUsdBySymbol.WETH : quoteUsdBySymbol.USDC;
+}
+
+function orderUsdPrice(order: Pick<OpenOrder, "mode" | "priceGuard" | "quoteSymbol" | "target">, quoteUsdBySymbol: { USDC: number | null; WETH: number | null }): string | null {
+  if (order.mode === "cap") return order.target;
+  if (order.quoteSymbol !== "WETH") return order.priceGuard;
+  const quoteUsd = quoteUsdFor(order.quoteSymbol, quoteUsdBySymbol);
+  if (!quoteUsd) return null;
+  return usdPriceFromQuote(order.priceGuard, quoteUsd);
+}
+
+function orderTargetLabel(order: OpenOrder, quoteUsdBySymbol: { USDC: number | null; WETH: number | null }): string {
+  if (order.mode === "cap") return `$${Math.round(Number(order.target)).toLocaleString("en-US")} · ${order.quoteSymbol}`;
+  const usd = orderUsdPrice(order, quoteUsdBySymbol);
+  return usd ? `${usd} USDC · ${order.quoteSymbol}` : `${order.priceGuard} ${order.quoteSymbol}`;
+}
+
+function fillAvgUsd(order: OpenOrder, quoteUsdBySymbol: { USDC: number | null; WETH: number | null }): string {
+  if (!order.fillAvgPrice) return "—";
+  const quoteUsd = quoteUsdFor(order.quoteSymbol, quoteUsdBySymbol);
+  if (order.quoteSymbol !== "WETH") return `${order.fillAvgPrice} USDC`;
+  const usd = quoteUsd ? usdPriceFromQuote(order.fillAvgPrice, quoteUsd) : null;
+  return usd ? `${usd} USDC` : `${order.fillAvgPrice} WETH`;
 }
 
 function fillLabel(order: OpenOrder): string {

@@ -8,12 +8,24 @@ import {
   minOutputRaw,
   parseCapInput,
   priceEligible,
+  quotePriceFromUsd,
+  usdPriceFromQuote,
+  capFromUnit,
+  capTicketValue,
 } from "./math.ts";
 
 test("cap shorthand expands", () => {
   assert.equal(parseCapInput("500K"), 500_000);
   assert.equal(parseCapInput("1.5M"), 1_500_000);
   assert.equal(parseCapInput("5M"), 5_000_000);
+});
+
+test("ticket cap units treat 50 as millions or billions", () => {
+  assert.equal(capFromUnit("50", "M"), 50_000_000);
+  assert.equal(capFromUnit("1", "B"), 1_000_000_000);
+  assert.equal(capFromUnit("50", "M") === 50, false);
+  assert.deepEqual(capTicketValue(50_000_000), { amount: "50", unit: "M" });
+  assert.deepEqual(capTicketValue(1_000_000_000), { amount: "1", unit: "B" });
 });
 
 test("supply example from the requirement", () => {
@@ -64,4 +76,11 @@ test("WETH sells keep 18-decimal quote minimums", () => {
 test("tiny prices still round the minimum up", () => {
   const min = minOutputRaw(1_000_000n, 6, 18, "0.00000001", "buy");
   assert.equal(min > 0n, true);
+});
+
+test("USDC targets convert into the WETH quote and back", () => {
+  assert.equal(quotePriceFromUsd("15", 3000), "0.005");
+  assert.equal(usdPriceFromQuote("0.005", 3000), "15");
+  assert.equal(quotePriceFromUsd("0.41", 1), "0.41");
+  assert.equal(quotePriceFromUsd("15", 0), null);
 });

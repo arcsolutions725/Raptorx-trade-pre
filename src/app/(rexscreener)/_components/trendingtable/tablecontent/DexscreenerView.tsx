@@ -52,6 +52,7 @@ import {
 import { requestShellAction } from "@/components/ui/layout/shellActions";
 import { hrefForTokenReport } from "@/lib/appRoutes";
 import { formatUsd } from "@/utils/format";
+import { usdPriceFromQuote } from "@/lib/limitOrders/math";
 import {
   chainBadgeFor,
   fromEpochSeconds,
@@ -396,7 +397,11 @@ export default function DexscreenerView({
           .map((order) => {
             const guard = Number(order.priceGuard);
             const quoteUsd = order.quoteSymbol === "WETH" ? weth?.snapshot?.quoteUsd : usdc?.snapshot?.quoteUsd;
-            return { price: quoteUsd ? guard * quoteUsd : NaN, label: `${order.side} ${order.priceGuard}` };
+            const usdText = order.quoteSymbol === "WETH"
+              ? (quoteUsd ? usdPriceFromQuote(order.priceGuard, quoteUsd) : null)
+              : order.priceGuard;
+            const usd = usdText ? Number(usdText) : NaN;
+            return { price: usd, label: `${order.side} ${usdText ?? order.priceGuard} USDC` };
           })
           .filter((marker) => Number.isFinite(marker.price) && marker.price > 0);
         if (!cancelled) setLimitMarkers(markers);

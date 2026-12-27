@@ -7,6 +7,7 @@
 export type LimitSide = "buy" | "sell";
 export type LimitMode = "price" | "cap";
 export type LimitQuoteSymbol = "USDC" | "WETH";
+export type CapUnit = "M" | "B";
 
 const SCALE = 18;
 
@@ -19,6 +20,24 @@ export function parseCapInput(raw: string): number | null {
   const mul = match[2] === "K" ? 1_000 : match[2] === "M" ? 1_000_000 : match[2] === "B" ? 1_000_000_000 : 1;
   const value = base * mul;
   return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Ticket cap entry: 50 with Million means $50,000,000. */
+export function capFromUnit(raw: string, unit: CapUnit): number | null {
+  const base = parsePositiveDecimal(raw);
+  if (!base) return null;
+  const value = Number(base) * (unit === "B" ? 1_000_000_000 : 1_000_000);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function capTicketValue(capUsd: number): { amount: string; unit: CapUnit } {
+  if (!(capUsd > 0) || !Number.isFinite(capUsd)) return { amount: "", unit: "M" };
+  if (capUsd >= 1_000_000_000) {
+    const amount = capUsd / 1_000_000_000;
+    return { amount: trimDecimal(amount), unit: "B" };
+  }
+  const amount = capUsd / 1_000_000;
+  return { amount: trimDecimal(amount), unit: "M" };
 }
 
 export function parsePositiveDecimal(raw: string): string | null {
@@ -55,6 +74,32 @@ export function impliedPrice(capUsd: number, supply: number, quoteUsd: number): 
   const price = capUsd / (supply * quoteUsd);
   if (!Number.isFinite(price) || price <= 0) return null;
   return trimDecimal(price);
+}
+
+function asPositiveDecimal(value: string | number): string | null {
+  if (typeof value === "string") return parsePositiveDecimal(value);
+  if (!(value > 0) || !Number.isFinite(value)) return null;
+  return trimDecimal(value);
+}
+
+/** Convert a USDC/USD token price into the selected quote asset. */
+export function quotePriceFromUsd(usdPrice: string | number, quoteUsd: string | number): string | null {
+  const usd = asPositiveDecimal(usdPrice);
+  const quote = asPositiveDecimal(quoteUsd);
+  if (!usd || !quote) return null;
+  const scaled = (toScaled(usd) * BigInt(10) ** BigInt(SCALE)) / toScaled(quote);
+  if (scaled <= BigInt(0)) return null;
+  return fromScaled(scaled);
+}
+
+/** Convert a quote-asset token price back into USDC/USD. */
+export function usdPriceFromQuote(quotePrice: string | number, quoteUsd: string | number): string | null {
+  const price = asPositiveDecimal(quotePrice);
+  const quote = asPositiveDecimal(quoteUsd);
+  if (!price || !quote) return null;
+  const scaled = (toScaled(price) * toScaled(quote)) / (BigInt(10) ** BigInt(SCALE));
+  if (scaled <= BigInt(0)) return null;
+  return fromScaled(scaled);
 }
 
 /**
