@@ -133,18 +133,31 @@ function CardBody({ t, on, onSharePnl }: { t: TradeCardState; on: boolean; onSha
   const buy = t.side !== "sell";
   const filled = t.filled !== false;
   const pred = !!t.market;
+  const limit = !!t.limit;
   const what = pred ? (t.outcome ?? "Yes") : (t.sym ?? "");
-  const verb = filled ? (buy ? "Bought" : "Sold") : "Order for";
-  const kicker = `${buy ? "Buy" : "Sell"} ${filled ? "filled" : "order placed"} · on RaptorX`;
+  const verb = limit ? (buy ? "Buy" : "Sell") : filled ? (buy ? "Bought" : "Sold") : "Order for";
+  const kicker = limit
+    ? `${buy ? "Buy" : "Sell"} limit opened · on RaptorX`
+    : `${buy ? "Buy" : "Sell"} ${filled ? "filled" : "order placed"} · on RaptorX`;
   const qty = t.qty != null ? shortAmount(String(t.qty)) : null;
   const price = priceText(t.price ?? null);
-  const sub = pred ? t.market : [qty && `${qty} ${t.sym}`, price && `at ${price}`].filter(Boolean).join(" ");
-  const said = pred
-    ? filled
-      ? `Just ${buy ? "bought" : "sold"} ${what} on "${t.market}" on RaptorX`
-      : `Just placed a ${what} order on "${t.market}" on RaptorX`
-    : `Just ${buy ? "bought" : "sold"} $${t.sym} on RaptorX`;
-  const viewHref = pred ? hrefForOrders({ venue: t.venue, view: "positions" }) : ACCOUNT_HUB.portfolio;
+  const sub = limit
+    ? [t.target, t.expiry ? `expires in ${t.expiry}` : null].filter(Boolean).join(" · ")
+    : pred
+      ? t.market
+      : [qty && `${qty} ${t.sym}`, price && `at ${price}`].filter(Boolean).join(" ");
+  const said = limit
+    ? `Just opened a ${buy ? "buy" : "sell"} limit on $${t.sym} on RaptorX`
+    : pred
+      ? filled
+        ? `Just ${buy ? "bought" : "sold"} ${what} on "${t.market}" on RaptorX`
+        : `Just placed a ${what} order on "${t.market}" on RaptorX`
+      : `Just ${buy ? "bought" : "sold"} $${t.sym} on RaptorX`;
+  const viewHref = limit
+    ? hrefForOrders({ venue: "crypto", view: "open", token: t.address })
+    : pred
+      ? hrefForOrders({ venue: t.venue, view: "positions" })
+      : ACCOUNT_HUB.portfolio;
   // Designer PR #9: a crypto sell with the average buy price offers the realized PNL card.
   // Without buyPrice, and on every prediction sell, the card keeps Share on X.
   const sharePnl = !buy && !pred && filled && (t.buyPrice ?? 0) > 0 && t.price != null && t.qty != null;
@@ -174,7 +187,15 @@ function CardBody({ t, on, onSharePnl }: { t: TradeCardState; on: boolean; onSha
         <div className="tc__txt">
           <span className="tc__k">{kicker}</span>
           <b>
-            {verb} <span className="rx-num">{money(t.usd)}</span> of {what}
+            {limit && (t.levels ?? 1) > 1 ? (
+              <>
+                {t.levels} limit {buy ? "buys" : "sells"} · <span className="rx-num">{money(t.usd)}</span> of {what}
+              </>
+            ) : (
+              <>
+                {verb} <span className="rx-num">{money(t.usd)}</span> of {what}
+              </>
+            )}
           </b>
           {sub ? <span className="rx-num">{sub}</span> : null}
         </div>
@@ -200,7 +221,7 @@ function CardBody({ t, on, onSharePnl }: { t: TradeCardState; on: boolean; onSha
           </a>
         )}
         <Link className="rx-btn rx-btn--secondary rx-btn--s" href={viewHref} onClick={closeTradeCard}>
-          {pred ? "View position" : "View portfolio"}
+          {limit ? "View orders" : pred ? "View position" : "View portfolio"}
         </Link>
       </div>
       <span className="tc__time" aria-hidden="true">

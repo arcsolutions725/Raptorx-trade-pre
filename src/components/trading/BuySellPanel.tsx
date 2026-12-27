@@ -176,7 +176,7 @@ export function BuySellPanel({
           onChooseToken={onChooseToken}
         />
       ) : (
-        <LimitOrderTicket address={tradeAddress} symbol={symbol?.replace(/^\$/, "") || null} />
+        <LimitOrderTicket address={tradeAddress} symbol={symbol?.replace(/^\$/, "") || null} logoUrl={logoUrl ?? null} />
       )}
     </div>
   );

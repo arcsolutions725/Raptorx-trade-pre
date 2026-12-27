@@ -35,6 +35,14 @@ export interface TradeCardInput {
   venue?: TradeCardVenue;
   /** false: the order is placed and may still be waiting to fill. Default true. */
   filled?: boolean;
+  /** Limit order opened, waiting for the target. */
+  limit?: boolean;
+  /** Limit: formatted target, e.g. "Market cap · $20,000,000 · ETH". */
+  target?: string;
+  /** Limit: expiry label, e.g. "24h". */
+  expiry?: string;
+  /** Limit: how many levels opened. */
+  levels?: number;
 }
 
 export interface TradeCardState extends TradeCardInput {

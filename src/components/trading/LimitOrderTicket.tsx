@@ -17,7 +17,8 @@ import { NATIVE_ETH_ADDRESS, USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/
 const GAS_RESERVE_WEI = parseUnits("0.0002", 18);
 const QUOTE_CHIPS: LimitQuoteSymbol[] = ["ETH", "USDC", "WETH"];
 import { showSuccessNotification } from "@/components/ui/notification";
-import { shortAddress } from "./tradeUi";
+import { showTradeCard } from "@/lib/tradeCard";
+import { shortAddress, tokenLogo } from "./tradeUi";
 
 type Expiry = "1h" | "24h" | "7d" | "30d";
 
@@ -77,9 +78,11 @@ interface OpenOrder {
 export function LimitOrderTicket({
   address,
   symbol,
+  logoUrl,
 }: {
   address: string | null;
   symbol: string | null;
+  logoUrl?: string | null;
 }) {
   const { ready, authenticated, login } = usePrivy();
   const { wallets } = useWallets();
@@ -262,11 +265,27 @@ export function LimitOrderTicket({
       setReview(false);
       setConfirmed(false);
       const failed = created.failed ?? [];
-      setNotice(
-        failed.length
-          ? `${created.orders.length} ${created.orders.length === 1 ? "level" : "levels"} opened. ${failed.map((item) => `Level ${item.index + 1}: ${item.error}`).join(" ")}`
-          : `${created.orders.length} limit ${created.orders.length === 1 ? "order" : "orders"} opened.`,
-      );
+      const opened = created.orders.length;
+      if (opened > 0) {
+        const sameExpiry = levels.every((level) => level.expiry === levels[0]?.expiry);
+        const target =
+          opened === 1 && rows[0]?.ok
+            ? `${mode === "cap" ? "Market cap" : "Price"} · ${rows[0].targetLabel} · ${quote}`
+            : `${opened} levels · ${quote}`;
+        showTradeCard({
+          side,
+          usd: combinedUsd ?? 0,
+          sym: label,
+          address,
+          logo: address ? tokenLogo({ address: address as Address, logoUrl: logoUrl ?? null }) : logoUrl,
+          filled: false,
+          limit: true,
+          target,
+          expiry: sameExpiry ? levels[0]?.expiry : undefined,
+          levels: opened,
+        });
+      }
+      setNotice(failed.length ? failed.map((item) => `Level ${item.index + 1}: ${item.error}`).join(" ") : null);
       void wallet.refreshBalances();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not place the order.");
