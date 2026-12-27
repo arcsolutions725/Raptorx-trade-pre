@@ -11,7 +11,7 @@ import { encodeFunctionData, formatUnits, parseUnits } from "viem";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { BASE_CHAIN_ID, type Address } from "@/lib/contracts/trading";
 import { capFromUnit, capTicketValue, expiryMs, formatDisplayPrice, minOutputRaw, parsePositiveDecimal, priceEligible, quoteDecimals, quotePriceFromUsd, usdPriceFromQuote, type CapUnit, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
-import { LIMIT_ORDER_EXECUTOR, limitOrderTypedData } from "@/lib/limitOrders/typedData";
+import { LIMIT_ORDER_EXECUTOR, limitOrderTypedDataForSigning } from "@/lib/limitOrders/typedData";
 import { NATIVE_ETH_ADDRESS, USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
 
 const GAS_RESERVE_WEI = parseUnits("0.0002", 18);
@@ -210,7 +210,7 @@ export function LimitOrderTicket({
         if (!row.ok || !row.inputRaw || !row.guard || !row.minOutRaw || !row.target) throw new Error("Review each level again.");
         const expiryUnix = String(Math.floor((Date.now() + expiryMs(levels[i].expiry)) / 1000));
         const nonce = String(Date.now() + i + 1);
-        const typed = limitOrderTypedData({
+        const typed = limitOrderTypedDataForSigning({
           wallet: account,
           chainId: BASE_CHAIN_ID,
           token: address as Address,

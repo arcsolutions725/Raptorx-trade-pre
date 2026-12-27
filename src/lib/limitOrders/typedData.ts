@@ -63,6 +63,19 @@ export function limitOrderTypedData(message: LimitOrderMessage) {
   };
 }
 
+/** JSON-safe typed data for Privy. uint256 fields stay decimal strings so the payload can be serialized. */
+export function limitOrderTypedDataForSigning(message: LimitOrderMessage) {
+  return {
+    domain: LIMIT_ORDER_DOMAIN,
+    types: LIMIT_ORDER_TYPES,
+    primaryType: "LimitOrder" as const,
+    message: {
+      ...message,
+      chainId: String(message.chainId),
+    },
+  };
+}
+
 export function isSignature(value: string): value is Hex {
   return /^0x[a-fA-F0-9]{130}$/.test(value);
 }
