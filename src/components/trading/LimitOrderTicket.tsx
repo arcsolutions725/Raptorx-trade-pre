@@ -5,10 +5,9 @@
  * Uses the same swap card styles: chips, wells, gold actions.
  */
 import { useEffect, useMemo, useState } from "react";
-import { usePrivy, useSendTransaction, useSigners, useWallets } from "@privy-io/react-auth";
+import { usePrivy, useSendTransaction, useSigners, useSignTypedData, useWallets } from "@privy-io/react-auth";
 import { getAccessToken } from "@privy-io/react-auth";
-import { createWalletClient, custom, encodeFunctionData, formatUnits, parseUnits } from "viem";
-import { base } from "viem/chains";
+import { encodeFunctionData, formatUnits, parseUnits } from "viem";
 import { useTradingWallet } from "@/hooks/trading/useTradingWallet";
 import { BASE_CHAIN_ID, type Address } from "@/lib/contracts/trading";
 import { capFromUnit, capTicketValue, expiryMs, formatDisplayPrice, minOutputRaw, parsePositiveDecimal, priceEligible, quoteDecimals, quotePriceFromUsd, usdPriceFromQuote, type CapUnit, type LimitMode, type LimitQuoteSymbol, type LimitSide } from "@/lib/limitOrders/math";
@@ -86,6 +85,7 @@ export function LimitOrderTicket({
   const { wallets } = useWallets();
   const { addSigners } = useSigners();
   const { sendTransaction } = useSendTransaction();
+  const { signTypedData } = useSignTypedData();
   const wallet = useTradingWallet({ token: address, enabled: !!address });
   const [wrapAmount, setWrapAmount] = useState("");
   const seenStatus = useState(() => new Map<string, string>())[0];
@@ -203,10 +203,6 @@ export function LimitOrderTicket({
         const message = err instanceof Error ? err.message : "";
         if (!/already|exist|duplicate/i.test(message)) throw err;
       }
-      const connected = wallets.find((w) => w.address?.toLowerCase() === account.toLowerCase());
-      const provider = connected ? await connected.getEthereumProvider() : null;
-      if (!provider) throw new Error("Wallet not available. Reconnect and try again.");
-      const client = createWalletClient({ account, chain: base, transport: custom(provider) });
       const signed = [];
       const feeCeilingBps = String(preview?.feeBps ?? 0);
       for (let i = 0; i < levels.length; i++) {
@@ -231,7 +227,15 @@ export function LimitOrderTicket({
           expiry: expiryUnix,
           nonce,
         });
-        const signature = await client.signTypedData(typed);
+        const { signature } = await signTypedData(
+          {
+            domain: typed.domain,
+            types: typed.types as unknown as Record<string, { name: string; type: string }[]>,
+            primaryType: typed.primaryType,
+            message: typed.message,
+          },
+          { address: account, uiOptions: { showWalletUIs: false } },
+        );
         signed.push({
           side,
           mode,
@@ -516,18 +520,24 @@ export function LimitOrderTicket({
 
       {review ? (
         <div className="rx-well swap__recv">
-          <span className="rx-eyebrow">Review</span>
+          <span className="rx-eyebrow swap__review-title">Review</span>
           {rows.map((row, index) => (
-            <p className="rx-small" key={levels[index].id}>
-              {side === "buy" ? "Buy" : "Sell"} {row.amountLabel}. Target {row.targetLabel}. Guard {row.guard} {quote}. At least {row.minLabel}.
-              {row.usdLabel ? ` ${row.usdLabel}.` : ""} Estimated trading fee {preview?.feeBps ?? 0} bps.
-              Approval is the exact {side === "buy" ? quote : label} amount if needed. You pay network gas.
-              Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
-              Cancel stops new fills and costs no extra fee.
-              {row.immediate ? " This level can fill immediately." : ""}
-            </p>
+            <ul className="swap__review-list" key={levels[index].id}>
+              {levels.length > 1 ? <li>Level {index + 1}</li> : null}
+              <li>{side === "buy" ? "Buy" : "Sell"} {row.amountLabel}</li>
+              <li>Target {row.targetLabel}</li>
+              <li>Guard {row.guard ? `${formatDisplayPrice(row.guard)} ${quote}` : "—"}</li>
+              <li>At least {row.minLabel}</li>
+              {row.usdLabel ? <li>{row.usdLabel}</li> : null}
+              <li>Estimated trading fee {preview?.feeBps ?? 0} bps</li>
+              <li>Approval is the exact {side === "buy" ? quote : label} amount if needed</li>
+              <li>You pay network gas</li>
+              <li>Expires in {levels[index].expiry} ({Intl.DateTimeFormat().resolvedOptions().timeZone})</li>
+              <li>Cancel stops new fills and costs no extra fee</li>
+              {row.immediate ? <li>This level can fill immediately</li> : null}
+            </ul>
           ))}
-          <p className="rx-small">Combined reserved input {combinedInput} {side === "buy" ? quote : label}.</p>
+          <p className="rx-small">Combined reserved input {formatDisplayPrice(combinedInput)} {side === "buy" ? quote : label}.</p>
           <label className="swap__accept">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             I reviewed these limits and want to sign each level.
@@ -719,7 +729,7 @@ function reviewLevel(
     target: ctx.mode === "cap" ? String(targetNum) : guard,
     targetLabel,
     amountLabel: `${level.amount} ${ctx.side === "buy" ? ctx.quote : "tokens"}`,
-    minLabel: `${formatUnits(minOut, ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals)} ${ctx.side === "buy" ? "tokens" : ctx.quote}`,
+    minLabel: `${formatDisplayPrice(formatUnits(minOut, ctx.side === "buy" ? ctx.tokenDecimals : ctx.quoteDecimals))} ${ctx.side === "buy" ? "tokens" : ctx.quote}`,
     usdLabel,
     immediate:
       ctx.mode === "price" && unitUsd != null && priceTarget

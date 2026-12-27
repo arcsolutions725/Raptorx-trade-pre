@@ -87,6 +87,9 @@
 .rx-swap .swap__limit-order dt { flex-shrink: 1; min-width: 0; color: var(--rx-text); overflow-wrap: anywhere; }
 .rx-swap .swap__limit-order dd { display: flex; flex-direction: column; gap: 4px; text-align: left; overflow-wrap: break-word; }
 .rx-swap .swap__limit-note { color: var(--rx-text-3); }
+.rx-swap .swap__review-title { color: var(--rx-gold-hi); }
+.rx-swap .swap__review-list { margin: 8px 0 0; padding-left: 18px; color: var(--rx-text-2); font-size: 13px; line-height: 1.5; }
+.rx-swap .swap__review-list li + li { margin-top: 4px; }
 
 /* ---------- notices ---------- */
 .rx-swap .swap__alert { padding: 11px 13px; border-radius: 12px; border: 1px solid var(--rx-line); background: var(--rx-surface-2); color: var(--rx-text-2); font-size: 13px; line-height: 1.45; }
