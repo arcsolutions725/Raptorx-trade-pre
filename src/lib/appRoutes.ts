@@ -56,6 +56,17 @@ export function hrefForExchange(opts?: { to?: string | null }): string {
   return to ? `/exchange?${new URLSearchParams({ to })}` : "/exchange";
 }
 
+/** Claw AI 5.0 Global Newsroom. */
+export const CLAW_NEWSROOM_HREF = "/claw-v5";
+/** Discover Stacks inside the Newsroom. */
+export const CLAW_STACKS_HREF = "/claw-v5?view=stacks";
+/** Stack Studio builder. */
+export const STACK_STUDIO_HREF = "/stacks/studio";
+/** A published Stack terminal. */
+export function hrefForStack(slug: string): string {
+  return `/stacks/${encodeURIComponent(slug)}`;
+}
+
 /** The account pages, one section with tabs: Portfolio · My orders & positions · Report history · Referrals. */
 export const ACCOUNT_HUB = {
   portfolio: "/portfolio",

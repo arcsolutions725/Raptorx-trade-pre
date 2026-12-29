@@ -1,5 +1,7 @@
 import type { Viewport } from "next";
 import "@/styles/pages/claw.css";
+import "@/styles/pages/stacks.css";
+import "@/styles/pages/newsroom.css";
 
 /** Explicit zoom-friendly viewport for Claw (iOS pinch / accessibility). */
 export const viewport: Viewport = {

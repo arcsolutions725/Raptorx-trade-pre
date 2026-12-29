@@ -96,6 +96,10 @@ model User {
   portfolioSnapshots PortfolioSnapshot[]
   referralCodeAliases ReferralCodeAlias[]
   depositConversions DepositConversion[]
+  stacks Stack[]
+  stackFollows StackFollow[]
+  newsSourceFollows NewsSourceFollow[]
+  stackClaims StackClaim[]
 
   @@index([xUserId])
   @@map("users")
@@ -759,4 +763,90 @@ model LimitOrderNotice {
 
   @@index([userId, createdAt])
   @@map("limit_order_notices")
+}
+
+// ---------------------------------------------------------------------------
+// Claw AI 5.0 Stacks (PR10): published research and trading terminals.
+// ---------------------------------------------------------------------------
+
+model Stack {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  ownerId        String
+  owner          User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name           String
+  thesis         String        @default("")
+  why            String        @default("")
+  category       String        @default("Markets")
+  tag            String        @default("")
+  status         String        @default("draft")
+  theme          String        @default("raptor")
+  customTheme    Json?
+  layout         Json
+  items          Json
+  coverImg       String?
+  accent         String        @default("#FFB800")
+  approved       Boolean       @default(false)
+  followersCount Int           @default(0)
+  forksCount     Int           @default(0)
+  forkedFromId   String?
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  updates        StackUpdate[]
+  follows        StackFollow[]
+
+  @@index([ownerId, updatedAt])
+  @@index([status, publishedAt])
+  @@map("stacks")
+}
+
+model StackFollow {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stackId   String
+  stack     Stack    @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  seenAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@unique([userId, stackId])
+  @@index([stackId])
+  @@map("stack_follows")
+}
+
+model StackUpdate {
+  id        String   @id @default(cuid())
+  stackId   String
+  stack     Stack    @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  tag       String?
+  kind      String   @default("post")
+  createdAt DateTime @default(now())
+
+  @@index([stackId, createdAt])
+  @@map("stack_updates")
+}
+
+model NewsSourceFollow {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, source])
+  @@map("news_source_follows")
+}
+
+model StackClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountUsd Float
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("stack_claims")
 }

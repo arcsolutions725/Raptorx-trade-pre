@@ -27,7 +27,7 @@ const POLL_MS = 30_000;
 const SHOW_MS = 5_500;
 const OUT_MS = 260;
 /** Where the feed stays quiet (design: landing, claw, portfolio, referrals, settings). */
-const QUIET = [/^\/$/, /^\/claw/, /^\/portfolio/, /^\/pnl/, /^\/auth/, /^\/phantom/, /^\/subscribe/, /^\/coming-soon/];
+const QUIET = [/^\/$/, /^\/claw/, /^\/portfolio/, /^\/pnl/, /^\/auth/, /^\/phantom/, /^\/subscribe/, /^\/coming-soon/, /^\/stacks\/studio/];
 const DIALOG_OPEN = '[aria-modal="true"], .pf-share, .rf-dlg';
 
 const gap = () => 18_000 + Math.random() * 14_000;
