@@ -35,7 +35,7 @@ function linkifyInline(input: string): string {
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
     (_m, label: string, href: string) => {
       const cleanHref = normalizeSourceUrl(href);
-      return `<a href="${cleanHref}" target="_blank" rel="noopener noreferrer" class="text-[#ffc000] underline decoration-[#ffc000]/70 underline-offset-2 hover:text-[#ffe07a]">${label}</a>`;
+      return `<a href="${cleanHref}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     },
   );
 
@@ -43,7 +43,7 @@ function linkifyInline(input: string): string {
     /(^|[\s(])((https?:\/\/[^\s)]+))/g,
     (_m, prefix: string, href: string) => {
       const cleanHref = normalizeSourceUrl(href);
-      return `${prefix}<a href="${cleanHref}" target="_blank" rel="noopener noreferrer" class="text-[#ffc000] underline decoration-[#ffc000]/70 underline-offset-2 hover:text-[#ffe07a]">${cleanHref}</a>`;
+      return `${prefix}<a href="${cleanHref}" target="_blank" rel="noopener noreferrer">${cleanHref}</a>`;
     },
   );
 }
@@ -224,10 +224,10 @@ function renderChatLine(row: string, key: string): ReactNode {
     return (
       <div
         key={key}
-        className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+        className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
       >
         <div
-          className="flex min-h-[1.625em] w-7 shrink-0 items-baseline justify-end pt-0.5 text-white/75 tabular-nums"
+          className="rex-pilot-num flex min-h-[1.625em] w-7 shrink-0 items-baseline justify-end pt-0.5"
           aria-hidden
         >
           {numbered[1]}.
@@ -247,13 +247,13 @@ function renderChatLine(row: string, key: string): ReactNode {
     return (
       <div
         key={key}
-        className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+        className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
       >
         <div
           className="flex min-h-[1.625em] shrink-0 items-center"
           aria-hidden
         >
-          <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
+          <span className="rex-pilot-bullet" />
         </div>
         <span className="min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: inner }} />
       </div>
@@ -265,13 +265,13 @@ function renderChatLine(row: string, key: string): ReactNode {
     return (
       <div
         key={key}
-        className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+        className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
       >
         <div
           className="flex min-h-[1.625em] shrink-0 items-center"
           aria-hidden
         >
-          <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
+          <span className="rex-pilot-bullet" />
         </div>
         <span className="min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: inner }} />
       </div>

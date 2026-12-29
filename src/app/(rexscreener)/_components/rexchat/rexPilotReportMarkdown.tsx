@@ -115,10 +115,10 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
       return (
         <div
           key={idx}
-          className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+          className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
         >
           <div
-            className="flex min-h-[1.625em] shrink-0 items-baseline justify-end pt-0.5 w-7 text-white/75 tabular-nums"
+            className="rex-pilot-num flex min-h-[1.625em] shrink-0 items-baseline justify-end pt-0.5 w-7"
             aria-hidden
           >
             {numbered[1]}.
@@ -133,13 +133,13 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
       return (
         <div
           key={idx}
-          className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+          className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
         >
           <div
             className="flex min-h-[1.625em] shrink-0 items-center"
             aria-hidden
           >
-            <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
+            <span className="rex-pilot-bullet" />
           </div>
           <span className="min-w-0 flex-1">{bullet}</span>
         </div>
@@ -152,13 +152,13 @@ export function renderRexPilotMarkdownSection(body: string): React.ReactNode {
       return (
         <div
           key={idx}
-          className="rex-pilot-body-text mb-2 flex items-start gap-2.5 pl-1"
+          className="rex-pilot-body-text rex-pilot-li mb-2 flex items-start gap-2.5 pl-1"
         >
           <div
             className="flex min-h-[1.625em] shrink-0 items-center"
             aria-hidden
           >
-            <span className="block h-1.5 w-1.5 rounded-full bg-[#f0cf7a]/70" />
+            <span className="rex-pilot-bullet" />
           </div>
           <span className="min-w-0 flex-1">{bullet}</span>
         </div>
