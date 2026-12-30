@@ -2,8 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePrivy } from "@privy-io/react-auth";
-import { usePhantomConnect } from "@/components/providers/PhantomConnectProvider";
 import { ChevronRight, MessageSquare, Plus, Search } from "lucide-react";
 import RexHeader from "@/components/ui/layout/Header";
 import Footer from "@/components/ui/layout/Footer";
@@ -12,6 +10,7 @@ import {
   saveChatsToStorage,
   type Chat,
 } from "@/lib/storage/chatStorage";
+import { useRaptorUser } from "@/app/claw-v5/_components/newsroom/useRaptorUser";
 
 /**
  * Claw AI 5.0 · chat history ("Chats and Library" in the design prototype).
@@ -70,15 +69,10 @@ function highlight(text: string, q: string) {
 }
 
 export default function ClawLibraryPage() {
-  const { authenticated: privyAuthenticated, user: privyUser, ready } =
-    usePrivy();
-  const { isAuthenticated: phantomAuthenticated, user: phantomUser } =
-    usePhantomConnect();
-  const authenticated = privyAuthenticated || phantomAuthenticated;
+  const { authenticated, userId: currentUserId } = useRaptorUser();
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [currentUserId, setCurrentUserId] = useState("");
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -93,57 +87,6 @@ export default function ClawLibraryPage() {
     }
   }, []);
 
-  // Resolve the user id (same request as the Claw pages).
-  useEffect(() => {
-    const fetchUser = async () => {
-      if (!ready && !phantomAuthenticated) return;
-      const authId = privyUser?.id || phantomUser?.id;
-      if (!authenticated || !authId) {
-        setCurrentUserId("");
-        return;
-      }
-      try {
-        let email: string | undefined;
-        if (phantomUser?.email) {
-          email = phantomUser.email;
-        } else if (privyUser) {
-          const privyUserWithEmail = privyUser as {
-            email?: { address?: string } | string;
-          };
-          email =
-            (typeof privyUserWithEmail.email === "object" &&
-              privyUserWithEmail.email?.address) ||
-            (typeof privyUserWithEmail.email === "string" &&
-              privyUserWithEmail.email) ||
-            undefined;
-        }
-        const res = await fetch("/api/user", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(privyUser?.id
-              ? { privyId: privyUser.id }
-              : { phantomId: phantomUser!.id }),
-            email,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setCurrentUserId(data?.user?.id || "");
-        }
-      } catch (error) {
-        console.error("Failed to fetch user:", error);
-      }
-    };
-    fetchUser();
-  }, [
-    ready,
-    authenticated,
-    privyUser,
-    phantomUser,
-    phantomAuthenticated,
-  ]);
-
   // Refresh the list from the backend once the user is known.
   useEffect(() => {
     if (!currentUserId) return;
@@ -154,8 +97,8 @@ export default function ClawLibraryPage() {
         if (!res.ok) return;
         const data = await res.json();
         const fetched: Chat[] = data.chats || [];
+        if (!cancelled) setChats(fetched);
         saveChatsToStorage(fetched);
-        if (!cancelled) setChats(getChatsFromStorage());
       } catch (error) {
         console.error("Error fetching chats:", error);
       }

@@ -25,7 +25,7 @@
 
 /* buy / sell / yes / no: always readable on any theme */
 .tm-bs,.tm-yn{display:inline-flex;gap:4px;flex-shrink:0}
-.tm-buy,.tm-sell,.tm-yes,.tm-no{height:26px;padding:0 9px;border-radius:calc(var(--tm-r) * .45 + 2px);border:1px solid;font-size:12px;font-weight:700;background:transparent;white-space:nowrap}
+.tm-buy,.tm-sell,.tm-yes,.tm-no{display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:calc(var(--tm-r) * .45 + 2px);border:1px solid;font-size:12px;font-weight:700;background:transparent;white-space:nowrap;text-decoration:none}
 .tm-buy,.tm-yes{color:var(--tm-up);border-color:color-mix(in srgb,var(--tm-up) 40%,transparent);background:color-mix(in srgb,var(--tm-up) 12%,transparent)}
 .tm-sell,.tm-no{color:var(--tm-down);border-color:color-mix(in srgb,var(--tm-down) 40%,transparent);background:color-mix(in srgb,var(--tm-down) 12%,transparent)}
 .tm-yes b,.tm-no b{font-family:var(--tm-num);font-weight:600}

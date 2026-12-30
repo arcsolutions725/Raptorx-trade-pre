@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publishChecks, type StackItem, type StackWidget } from "@/lib/stacks/catalog";
+import { uniqueStackItems } from "@/lib/stacks/items";
 import { serializeStack, stackInclude, uniqueSlug } from "@/lib/stacks/server";
 
 export const dynamic = "force-dynamic";
@@ -70,7 +71,7 @@ export async function PATCH(
       theme: body.theme ?? row.theme,
       customTheme: body.customTheme === undefined ? row.customTheme : body.customTheme,
       layout: (body.layout ?? row.layout) as StackWidget[],
-      items: (body.items ?? row.items) as StackItem[],
+      items: uniqueStackItems((body.items ?? row.items) as StackItem[]),
       coverImg: body.coverImg === undefined ? row.coverImg : body.coverImg,
     };
     if (body.publish) {

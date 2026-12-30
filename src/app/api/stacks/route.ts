@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publishChecks, STACK_TEMPLATES, type StackItem, type StackWidget } from "@/lib/stacks/catalog";
+import { uniqueStackItems } from "@/lib/stacks/items";
 import { serializeStack, stackInclude, uniqueSlug } from "@/lib/stacks/server";
 
 export const dynamic = "force-dynamic";
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
         slug,
         thesis: body.thesis?.trim() || "",
         why: body.why?.trim() || "",
-        items: body.items ?? [],
+        items: uniqueStackItems(body.items ?? []),
         layout: body.layout ?? template.layout,
       });
       if (checks.some((c) => !c.ok)) {
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
         theme: body.theme || "raptor",
         customTheme: (body.customTheme ?? undefined) as Prisma.InputJsonValue | undefined,
         layout: (body.layout ?? template.layout) as Prisma.InputJsonValue,
-        items: (body.items ?? []) as Prisma.InputJsonValue,
+        items: uniqueStackItems(body.items ?? []) as Prisma.InputJsonValue,
         status: body.publish ? "published" : "draft",
         publishedAt: body.publish ? new Date() : null,
       },

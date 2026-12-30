@@ -30,6 +30,7 @@ import {
   MarketThumb,
   ReportIcon,
   formatCents,
+  marketTitleOf,
 } from "./listUi";
 
 type MarketReportData = {
@@ -395,16 +396,16 @@ function TableRow({
           REX_TABLE_PIN,
           "z-[1] flex min-w-0 cursor-pointer items-center gap-3 self-stretch py-3 pl-3 pr-2.5 transition-colors duration-150 group-hover/row:bg-[#15120C] sm:pl-1",
         )}
-        title={market.title}
+        title={marketTitleOf(market)}
         onClick={handleClick}
       >
-        <MarketThumb src={symbolImageUrl} title={market.title} size={32} />
+        <MarketThumb src={symbolImageUrl} title={marketTitleOf(market)} size={32} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <button
             type="button"
             className="line-clamp-2 min-w-0 whitespace-normal break-words text-left text-[14px] font-semibold leading-[1.3] text-rx-text transition-colors hover:text-rx-gold-hi focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi md:line-clamp-1"
           >
-            {market.title}
+            {marketTitleOf(market)}
           </button>
           {showMeta && (
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-rx-text-2">
@@ -442,7 +443,7 @@ function TableRow({
             onClick={handleGenerateButtonClick}
             disabled={isGenerating || !ready}
             className="rx-btn rx-btn--report rx-btn--s"
-            aria-label={`Generate report for ${market.title}`}
+            aria-label={`Generate report for ${marketTitleOf(market)}`}
           >
             <ReportIcon />
             Generate report

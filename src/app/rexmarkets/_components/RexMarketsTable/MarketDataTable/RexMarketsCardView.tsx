@@ -29,6 +29,7 @@ import {
   ReportIcon,
   formatCents,
   formatPct,
+  marketTitleOf,
 } from "./listUi";
 
 /** Listing rows: Kalshi has no `id`; Polymarket/Limitless do. Optional `id` covers all union members. */
@@ -409,7 +410,7 @@ const MarketDenseCard = memo(function MarketDenseCard({
     const vol = (market as any).volume ?? (market as any).volume24hr ?? 0;
     const eid =
       (market as any).id != null ? String((market as any).id) : undefined;
-    onMarketSelected(key, market.title ?? "", vol, eid, (market as any)._source);
+    onMarketSelected(key, marketTitleOf(market), vol, eid, (market as any)._source);
   }, [market, onMarketSelected]);
 
   const onGenerateClick = useCallback(async () => {
@@ -483,7 +484,7 @@ const MarketDenseCard = memo(function MarketDenseCard({
         )}
       >
         <header className="flex min-w-0 items-start gap-3">
-          <MarketThumb src={symbolImageUrl} title={market.title} size={42} />
+          <MarketThumb src={symbolImageUrl} title={marketTitleOf(market)} size={42} />
           <div className="min-w-0 flex-1">
             <h3 className="m-0 min-w-0">
               <button
@@ -494,10 +495,10 @@ const MarketDenseCard = memo(function MarketDenseCard({
                   "cursor-pointer transition-colors hover:text-rx-gold-hi",
                   "focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rx-gold-hi",
                 )}
-                title={market.title}
-                aria-label={`Open market: ${market.title}`}
+                title={marketTitleOf(market)}
+                aria-label={`Open market: ${marketTitleOf(market)}`}
               >
-                {market.title}
+                {marketTitleOf(market)}
               </button>
             </h3>
             {/* no venue names on the list (owner, 2026-12-02): they show inside the market */}

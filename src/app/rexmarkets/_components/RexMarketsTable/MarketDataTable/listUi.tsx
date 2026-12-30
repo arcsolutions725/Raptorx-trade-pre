@@ -12,6 +12,12 @@ import clsx from "clsx";
 import { thumbUrl } from "@/lib/thumb";
 import { REX_TABLE_GRID, REX_TABLE_MIN_W } from "./TableHeader";
 
+/** Some venues send `question` or `slug` and leave `title` empty. */
+export function marketTitleOf(market: { title?: string | null; question?: string | null; slug?: string | null }) {
+  const title = String(market.title || market.question || market.slug || "").trim();
+  return title || "Market";
+}
+
 export type MarketVenue =
   | "kalshi"
   | "polymarket"

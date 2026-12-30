@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { slugify, type StackItem, type StackWidget } from "./catalog";
+import { uniqueStackItems } from "./items";
 
 export type StackRecord = {
   id: string;
@@ -35,7 +36,7 @@ function asLayout(v: unknown): StackWidget[] {
   return Array.isArray(v) ? (v as StackWidget[]) : [];
 }
 function asItems(v: unknown): StackItem[] {
-  return Array.isArray(v) ? (v as StackItem[]) : [];
+  return uniqueStackItems(Array.isArray(v) ? (v as StackItem[]) : []);
 }
 
 export function serializeStack(

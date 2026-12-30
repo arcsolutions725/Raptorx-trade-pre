@@ -10,10 +10,23 @@ import { markClawV5Prefill } from "@/lib/clawV5/scrollIntent";
 import type { CSSProperties } from "react";
 import { StackTerminal } from "@/components/stacks/StackTerminal";
 import { useRaptorUser } from "@/app/claw-v5/_components/newsroom/useRaptorUser";
+import { showSuccessNotification } from "@/components/ui/notification";
 
 function ago(iso: string) {
-  const h = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 3600000));
+  const ms = Date.now() - new Date(iso).getTime();
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+}
+
+async function copyLink(link: string) {
+  try {
+    await navigator.clipboard.writeText(link);
+    showSuccessNotification("Link copied", link);
+  } catch {
+    showSuccessNotification("Copy this link", link);
+  }
 }
 
 function backLabel() {
@@ -34,7 +47,7 @@ export default function StackPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const router = useRouter();
-  const { authenticated, login, userId } = useRaptorUser();
+  const { authenticated, ready, login, userId } = useRaptorUser();
   const [stack, setStack] = useState<StackRecord | null>(null);
   const [mine, setMine] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -61,9 +74,11 @@ export default function StackPage() {
   };
 
   useEffect(() => {
+    if (!ready && !authenticated) return;
+    if (authenticated && !userId) return;
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, userId]);
+  }, [slug, userId, ready, authenticated]);
 
   if (missing) {
     return (
@@ -112,7 +127,7 @@ export default function StackPage() {
             </small>
           </span>
         </div>
-        <button type="button" className="sx-url" onClick={() => navigator.clipboard.writeText(link)}>
+        <button type="button" className="sx-url" onClick={() => void copyLink(link)}>
           <span>
             {typeof window !== "undefined" ? window.location.host : "raptorx.trade"}/stacks/{stack.slug}
           </span>
@@ -166,7 +181,7 @@ export default function StackPage() {
           >
             Fork
           </button>
-          <button type="button" className="sx-btn sx-btn--icon" aria-label="Share" onClick={() => navigator.clipboard.writeText(link)}>
+          <button type="button" className="sx-btn sx-btn--icon" aria-label="Share" onClick={() => void copyLink(link)}>
             Share
           </button>
         </div>

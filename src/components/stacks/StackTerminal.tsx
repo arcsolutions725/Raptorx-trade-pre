@@ -2,11 +2,12 @@
 
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { hrefForExchange } from "@/lib/appRoutes";
 import type { StackItem, StackWidget } from "@/lib/stacks/catalog";
 import { STACK_WIDGETS } from "@/lib/stacks/catalog";
+import { tradeHref, uniqueStackItems } from "@/lib/stacks/items";
 import type { StackRecord } from "@/lib/stacks/server";
 import { themeOf, themeStyle } from "@/lib/stacks/theme";
+import { AllocationWidget, ChartWidget, MoversWidget, PerformanceWidget, PositionsWidget } from "@/components/stacks/StackLiveWidgets";
 
 const WIDTHS = [3, 4, 6, 8, 12];
 
@@ -114,8 +115,9 @@ function Widget({
   onDropOn?: () => void;
 }) {
   const title = STACK_WIDGETS.find((w) => w.t === widget.t)?.name ?? widget.t;
-  const markets = stack.items.filter((i): i is Extract<StackItem, { kind: "m" }> => i.kind === "m");
-  const tokens = stack.items.filter((i): i is Extract<StackItem, { kind: "t" }> => i.kind === "t");
+  const items = uniqueStackItems(stack.items);
+  const markets = items.filter((i): i is Extract<StackItem, { kind: "m" }> => i.kind === "m");
+  const tokens = items.filter((i): i is Extract<StackItem, { kind: "t" }> => i.kind === "t");
   return (
     <section
       className={`tm-w tm-w--${widget.t}${selected ? " is-sel" : ""}`}
@@ -189,7 +191,7 @@ function Widget({
               ))}
               {tokens.map((t) => (
                 <li key={t.symbol}>
-                  <Link href={t.address ? hrefForExchange({ to: t.address }) : "/exchange"}>{t.symbol}</Link>
+                  <Link href={tradeHref(t)}>{t.symbol}</Link>
                 </li>
               ))}
             </ul>
@@ -200,7 +202,7 @@ function Widget({
         {widget.t === "ticket" ? (
           <div>
             {tokens[0] ? (
-              <Link className="tm-btn" href={tokens[0].address ? hrefForExchange({ to: tokens[0].address }) : "/exchange"}>
+              <Link className="tm-btn" href={tradeHref(tokens[0])}>
                 Trade {tokens[0].symbol}
               </Link>
             ) : markets[0]?.href ? (
@@ -219,9 +221,11 @@ function Widget({
           </button>
         ) : null}
         {widget.t === "news" ? <p className="tm-empty">Headlines tied to this Stack show here from the Newsroom.</p> : null}
-        {widget.t === "chart" || widget.t === "performance" || widget.t === "allocation" || widget.t === "movers" || widget.t === "positions" ? (
-          <p className="tm-empty">{tokens.map((t) => t.symbol).join(" · ") || markets.map((m) => m.question).join(" · ") || "Add items to fill this widget."}</p>
-        ) : null}
+        {widget.t === "chart" ? <ChartWidget items={items} /> : null}
+        {widget.t === "positions" ? <PositionsWidget items={items} /> : null}
+        {widget.t === "movers" ? <MoversWidget items={items} /> : null}
+        {widget.t === "performance" ? <PerformanceWidget items={items} /> : null}
+        {widget.t === "allocation" ? <AllocationWidget items={items} /> : null}
         {widget.t === "image" ? (stack.coverImg ? <img src={stack.coverImg} alt="" /> : <p className="tm-empty">No image yet.</p>) : null}
       </div>
     </section>

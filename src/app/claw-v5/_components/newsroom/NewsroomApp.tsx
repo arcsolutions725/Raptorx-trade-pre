@@ -11,7 +11,9 @@ import { showErrorNotification, showSuccessNotification } from "@/components/ui/
 import { hrefForExchange, hrefForStack, STACK_STUDIO_HREF } from "@/lib/appRoutes";
 import { consumeClawV5Prefill } from "@/lib/clawV5/scrollIntent";
 import type { NewsMarket, NewsStory, NewsroomFeed, NewsToken } from "@/lib/newsroom/types";
+import { uniqueStackItems } from "@/lib/stacks/items";
 import type { StackRecord } from "@/lib/stacks/server";
+import { NavIcon } from "./NavIcons";
 import ChatInput, { type PredictionMarketMode } from "../chat/ChatInput";
 import Message from "../chat/Message";
 import { useNewsroomChat } from "./useNewsroomChat";
@@ -22,8 +24,21 @@ import { STACK_THEME_TOKENS } from "@/lib/stacks/theme";
 type View = "news" | "stacks" | "graph" | "following" | "mine";
 
 function rel(iso: string) {
-  const h = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 3600000));
+  const ms = Date.now() - new Date(iso).getTime();
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+}
+
+function storyPrompt(s: NewsStory, full: boolean) {
+  const market = s.m
+    ? `Linked market: ${s.m.question} (${s.m.yesCents}¢ Yes on ${venueName(s.m.provider)}).`
+    : "No linked prediction market.";
+  const tokens = s.crypto
+    .map((t) => `${t.symbol}${t.priceUsd != null ? ` $${t.priceUsd}` : ""}${t.changePct != null ? ` ${t.changePct > 0 ? "+" : ""}${t.changePct.toFixed(2)}%` : ""}`)
+    .join(", ");
+  return `${full ? "Full report" : "Give me a full report on this story"}: ${s.h}. ${plainNewsText(s.s)} ${market}${tokens ? ` Live tokens: ${tokens}.` : ""}`;
 }
 
 function plainNewsText(s: string) {
@@ -274,8 +289,8 @@ export default function NewsroomApp() {
     }
     void fetch(`/api/stacks/mine?userId=${userId}`)
       .then((r) => r.json())
-      .then((d) => (d?.stacks ? setMine(d) : setMine(null)))
-      .catch(() => setMine(null));
+      .then((d) => (d?.stacks ? setMine(d) : setMine({ stacks: [], rewards: { earned: 0, available: 0, thisMonth: 0, forks: 0, followers: 0 } })))
+      .catch(() => setMine({ stacks: [], rewards: { earned: 0, available: 0, thisMonth: 0, forks: 0, followers: 0 } }));
     void fetch(`/api/stacks/following?userId=${userId}`)
       .then((r) => r.json())
       .then((d) => setFollowing({ stacks: d.stacks || [], sources: d.sources || [] }))
@@ -360,17 +375,19 @@ export default function NewsroomApp() {
       <div className="nr-shell">
         <nav className="nr-mnav" aria-label="Newsroom">
           {[
-            ["news", "Pulse"],
-            ["stacks", "Stacks"],
-            ["graph", "Graph"],
-            ["following", "Following"],
-            ["mine", "Mine"],
-          ].map(([id, label]) => (
+            ["news", "Pulse", "globe"],
+            ["stacks", "Stacks", "stack"],
+            ["graph", "Graph", "fork"],
+            ["following", "Following", "eye"],
+            ["mine", "Mine", "wallet"],
+          ].map(([id, label, icon]) => (
             <button key={id} type="button" className="rx-chip" aria-current={view === id ? "page" : undefined} onClick={() => go(id as View)}>
+              <NavIcon name={icon as "globe" | "stack" | "fork" | "eye" | "wallet"} size={14} />
               {label}
             </button>
           ))}
           <Link className="rx-btn rx-btn--secondary rx-btn--s" href={STACK_STUDIO_HREF}>
+            <NavIcon name="plus" size={14} />
             Create
           </Link>
         </nav>
@@ -384,29 +401,35 @@ export default function NewsroomApp() {
                 Claw AI <b>5.0</b>
               </span>
               <button className="rx-icon-btn rx-icon-btn--s nr-rail__hide" type="button" aria-label="Hide panel" title="Hide panel" onClick={() => setRailHidden(true)}>
-                ▤
+                <NavIcon name="panel" size={15} />
               </button>
             </div>
             <nav className="nr-nav" aria-label="Newsroom">
               <a href="/claw-v5" aria-current={view === "news" ? "page" : undefined} onClick={(e) => { e.preventDefault(); go("news"); }}>
+                <NavIcon name="globe" />
                 World Pulse
               </a>
               <a href="/claw-v5?view=stacks" aria-current={view === "stacks" ? "page" : undefined} onClick={(e) => { e.preventDefault(); go("stacks"); }}>
+                <NavIcon name="stack" />
                 Discover Stacks
               </a>
               <a href="/claw-v5?view=graph" aria-current={view === "graph" ? "page" : undefined} onClick={(e) => { e.preventDefault(); go("graph"); }}>
+                <NavIcon name="fork" />
                 Stack Graph
               </a>
               <a href="/claw-v5?view=following" aria-current={view === "following" ? "page" : undefined} onClick={(e) => { e.preventDefault(); go("following"); }}>
+                <NavIcon name="eye" />
                 Following
                 {following.stacks.filter((s) => s.hasNew).length ? <span className="nr-nav__n nr-nav__n--fol rx-num">{following.stacks.filter((s) => s.hasNew).length}</span> : null}
               </a>
               <a href="/claw-v5?view=mine" aria-current={view === "mine" ? "page" : undefined} onClick={(e) => { e.preventDefault(); go("mine"); }}>
+                <NavIcon name="wallet" />
                 My Stacks
                 {mine?.rewards.available ? <span className="nr-nav__n rx-num">${mine.rewards.available.toFixed(0)}</span> : null}
               </a>
             </nav>
             <Link className="rx-btn rx-btn--secondary nr-create" href={STACK_STUDIO_HREF}>
+              <NavIcon name="plus" size={15} />
               Create a Stack
             </Link>
             {view === "news" ? (
@@ -596,7 +619,7 @@ export default function NewsroomApp() {
                             <button type="button" className="nc__act nc__act--rep" onClick={() => setPreviewId((id) => (id === s.id ? null : s.id))}>
                               Preview report
                             </button>
-                            <button type="button" className="nc__act nc__act--claw" onClick={() => ask(`Give me a full report on this story: ${s.h}. ${s.s}`, s.h)}>
+                            <button type="button" className="nc__act nc__act--claw" onClick={() => ask(storyPrompt(s, false), s.h)}>
                               Ask Claw
                             </button>
                             <button type="button" className="nc__act" onClick={() => needLogin("Log in to add these markets to a Stack", () => setAddStory(s))}>
@@ -621,7 +644,7 @@ export default function NewsroomApp() {
                                   onClick={() => {
                                     setPreviewId(null);
                                     setChatWide(true);
-                                    ask(`Full report: ${s.h}. ${s.s}`, s.h);
+                                    ask(storyPrompt(s, true), s.h);
                                   }}
                                 >
                                   Expand with Claw
@@ -865,6 +888,8 @@ export default function NewsroomApp() {
                           </Link>
                         </div>
                       </div>
+                    ) : authenticated && !mine ? (
+                      <p className="nr-emptyv">Loading your Stacks…</p>
                     ) : (
                       <>
                         <div className="mn-kpis">
@@ -1171,7 +1196,7 @@ export default function NewsroomApp() {
               className="rx-btn rx-btn--claw"
               onClick={() => {
                 setStory(null);
-                ask(`Full report: ${story.h}`, story.h);
+                ask(storyPrompt(story, true), story.h);
               }}
             >
               Expand with Claw
@@ -1281,7 +1306,17 @@ export default function NewsroomApp() {
       ) : null}
 
       {addStory ? (
-        <AddToStackModal story={addStory} stacks={(mine?.stacks ?? []).filter((s) => s.ownerId === userId)} userId={userId} onClose={() => setAddStory(null)} />
+        <AddToStackModal
+          story={addStory}
+          stacks={(mine?.stacks ?? []).filter((s) => s.ownerId === userId)}
+          userId={userId}
+          onClose={() => setAddStory(null)}
+          onAdded={() => {
+            void fetch(`/api/stacks/mine?userId=${userId}`)
+              .then((r) => r.json())
+              .then((d) => (d?.stacks ? setMine(d) : undefined));
+          }}
+        />
       ) : null}
 
       {claimOpen ? (
@@ -1442,11 +1477,13 @@ function AddToStackModal({
   stacks,
   userId,
   onClose,
+  onAdded,
 }: {
   story: NewsStory;
   stacks: StackRecord[];
   userId: string;
   onClose: () => void;
+  onAdded?: () => void;
 }) {
   const router = useRouter();
   const [picked, setPicked] = useState<string[]>([...(story.m ? [story.m.question] : []), ...story.crypto.map((t) => t.symbol)]);
@@ -1488,7 +1525,7 @@ function AddToStackModal({
               const res = await fetch("/api/stacks", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ userId, name: story.h.slice(0, 40), items, template: "prediction" }),
+                body: JSON.stringify({ userId, name: story.h.slice(0, 40), items: uniqueStackItems(items), template: "prediction" }),
               });
               const data = await res.json();
               if (data?.stack?.slug) router.push(`${STACK_STUDIO_HREF}?edit=${data.stack.slug}`);
@@ -1498,8 +1535,9 @@ function AddToStackModal({
             await fetch(`/api/stacks/${target}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ userId, items: [...(current?.items ?? []), ...items] }),
+              body: JSON.stringify({ userId, items: uniqueStackItems([...(current?.items ?? []), ...items]) }),
             });
+            onAdded?.();
             onClose();
           }}
         >
