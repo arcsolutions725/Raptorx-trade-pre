@@ -25,6 +25,14 @@ function rel(iso: string) {
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
+function venueName(provider: NewsMarket["provider"]) {
+  if (provider === "limitless") return "Limitless";
+  if (provider === "myriad") return "Myriad";
+  if (provider === "predictfun") return "Predict Fun";
+  if (provider === "kalshi") return "Kalshi";
+  return "Polymarket";
+}
+
 export default function NewsroomApp() {
   const router = useRouter();
   const params = useSearchParams();
@@ -344,7 +352,7 @@ export default function NewsroomApp() {
                                 <span>
                                   <b>{s.m.question}</b>
                                   <span className="rx-small">
-                                    {s.m.volume} · {s.m.ends}
+                                    {venueName(s.m.provider)} · {s.m.volume} · {s.m.ends}
                                   </span>
                                 </span>
                               </button>
@@ -367,6 +375,7 @@ export default function NewsroomApp() {
                                 <div key={m.id} className="nc__mx">
                                   <Link href={m.href} className="nc__mxq">
                                     <b>{m.question}</b>
+                                    <span className="rx-small">{venueName(m.provider)}</span>
                                   </Link>
                                   <span className="rx-num nc__mxy">{m.yesCents}%</span>
                                   <div className="nr-yn">
@@ -765,8 +774,8 @@ export default function NewsroomApp() {
               <>
                 <h2 className="nr-h2">Market pulse</h2>
                 {(feed?.pulse ?? []).map((m: NewsMarket) => (
-                  <Link key={m.id} href={m.href}>
-                    {m.question} · {m.yesCents}¢
+                  <Link key={`${m.provider}-${m.id}`} href={m.href}>
+                    {venueName(m.provider)} · {m.question} · {m.yesCents}¢
                   </Link>
                 ))}
                 <h2 className="nr-h2">Movers</h2>
@@ -941,7 +950,7 @@ export default function NewsroomApp() {
           <div className="rx-nr-modal__card" onClick={(e) => e.stopPropagation()}>
             <h2>{mktPop.question}</h2>
             <p>
-              Yes {mktPop.yesCents}¢ · {mktPop.volume} · {mktPop.ends}
+              {venueName(mktPop.provider)} · Yes {mktPop.yesCents}¢ · {mktPop.volume} · {mktPop.ends}
             </p>
             <div className="nr-yn">
               <button type="button" className="rx-yes" onClick={() => needLogin("Log in to place this trade", () => router.push(mktPop.href))}>
@@ -952,7 +961,7 @@ export default function NewsroomApp() {
               </button>
             </div>
             <Link className="rx-btn rx-btn--secondary" href={mktPop.href}>
-              Open market
+              Open on {venueName(mktPop.provider)}
             </Link>
           </div>
         </div>

@@ -1,6 +1,15 @@
 import { getCryptoHeadlines, type NewsItem } from "@/lib/api/news";
 import { USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
-import { getRexmarketsDetailHref } from "@/lib/rexmarkets/marketRoutes";
+import {
+  loadNewsroomMarketPool,
+  mapLimit,
+  marketScore,
+  pulseFromPool,
+  rankMarketsForStory,
+  searchNewsroomMarkets,
+  searchQueryFromStory,
+  venueLabel,
+} from "./markets";
 import { NEWS_TOPICS, type NewsMarket, type NewsStory, type NewsToken, type NewsroomFeed, type NewsTopic } from "./types";
 
 const UA = "Mozilla/5.0 (compatible; RaptorXBot/1.0; +https://raptorx.trade)";
@@ -124,71 +133,6 @@ function ago(iso: string): string {
   return `${Math.round(h / 24)}d`;
 }
 
-function money(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
-  return `$${Math.round(n)}`;
-}
-
-function words(s: string): string[] {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9$ ]+/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 3 && !["that", "this", "with", "from", "have", "will", "after", "says"].includes(w));
-}
-
-function score(a: string, b: string): number {
-  const A = new Set(words(a));
-  let n = 0;
-  for (const w of words(b)) if (A.has(w)) n += 1;
-  return n;
-}
-
-function yesCents(market: Record<string, unknown>): number {
-  try {
-    const raw = market.outcomePrices;
-    const prices = typeof raw === "string" ? JSON.parse(raw) : raw;
-    if (Array.isArray(prices) && prices[0] != null) return Math.round(parseFloat(String(prices[0])) * 100);
-  } catch {
-    /* fall through */
-  }
-  const last = parseFloat(String(market.lastTradePrice ?? ""));
-  return Number.isFinite(last) ? Math.round(last * 100) : 50;
-}
-
-async function loadMarkets(): Promise<NewsMarket[]> {
-  try {
-    const res = await fetch(
-      "https://gamma-api.polymarket.com/events?limit=40&active=true&closed=false&order=volume24hr&ascending=false",
-      { cache: "no-store", signal: AbortSignal.timeout(7000) },
-    );
-    if (!res.ok) return [];
-    const events = (await res.json()) as Record<string, unknown>[];
-    const out: NewsMarket[] = [];
-    for (const ev of events) {
-      const markets = Array.isArray(ev.markets) ? (ev.markets as Record<string, unknown>[]) : [];
-      const first = markets[0] ?? ev;
-      const question = String(ev.title || first.question || "").trim();
-      const slug = String(ev.slug || ev.id || "");
-      if (!question || !slug) continue;
-      const ends = ev.endDate ? new Date(String(ev.endDate)).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-      out.push({
-        question,
-        yesCents: yesCents(first),
-        volume: money(Number(ev.volume24hr || ev.volume || 0)),
-        ends,
-        href: getRexmarketsDetailHref({ slug }, "polymarket") || `/rexmarkets/polymarket/${encodeURIComponent(slug)}`,
-        provider: "polymarket",
-        id: slug,
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 async function loadTokenPrices(tokens: NewsToken[]): Promise<NewsToken[]> {
   const addrs = tokens.map((t) => t.address).filter(Boolean) as string[];
   if (!addrs.length) return tokens;
@@ -217,7 +161,7 @@ async function loadTokenPrices(tokens: NewsToken[]): Promise<NewsToken[]> {
 function brief(item: NewsItem, market: NewsMarket | null): string[] {
   return [
     item.summary || `${item.source} is reporting this story now.`,
-    market ? `The linked market prices Yes at ${market.yesCents}¢.` : "No liquid prediction market is linked yet.",
+    market ? `${venueLabel(market.provider)} prices Yes at ${market.yesCents}¢ on “${market.question}”.` : "No liquid prediction market is linked yet.",
     "Ask Claw for the market read, the coins that move with it, and what would change the odds.",
   ];
 }
@@ -233,14 +177,14 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
   const google = (q: string) =>
     fetchRss(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`, "Google News");
 
-  const [crypto, world, politics, marketsNews, sports, science, poly, tokens] = await Promise.all([
+  const [crypto, world, politics, marketsNews, sports, science, pool, tokens] = await Promise.all([
     getCryptoHeadlines(12),
     google("world news"),
     google("election OR congress OR parliament"),
     google("Federal Reserve OR inflation OR oil prices"),
     google("NFL OR Premier League"),
     google("NASA OR SpaceX OR earthquake"),
-    loadMarkets(),
+    loadNewsroomMarketPool(),
     loadTokenPrices(TOKEN_BOOK),
   ]);
 
@@ -254,14 +198,16 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
   }
   items.sort((a, b) => +new Date(b.publishedAt) - +new Date(a.publishedAt));
 
-  const stories: NewsStory[] = items.slice(0, 28).map((item, i) => {
+  const stories: NewsStory[] = await mapLimit(items.slice(0, 28), 4, async (item, i) => {
     const text = `${item.title} ${item.summary ?? ""}`;
-    const ranked = poly
-      .map((m) => ({ m, n: score(text, m.question) }))
-      .filter((x) => x.n > 0)
-      .sort((a, b) => b.n - a.n);
-    const lead = ranked[0]?.m ?? poly[i % Math.max(poly.length, 1)] ?? null;
-    const extra = ranked.slice(1, 3).map((x) => x.m);
+    let ranked = rankMarketsForStory(text, pool);
+    if (!ranked.length || marketScore(text, ranked[0].question) < 2) {
+      const found = await searchNewsroomMarkets(searchQueryFromStory(text) || item.title);
+      ranked = rankMarketsForStory(text, [...found, ...pool]);
+      if (!ranked.length && found.length) ranked = found;
+    }
+    const lead = ranked[0] ?? null;
+    const extra = ranked.slice(1, 3);
     const cryptoHits = tokens.filter((t) => new RegExp(`\\b${t.symbol}\\b`, "i").test(text) || (t.symbol === "ETH" && /\b(ether|ethereum)\b/i.test(text)) || (t.symbol === "cbBTC" && /\bbitcoin\b/i.test(text)));
     const stockHits: NewsToken[] = STOCK_WORDS.filter((s) => s.re.test(text)).map((s) => ({
       symbol: s.symbol,
@@ -299,7 +245,7 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
   const feed: NewsroomFeed = {
     stories,
     topics,
-    pulse: poly.slice(0, 8),
+    pulse: pulseFromPool(pool),
     movers: tokens,
   };
   cache = { at: Date.now(), feed };
