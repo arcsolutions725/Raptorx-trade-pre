@@ -321,6 +321,11 @@ export function rankMarketsForStory(text: string, pool: NewsMarket[]): NewsMarke
     .map((x) => x.m);
 }
 
+export function closestMarketForStory(text: string, pool: NewsMarket[]): NewsMarket | null {
+  if (!pool.length) return null;
+  return [...pool].sort((a, b) => marketScore(text, b.question) - marketScore(text, a.question))[0] ?? null;
+}
+
 export function pulseFromPool(pool: NewsMarket[]): NewsMarket[] {
   const venues: NewsVenue[] = ["polymarket", "limitless", "myriad", "predictfun"];
   const out: NewsMarket[] = [];

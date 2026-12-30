@@ -1,8 +1,11 @@
 /**
- * Web news for the AI answers (Claw, reports, What's New), keyless: Bing News and Google News search plus the
- * Cointelegraph, Decrypt and The Block feeds. Every item must name the token or the question's subject, since a
- * news search for a short ticker returns unrelated articles.
+ * Web news for the AI answers (Claw, reports, What's New) and the newsroom.
+ * Primary source is Webz.io when WEBZ_API_TOKEN is set. Google News, Bing News,
+ * and the crypto RSS feeds remain the fallback. Every item must name the token
+ * or the question's subject, since a news search for a short ticker returns unrelated articles.
  */
+
+import { searchWebzNews, webzConfigured } from "./webz";
 
 export type NewsItem = {
   title: string;
@@ -10,6 +13,9 @@ export type NewsItem = {
   source: string;
   publishedAt: string;
   summary?: string;
+  image?: string;
+  category?: string;
+  country?: string;
 };
 
 const TIMEOUT_MS = 5_000;
@@ -133,6 +139,15 @@ function googleSearch(query: string, days: number): Promise<NewsItem[]> {
   );
 }
 
+async function searchSources(query: string, days: number, size: number): Promise<NewsItem[]> {
+  if (webzConfigured()) {
+    const found = await searchWebzNews(query, { days: Math.min(days, 31), size });
+    if (found.length) return found;
+  }
+  const [bing, google] = await Promise.all([bingSearch(query), googleSearch(query, days)]);
+  return [...bing, ...google];
+}
+
 function cryptoFeeds(): Promise<NewsItem[]> {
   return cached("feeds", async () =>
     (await Promise.all(CRYPTO_FEEDS.map(async (f) => parseRss(await fetchText(f.url), f.source)))).flat(),
@@ -183,10 +198,13 @@ export async function getTokenNews(
     name.length >= 3
       ? [`${name} ${ticker}`.trim(), `"${name}" crypto`, ...(coreTest ? [`${core} ${ticker} crypto`] : [])]
       : [`$${ticker} crypto`, `${ticker} token crypto`];
-  const all = (
-    await Promise.all([...queries.map(bingSearch), googleSearch(queries[0], days), cryptoFeeds()])
-  ).flat();
-  return finish(
+  const webzQuery =
+    name.length >= 3 ? `("${name}"${ticker ? ` OR ${ticker}` : ""})` : ticker ? `(${ticker} OR "$${ticker}") crypto` : "";
+  const webz = webzQuery && webzConfigured() ? await searchWebzNews(webzQuery, { days: Math.min(days, 31), size: Math.max(limit * 3, 12) }) : [];
+  const all = webz.length
+    ? webz
+    : (await Promise.all([...queries.map(bingSearch), googleSearch(queries[0], days), cryptoFeeds()])).flat();
+  const picked = finish(
     all,
     (it) => {
       const text = `${it.title} ${it.summary ?? ""}`;
@@ -195,6 +213,12 @@ export async function getTokenNews(
     days,
     limit,
   );
+  if (picked.length || !webz.length) return picked;
+  const fallback = (await Promise.all([...queries.map(bingSearch), googleSearch(queries[0], days), cryptoFeeds()])).flat();
+  return finish(fallback, (it) => {
+    const text = `${it.title} ${it.summary ?? ""}`;
+    return tests.some((re) => re.test(text)) || Boolean(coreTest?.test(text) && CRYPTO_RE.test(text));
+  }, days, limit);
 }
 
 const STOP = new Set(
@@ -224,16 +248,14 @@ export async function searchNews(question: string, opts: { days?: number; limit?
   const query = words.join(" ");
   const need = words.length <= 2 ? words.length : Math.ceil(words.length * 0.5);
   const tests = words.map((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}`, "iu"));
-  const all = (await Promise.all([bingSearch(query), googleSearch(query, days)])).flat();
-  return finish(
-    all,
-    (it) => {
-      const text = `${it.title} ${it.summary ?? ""}`;
-      return tests.filter((re) => re.test(text)).length >= need;
-    },
-    days,
-    limit,
-  );
+  const keep = (it: NewsItem) => {
+    const text = `${it.title} ${it.summary ?? ""}`;
+    return tests.filter((re) => re.test(text)).length >= need;
+  };
+  const picked = finish(await searchSources(query, days, Math.max(limit * 3, 12)), keep, days, limit);
+  if (picked.length || !webzConfigured()) return picked;
+  const rss = (await Promise.all([bingSearch(query), googleSearch(query, days)])).flat();
+  return finish(rss, keep, days, limit);
 }
 
 /** Words that name the venue or the bet, not the event a prediction market is about. */
@@ -276,9 +298,7 @@ export async function getMarketNews(
   const titleQuery = subject.join(" ");
   const focusQuery = extra.length ? `${titleQuery} ${extra.join(" ")}` : "";
   const queries = focusQuery ? [titleQuery, focusQuery] : [titleQuery];
-  const all = (
-    await Promise.all(queries.flatMap((q) => [bingSearch(q), googleSearch(q, days)]))
-  ).flat();
+  const query = queries.join(" ");
   const need = subject.length <= 2 ? subject.length : 2;
   // "Democratic" in the title should still match an article that says "Democrats"
   const tests = subject.map((w) => {
@@ -286,19 +306,23 @@ export async function getMarketNews(
     const base = stem.length >= 4 ? stem : w;
     return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(base)}`, "iu");
   });
-  return finish(
-    all,
-    (it) => {
-      const text = `${it.title} ${it.summary ?? ""}`;
-      return tests.filter((re) => re.test(text)).length >= need;
-    },
-    days,
-    limit,
-  );
+  const keep = (it: NewsItem) => {
+    const text = `${it.title} ${it.summary ?? ""}`;
+    return tests.filter((re) => re.test(text)).length >= need;
+  };
+  const picked = finish(await searchSources(query, days, Math.max(limit * 3, 12)), keep, days, limit);
+  if (picked.length || !webzConfigured()) return picked;
+  const rss = (await Promise.all(queries.flatMap((q) => [bingSearch(q), googleSearch(q, days)]))).flat();
+  return finish(rss, keep, days, limit);
 }
 
-/** Today's crypto headlines from the crypto desks, for market-wide questions. */
+/** Today's crypto headlines, for market-wide questions. */
 export async function getCryptoHeadlines(limit = 8): Promise<NewsItem[]> {
+  if (webzConfigured()) {
+    const found = await searchWebzNews("(bitcoin OR ethereum OR crypto)", { days: 2, size: Math.max(limit, 8) });
+    const picked = finish(found, () => true, 2, limit);
+    if (picked.length) return picked;
+  }
   return finish(await cryptoFeeds(), () => true, 2, limit);
 }
 

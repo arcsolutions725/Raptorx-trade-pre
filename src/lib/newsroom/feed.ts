@@ -1,10 +1,12 @@
 import { getCryptoHeadlines, type NewsItem } from "@/lib/api/news";
+import { searchWebzNews, webzConfigured } from "@/lib/api/webz";
 import { USDC_BASE_ADDRESS, WETH_BASE_ADDRESS } from "@/lib/contracts/trading";
 import {
   loadNewsroomMarketPool,
   mapLimit,
   marketScore,
   pulseFromPool,
+  closestMarketForStory,
   rankMarketsForStory,
   searchNewsroomMarkets,
   searchQueryFromStory,
@@ -121,7 +123,17 @@ async function fetchRss(url: string, source: string): Promise<NewsItem[]> {
   }
 }
 
-function topicOf(text: string): NewsTopic {
+function topicOf(text: string, item?: NewsItem): NewsTopic {
+  const category = (item?.category || "").toLowerCase();
+  if (category.includes("sport")) return /\b(nfl|nba|mlb|nhl|super bowl|chiefs|yankees|cowboys)\b/i.test(text) ? "us-sports" : "world-sports";
+  if (category.includes("war") || category.includes("unrest")) return "geopolitics";
+  if (category.includes("politic")) return "politics";
+  if (category.includes("science") || category.includes("technolog")) return /\b(nasa|spacex|starship|climate|vaccine|physics)\b/i.test(text) ? "science" : "tech";
+  if (category.includes("disaster") || category.includes("weather") || category.includes("environment")) return "geography";
+  if (category.includes("arts") || category.includes("culture") || category.includes("entertainment") || category.includes("lifestyle")) return "culture";
+  if (category.includes("economy") || category.includes("business") || category.includes("finance")) {
+    return item?.country === "US" || /\b(fed|cpi|treasury|wall street|nasdaq|s&p)\b/i.test(text) ? "us-finance" : "world-finance";
+  }
   for (const rule of TOPIC_RULES) if (rule.re.test(text)) return rule.cat;
   return "world-finance";
 }
@@ -177,26 +189,46 @@ function storyId(item: NewsItem, i: number): string {
   return `${base || "story"}-${i}`;
 }
 
-export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
-  if (cache && Date.now() - cache.at < CACHE_MS) return cache.feed;
+const NEWSROOM_QUERIES: [string, number][] = [
+  ["language:english", 24],
+  ['(category:politics OR category:"war, conflict and unrest") language:english', 10],
+  ['(category:"economy, business and finance" OR bitcoin OR ethereum OR crypto) language:english', 12],
+  ['(category:sport OR category:"science and technology" OR category:"disaster and accident" OR category:"arts, culture and entertainment") language:english', 12],
+];
 
+async function loadHeadlineItems(): Promise<NewsItem[]> {
+  if (webzConfigured()) {
+    const found: NewsItem[] = [];
+    for (const [query, size] of NEWSROOM_QUERIES) {
+      found.push(...(await searchWebzNews(query, { days: 2, size })));
+    }
+    if (found.length) return found;
+  }
   const google = (q: string) =>
     fetchRss(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`, "Google News");
-
-  const [crypto, world, politics, marketsNews, sports, science, pool, tokens] = await Promise.all([
+  const [crypto, world, politics, marketsNews, sports, science] = await Promise.all([
     getCryptoHeadlines(12),
     google("world news"),
     google("election OR congress OR parliament"),
     google("Federal Reserve OR inflation OR oil prices"),
     google("NFL OR Premier League"),
     google("NASA OR SpaceX OR earthquake"),
+  ]);
+  return [...crypto, ...world, ...politics, ...marketsNews, ...sports, ...science];
+}
+
+export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.feed;
+
+  const [headlines, pool, tokens] = await Promise.all([
+    loadHeadlineItems(),
     loadNewsroomMarketPool(),
     loadTokenPrices(TOKEN_BOOK),
   ]);
 
   const seen = new Set<string>();
   const items: NewsItem[] = [];
-  for (const item of [...crypto, ...world, ...politics, ...marketsNews, ...sports, ...science]) {
+  for (const item of headlines) {
     const key = item.title.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -209,13 +241,13 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
     const summary = item.summary ? decode(item.summary) : "";
     const text = `${title} ${summary}`;
     let ranked = rankMarketsForStory(text, pool);
+    let found: NewsMarket[] = [];
     if (!ranked.length || marketScore(text, ranked[0].question) < 2) {
-      const found = await searchNewsroomMarkets(searchQueryFromStory(text) || item.title);
+      found = await searchNewsroomMarkets(searchQueryFromStory(text) || item.title);
       ranked = rankMarketsForStory(text, [...found, ...pool]);
-      if (!ranked.length && found.length) ranked = found;
     }
-    const lead = ranked[0] ?? null;
-    const extra = ranked.slice(1, 3);
+    const lead = ranked[0] ?? closestMarketForStory(text, [...found, ...pool]);
+    const extra = ranked.filter((m) => m.id !== lead?.id || m.provider !== lead.provider).slice(0, 2);
     const cryptoHits = tokens.filter((t) => new RegExp(`\\b${t.symbol}\\b`, "i").test(text) || (t.symbol === "ETH" && /\b(ether|ethereum)\b/i.test(text)) || (t.symbol === "cbBTC" && /\bbitcoin\b/i.test(text)));
     const stockHits: NewsToken[] = STOCK_WORDS.filter((s) => s.re.test(text)).map((s) => ({
       symbol: s.symbol,
@@ -227,7 +259,7 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
     }));
     return {
       id: storyId(item, i),
-      cat: topicOf(text),
+      cat: topicOf(text, item),
       src: item.source,
       time: ago(item.publishedAt),
       publishedAt: item.publishedAt,
@@ -235,7 +267,7 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
       h: title,
       s: summary && summary !== title ? summary : title,
       url: item.url,
-      img: imgOf(text),
+      img: item.image || imgOf(text),
       r: brief(item, lead),
       m: lead,
       p: extra,

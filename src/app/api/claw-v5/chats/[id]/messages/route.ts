@@ -861,7 +861,7 @@ export async function POST(
                   marketWide ? within(getCryptoHeadlines(8), 6_000, []) : Promise.resolve([]),
                 ]);
                 if (news.length) liveSourcesBlock += `\n\n### Web news on this question (recent articles)\n${formatNewsForPrompt(news)}`;
-                if (headlines.length) liveSourcesBlock += `\n\n### Today's crypto headlines (Cointelegraph, Decrypt, The Block)\n${formatNewsForPrompt(headlines)}`;
+                if (headlines.length) liveSourcesBlock += `\n\n### Today's crypto headlines\n${formatNewsForPrompt(headlines)}`;
               }
             } catch (err) {
               console.error("Claw v5 live sources failed:", err);

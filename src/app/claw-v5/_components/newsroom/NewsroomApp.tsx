@@ -50,6 +50,38 @@ function venueName(provider: NewsMarket["provider"]) {
   return "Polymarket";
 }
 
+function kfmt(n: number) {
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
+  return String(n);
+}
+
+function pctLbl(n: number | null) {
+  if (n == null || !Number.isFinite(n)) return "";
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+}
+
+function tokenLogo(symbol: string) {
+  const s = symbol.toLowerCase();
+  if (s === "eth") return "/images/tokens/eth.webp";
+  if (s === "usdc") return "/images/tokens/usdc.webp";
+  if (s === "aero" || s === "degen") return `/landing/tokens/${s}.webp`;
+  return null;
+}
+
+function Spark({ seed, up }: { seed: number; up: boolean }) {
+  let v = 20;
+  const pts: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    v += Math.sin(i * 1.7 + seed) * 2.4 + (up ? 0.45 : -0.45);
+    pts.push(`${i * 4},${32 - Math.max(2, Math.min(30, v))}`);
+  }
+  return (
+    <svg className="nr-spark" viewBox="0 0 92 32" aria-hidden="true">
+      <polyline points={pts.join(" ")} fill="none" stroke={up ? "var(--rx-up)" : "var(--rx-down)"} strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 const AMT_PRESETS = [10, 25, 100];
 
 function amtLbl(v: number) {
@@ -275,6 +307,13 @@ export default function NewsroomApp() {
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, [view]);
+
+  const jumpStory = (id: string) => {
+    if (view !== "news" || topic !== "all") go("news");
+    window.setTimeout(() => {
+      document.getElementById(`n-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 40);
+  };
 
   const stories = useMemo(() => {
     const list = feed?.stories ?? [];
@@ -889,26 +928,127 @@ export default function NewsroomApp() {
           </main>
 
           <aside className="nr-side" aria-label="Markets and top Stacks">
-            <h2 className="nr-h2">Top Stacks</h2>
-            {stacks.slice(0, 5).map((s) => (
-              <Link key={s.id} href={hrefForStack(s.slug)}>
-                {s.name}
-              </Link>
-            ))}
+            <section className="rx-raised nr-box">
+              <div className="nr-box__h">
+                <h2>Top Stacks</h2>
+                <a
+                  href="/claw-v5?view=stacks"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    go("stacks");
+                  }}
+                >
+                  See all
+                </a>
+              </div>
+              {stacks.length ? (
+                <ol className="nr-tops">
+                  {stacks.slice(0, 4).map((s, i) => {
+                    const theme = STACK_THEME_TOKENS[s.theme] ?? STACK_THEME_TOKENS.raptor;
+                    return (
+                      <li key={s.id}>
+                        <Link href={hrefForStack(s.slug)} style={{ ["--ac" as string]: s.accent || "#FFB800" }}>
+                          <span className="nr-tops__c sc__cover--gold">
+                            <span
+                              className="sc__thumb"
+                              aria-hidden="true"
+                              style={{
+                                ["--mb" as string]: theme.bg,
+                                ["--mp" as string]: theme.panel,
+                                ["--ma" as string]: theme.accent,
+                                ["--mu" as string]: theme.up,
+                                ["--md" as string]: theme.down,
+                                ["--ml" as string]: theme.line,
+                              }}
+                            >
+                              {s.layout.slice(0, 8).map((w) => (
+                                <i key={w.id} style={{ ["--w" as string]: w.w, ["--h" as string]: w.h }} data-t={w.t} />
+                              ))}
+                            </span>
+                            <b className="rx-num">{i + 1}</b>
+                          </span>
+                          <span className="nr-tops__t">
+                            <b>
+                              {s.name}
+                              {s.approved ? " ✓" : ""}
+                            </b>
+                            <span>
+                              @{s.ownerName} · {kfmt(s.followersCount)}
+                            </span>
+                          </span>
+                          <span className="nr-tops__p rx-num">
+                            <b>{kfmt(s.followersCount)}</b>
+                            <small>followers</small>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <p className="nr-box__empty">Publish a Stack to rank here.</p>
+              )}
+            </section>
             {view === "news" ? (
               <>
-                <h2 className="nr-h2">Market pulse</h2>
-                {(feed?.pulse ?? []).map((m: NewsMarket) => (
-                  <Link key={`${m.provider}-${m.id}`} href={m.href}>
-                    {venueName(m.provider)} · {m.question} · {m.yesCents}¢
-                  </Link>
-                ))}
-                <h2 className="nr-h2">Movers</h2>
-                {(feed?.movers ?? []).map((t) => (
-                  <Link key={t.symbol} href={t.address ? hrefForExchange({ to: t.address }) : "/exchange"}>
-                    {t.symbol} {t.priceUsd != null ? `$${t.priceUsd.toFixed(2)}` : ""}
-                  </Link>
-                ))}
+                <section className="rx-raised nr-box">
+                  <div className="nr-box__h">
+                    <h2>Moving on the news</h2>
+                  </div>
+                  <ul className="nr-mov">
+                    {(feed?.stories ?? [])
+                      .filter((s) => s.m)
+                      .slice(0, 5)
+                      .map((s) => (
+                        <li key={s.id}>
+                          <a
+                            href={`#n-${s.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              jumpStory(s.id);
+                            }}
+                          >
+                            <span>{s.m?.question}</span>
+                            <span className="rx-num">
+                              {s.m?.yesCents}%
+                              <small>{venueName(s.m?.provider ?? "polymarket")}</small>
+                            </span>
+                          </a>
+                          <i style={{ width: `${s.m?.yesCents ?? 0}%` }} />
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+                <section className="rx-raised nr-box">
+                  <div className="nr-box__h">
+                    <h2>Market pulse</h2>
+                    <span className="rx-small">24h</span>
+                  </div>
+                  <ul className="nr-pulse">
+                    {(feed?.movers ?? []).map((t, i) => {
+                      const logo = tokenLogo(t.symbol);
+                      const up = (t.changePct ?? 0) >= 0;
+                      return (
+                        <li key={t.symbol}>
+                          {logo ? (
+                            <img className="nr-pulse__logo" src={logo} width={26} height={26} alt="" />
+                          ) : (
+                            <span className="nr-av nr-pulse__logo">{t.symbol.slice(0, 1)}</span>
+                          )}
+                          <span className="nr-pulse__t">
+                            <b>{t.symbol}</b>
+                            <span>{t.name}</span>
+                          </span>
+                          <Spark seed={i} up={up} />
+                          <span className="rx-num">
+                            <b>{t.priceUsd != null ? `$${t.priceUsd.toFixed(2)}` : "—"}</b>
+                            <small className={up ? "is-up" : "is-down"}>{pctLbl(t.changePct)}</small>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </>
             ) : null}
           </aside>

@@ -146,6 +146,8 @@
 .nr-pulse__t b{font-size:13px}
 .nr-pulse__t span{font-size:11px;color:var(--rx-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nr-spark{width:64px;height:24px;flex-shrink:0}
+.nr-box__empty{margin:0;padding:4px 2px 8px;font-size:12px;color:var(--rx-text-3)}
+.nr-pulse__logo{width:26px;height:26px;border-radius:50%;object-fit:cover;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
 .nr-pulse li > .rx-num{display:flex;flex-direction:column;align-items:flex-end;font-size:13px}
 .nr-pulse small{font-size:11px}
 .nr-av{display:inline-flex;border-radius:50%;overflow:hidden;flex-shrink:0;background:var(--rx-surface-3);box-shadow:0 0 0 1px rgba(var(--rx-hair),.12)}
