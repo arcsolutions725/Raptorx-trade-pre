@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import RexHeader from "@/components/ui/layout/Header";
 import Footer from "@/components/ui/layout/Footer";
 import { QuickBuy } from "@/components/trading/QuickBuy";
 import { PaywallModal } from "@/components/ui/modal/PaywallModal";
+import { showErrorNotification, showSuccessNotification } from "@/components/ui/notification";
 import { hrefForExchange, hrefForStack, STACK_STUDIO_HREF } from "@/lib/appRoutes";
 import { consumeClawV5Prefill } from "@/lib/clawV5/scrollIntent";
 import type { NewsMarket, NewsStory, NewsroomFeed, NewsToken } from "@/lib/newsroom/types";
@@ -25,12 +26,124 @@ function rel(iso: string) {
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
+function plainNewsText(s: string) {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function venueName(provider: NewsMarket["provider"]) {
   if (provider === "limitless") return "Limitless";
   if (provider === "myriad") return "Myriad";
   if (provider === "predictfun") return "Predict Fun";
   if (provider === "kalshi") return "Kalshi";
   return "Polymarket";
+}
+
+const AMT_PRESETS = [10, 25, 100];
+
+function amtLbl(v: number) {
+  return `$${v % 1 ? v.toFixed(2) : v.toLocaleString("en-US")}`;
+}
+
+function AmtSeg({ amt, onAmt }: { amt: number; onAmt: (v: number) => void }) {
+  const custom = !AMT_PRESETS.includes(amt);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    if (!editing) return;
+    done.current = false;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing]);
+
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const v = Math.round(parseFloat(draft) * 100) / 100;
+    if (save && v >= 1 && v <= 10000) {
+      onAmt(v);
+      showSuccessNotification(`1-click amount set to ${amtLbl(v)}`);
+    } else if (save && draft.trim()) {
+      showErrorNotification("Enter an amount from $1 to $10,000");
+    }
+    setEditing(false);
+  };
+
+  return (
+    <div className="nr-amt" role="group" aria-label="1-click amount">
+      <span>1-click</span>
+      {AMT_PRESETS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          className={v === amt && !editing ? "is-on" : ""}
+          aria-pressed={v === amt && !editing}
+          onClick={() => {
+            done.current = true;
+            setEditing(false);
+            onAmt(v);
+          }}
+        >
+          ${v}
+        </button>
+      ))}
+      {editing ? (
+        <label className="nr-amt__in">
+          <span aria-hidden="true">$</span>
+          <input
+            ref={inputRef}
+            type="number"
+            inputMode="decimal"
+            min={1}
+            max={10000}
+            step="any"
+            placeholder="Amount"
+            aria-label="Custom 1-click amount in dollars"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                finish(true);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                finish(false);
+              }
+            }}
+            onBlur={() => finish(true)}
+          />
+        </label>
+      ) : (
+        <button
+          type="button"
+          className={`nr-amt__c${custom ? " is-on" : ""}`}
+          aria-pressed={custom}
+          aria-label={custom ? `Custom amount ${amtLbl(amt)}, change it` : "Type a custom amount"}
+          onClick={() => {
+            setDraft(custom ? String(amt) : "");
+            setEditing(true);
+          }}
+        >
+          {custom ? amtLbl(amt) : "Custom"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function NewsroomApp() {
@@ -62,7 +175,15 @@ export default function NewsroomApp() {
   const [claimOpen, setClaimOpen] = useState(false);
   const [railHidden, setRailHidden] = useState(false);
   const [chatSearch, setChatSearch] = useState("");
-  const [amt, setAmt] = useState(25);
+  const [amt, setAmtState] = useState(25);
+  const setAmt = (v: number) => {
+    setAmtState(v);
+    try {
+      localStorage.setItem("rx-1click-amt", String(v));
+    } catch {
+      /* no storage */
+    }
+  };
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [stuck, setStuck] = useState(false);
   const [followTab, setFollowTab] = useState<"all" | "src" | "stack">("all");
@@ -87,6 +208,15 @@ export default function NewsroomApp() {
   useEffect(() => {
     const q = consumeClawV5Prefill();
     if (q) setPrefill(q);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const v = Number(localStorage.getItem("rx-1click-amt"));
+      if (v >= 1 && v <= 10000) setAmtState(v);
+    } catch {
+      /* no storage */
+    }
   }, []);
 
   useEffect(() => {
@@ -299,7 +429,9 @@ export default function NewsroomApp() {
                     <div className={`nr-sticky${stuck ? " is-stuck is-scrolled" : ""}`} id="nrSticky">
                       <div className="nr-head">
                         <div>
-                          <span className="rx-eyebrow">Global Newsroom</span>
+                          <span className="rx-eyebrow">
+                            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} · Global Newsroom
+                          </span>
                           <h1>World Pulse</h1>
                           <p>Today&apos;s headlines, the markets they move, and 1-click trades. Ask Claw beside the news.</p>
                         </div>
@@ -307,19 +439,12 @@ export default function NewsroomApp() {
                           <button type="button" className={`nr-play${paused ? "" : " is-on"}`} aria-pressed={!paused} onClick={() => setPaused((v) => !v)}>
                             <span>{paused ? "Play" : "Pause"}</span>
                           </button>
-                          <div className="nr-amt" role="group" aria-label="1-click amount">
-                            <span>1-click</span>
-                            {[10, 25, 100].map((v) => (
-                              <button key={v} type="button" className={v === amt ? "is-on" : ""} aria-pressed={v === amt} onClick={() => setAmt(v)}>
-                                ${v}
-                              </button>
-                            ))}
-                          </div>
+                          <AmtSeg amt={amt} onAmt={setAmt} />
                         </div>
                       </div>
                       <div className="nr-cats">
                         {(feed?.topics ?? []).map((t) => (
-                          <button key={t.id} type="button" className="rx-chip" aria-pressed={topic === t.id} onClick={() => go("news", t.id === "all" ? undefined : { topic: t.id })}>
+                          <button key={t.id} type="button" className={`rx-chip${topic === t.id ? " is-active" : ""}`} aria-pressed={topic === t.id} onClick={() => go("news", t.id === "all" ? undefined : { topic: t.id })}>
                             {t.label}
                           </button>
                         ))}
@@ -344,7 +469,7 @@ export default function NewsroomApp() {
                               {s.h}
                             </button>
                           </h3>
-                          <p className="nc__s">{s.s}</p>
+                          <p className="nc__s">{plainNewsText(s.s)}</p>
                           {s.m ? (
                             <div className="nc__mk">
                               <button type="button" className="nc__mq" onClick={() => setMktPop(s.m)}>
@@ -447,7 +572,7 @@ export default function NewsroomApp() {
                               </div>
                               <ul>
                                 {s.r.map((line) => (
-                                  <li key={line}>{line}</li>
+                                  <li key={line}>{plainNewsText(line)}</li>
                                 ))}
                               </ul>
                               <div className="nc__rep-acts">
@@ -892,10 +1017,10 @@ export default function NewsroomApp() {
         <div className="rx-nr-modal" onClick={() => setStory(null)}>
           <div className="rx-nr-modal__card" onClick={(e) => e.stopPropagation()}>
             <h2>{story.h}</h2>
-            <p>{story.s}</p>
+            <p>{plainNewsText(story.s)}</p>
             <ul>
               {story.r.map((line) => (
-                <li key={line}>{line}</li>
+                <li key={line}>{plainNewsText(line)}</li>
               ))}
             </ul>
             <a href={story.url} target="_blank" rel="noreferrer">

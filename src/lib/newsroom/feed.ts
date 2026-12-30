@@ -67,10 +67,16 @@ const IMG_RULES: { re: RegExp; src: string }[] = [
 function decode(s: string): string {
   return s
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -160,7 +166,7 @@ async function loadTokenPrices(tokens: NewsToken[]): Promise<NewsToken[]> {
 
 function brief(item: NewsItem, market: NewsMarket | null): string[] {
   return [
-    item.summary || `${item.source} is reporting this story now.`,
+    (item.summary ? decode(item.summary) : "") || `${item.source} is reporting this story now.`,
     market ? `${venueLabel(market.provider)} prices Yes at ${market.yesCents}¢ on “${market.question}”.` : "No liquid prediction market is linked yet.",
     "Ask Claw for the market read, the coins that move with it, and what would change the odds.",
   ];
@@ -199,7 +205,9 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
   items.sort((a, b) => +new Date(b.publishedAt) - +new Date(a.publishedAt));
 
   const stories: NewsStory[] = await mapLimit(items.slice(0, 28), 4, async (item, i) => {
-    const text = `${item.title} ${item.summary ?? ""}`;
+    const title = decode(item.title);
+    const summary = item.summary ? decode(item.summary) : "";
+    const text = `${title} ${summary}`;
     let ranked = rankMarketsForStory(text, pool);
     if (!ranked.length || marketScore(text, ranked[0].question) < 2) {
       const found = await searchNewsroomMarkets(searchQueryFromStory(text) || item.title);
@@ -224,8 +232,8 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
       time: ago(item.publishedAt),
       publishedAt: item.publishedAt,
       hot: i < 2,
-      h: item.title,
-      s: item.summary || item.title,
+      h: title,
+      s: summary && summary !== title ? summary : title,
       url: item.url,
       img: imgOf(text),
       r: brief(item, lead),

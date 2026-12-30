@@ -880,3 +880,13 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
 .fl-upd{display:block;margin-top:3px;font-size:12.5px;color:var(--rx-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fl-upd b{color:var(--rx-gold-hi);font-weight:600}
 @media (max-width:480px){.sc__upd{margin-left:0}.sc__foot{flex-wrap:wrap;row-gap:6px}}
+
+/* Custom 1-click amount */
+.nr-amt__c{min-width:58px}
+.nr-amt__in{display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 6px 0 8px;border-radius:8px;background:var(--rx-surface-3);box-shadow:inset 0 0 0 1px var(--rx-gold-line);font:600 12px var(--rx-mono);color:var(--rx-gold-hi)}
+.nr-amt__in input{width:64px;height:26px;border:0;background:transparent;color:var(--rx-text);font:inherit;outline:none;-moz-appearance:textfield;appearance:textfield}
+.nr-amt__in input::-webkit-outer-spin-button,.nr-amt__in input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.nr-amt__in input::placeholder{color:var(--rx-text-3)}
+@media (max-width:767px){.nr-amt{min-width:0}.nr-amt__in{padding:0 4px 0 6px;gap:1px}.nr-amt__in input{width:5.6ch;padding:0}}
+@media (max-width:400px){.nr-amt{gap:0;padding:2px}.nr-amt button,.nr-sticky.is-stuck .nr-amt button{padding:0 7px}.nr-amt__c{min-width:50px}.nr-amt__in{padding:0 3px 0 5px}}
+@media (max-width:340px){.nr-amt > span{display:none}}
