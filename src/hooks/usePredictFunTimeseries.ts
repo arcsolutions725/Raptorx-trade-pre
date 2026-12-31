@@ -1,8 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { fetchPredictFunTimeseriesSeries } from "@/lib/predictfun/fetchTimeseries";
 import {
-  extractPredictFunTimeseriesSeries,
   getPredictFunTimeseriesRange,
   type PredictFunChartTimeframeKey,
   type PredictFunTimeseriesPoint,
@@ -13,37 +13,12 @@ export function usePredictFunTimeseries(
   timeframe: PredictFunChartTimeframeKey,
   enabled = true
 ) {
-  const { resolution, fromSec, toSec, limit } = getPredictFunTimeseriesRange(timeframe);
+  const { resolution } = getPredictFunTimeseriesRange(timeframe);
 
   const query = useQuery({
-    queryKey: [
-      "predictfun-timeseries",
-      marketId,
-      timeframe,
-      resolution,
-      fromSec,
-      toSec,
-    ],
+    queryKey: ["predictfun-timeseries", marketId, timeframe, resolution],
     enabled: enabled && !!marketId,
-    queryFn: async (): Promise<PredictFunTimeseriesPoint[]> => {
-      const params = new URLSearchParams({
-        id: marketId!,
-        metric: "chance",
-        resolution,
-        from: String(fromSec),
-        to: String(toSec),
-        limit: String(limit),
-      });
-      const res = await fetch(`/api/predictfun/timeseries?${params}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error || "Timeseries fetch failed");
-      }
-      const json = await res.json();
-      return extractPredictFunTimeseriesSeries(json);
-    },
+    queryFn: (): Promise<PredictFunTimeseriesPoint[]> => fetchPredictFunTimeseriesSeries(marketId!, timeframe),
     staleTime: 30_000,
   });
 

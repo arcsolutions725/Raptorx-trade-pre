@@ -58,6 +58,8 @@ export async function POST(request: NextRequest) {
       layout?: StackWidget[];
       theme?: string;
       customTheme?: unknown;
+      coverImg?: string | null;
+      accent?: string;
       publish?: boolean;
       slug?: string;
     };
@@ -87,8 +89,10 @@ export async function POST(request: NextRequest) {
         why: body.why?.trim() || "",
         category: body.category?.trim() || "Markets",
         tag: body.tag?.trim() || "",
-        theme: body.theme || "raptor",
+        theme: body.theme || template.theme || "raptor",
         customTheme: (body.customTheme ?? undefined) as Prisma.InputJsonValue | undefined,
+        coverImg: body.coverImg ?? null,
+        accent: body.accent || "#FFB800",
         layout: (body.layout ?? template.layout) as Prisma.InputJsonValue,
         items: uniqueStackItems(body.items ?? []) as Prisma.InputJsonValue,
         status: body.publish ? "published" : "draft",

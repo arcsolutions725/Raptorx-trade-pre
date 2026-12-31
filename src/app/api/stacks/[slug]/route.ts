@@ -52,6 +52,7 @@ export async function PATCH(
       layout?: StackWidget[];
       items?: StackItem[];
       coverImg?: string | null;
+      accent?: string;
       publish?: boolean;
       changeNote?: string;
       slug?: string;
@@ -73,6 +74,7 @@ export async function PATCH(
       layout: (body.layout ?? row.layout) as StackWidget[],
       items: uniqueStackItems((body.items ?? row.items) as StackItem[]),
       coverImg: body.coverImg === undefined ? row.coverImg : body.coverImg,
+      accent: body.accent ?? row.accent,
     };
     if (body.publish) {
       const checks = publishChecks(next);

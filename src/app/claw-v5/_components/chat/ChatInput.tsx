@@ -103,6 +103,9 @@ interface ChatInputProps {
   disabledPlaceholder?: string;
   /** Welcome screen: the composer rises in after the headline (prototype entrance). */
   intro?: boolean;
+  /** Newsroom dock / chat sheet: designer source ids, history button, phone placeholder. */
+  newsroom?: boolean;
+  onHistory?: () => void;
 }
 
 export default function ChatInput({
@@ -118,6 +121,8 @@ export default function ChatInput({
   disabled: disabledProp = false,
   disabledPlaceholder,
   intro = false,
+  newsroom = false,
+  onHistory,
 }: ChatInputProps) {
   const [internalMode, setInternalMode] =
     useState<PredictionMarketMode>("Markets");
@@ -134,6 +139,7 @@ export default function ChatInput({
   const setMarketMode = onMarketModeChange ?? setInternalMode;
 
   const [message, setMessage] = useState("");
+  const [phoneDock, setPhoneDock] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastPrefillRef = useRef<string | undefined>(undefined);
 
@@ -198,8 +204,18 @@ export default function ChatInput({
     "category" | "provider"
   >("provider");
 
+  useEffect(() => {
+    if (!newsroom) return;
+    const mq = window.matchMedia("(max-width:480px)");
+    const fit = () => setPhoneDock(mq.matches);
+    fit();
+    mq.addEventListener("change", fit);
+    return () => mq.removeEventListener("change", fit);
+  }, [newsroom]);
+
   const placeholder = (() => {
     if (disabledProp && disabledPlaceholder) return disabledPlaceholder;
+    if (newsroom && phoneDock) return "Ask Claw anything";
     if (marketMode === "Crypto") {
       if (cryptoDisplayLevel === "category") return PLACEHOLDER_CRYPTO;
       return PLACEHOLDER_BASE;
@@ -334,8 +350,8 @@ export default function ChatInput({
   const hasText = message.trim().length > 0;
 
   return (
-    <div className="claw-composer">
-      <div className="claw-col">
+    <div className={newsroom ? "claw-composer claw-composer--newsroom" : "claw-composer"}>
+      <div className={newsroom ? "claw-col claw-col--newsroom" : "claw-col"}>
         {/* Quoted Content Display */}
         {quotedContent && (
           <div className="rx-well claw-quote">
@@ -395,6 +411,7 @@ export default function ChatInput({
                 <button
                   ref={triggerRef}
                   type="button"
+                  id={newsroom ? "sourceBtn" : undefined}
                   onClick={() => {
                     if (isInputDisabled) return;
                     setDropdownOpen((open) => !open);
@@ -406,7 +423,7 @@ export default function ChatInput({
                   aria-haspopup="listbox"
                 >
                   <SourceLogo kind={collapsedIcon} onButton />
-                  <span>{collapsedLabel}</span>
+                  <span id={newsroom ? "sourceLabel" : undefined}>{collapsedLabel}</span>
                   <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
                 </button>
                 {dropdownOpen &&
@@ -534,6 +551,21 @@ export default function ChatInput({
                     document.body,
                   )}
               </div>
+
+              {newsroom && onHistory ? (
+                <button
+                  type="button"
+                  className="rx-icon-btn composer__hist"
+                  aria-label="Chat history"
+                  title="Chat history"
+                  onClick={onHistory}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.9" />
+                    <path d="M12 8v4.2L15 14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  </svg>
+                </button>
+              ) : null}
 
               {isLoading && onStop ? (
                 <button

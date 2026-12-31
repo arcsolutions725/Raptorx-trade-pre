@@ -136,7 +136,7 @@ export function ChartWidget({ items }: { items: StackItem[] }) {
     };
   }, [addr, tf]);
 
-  if (!token) return <p className="tm-empty">Add a token to fill the chart.</p>;
+  if (!token) return <p className="tm-empty">Search any token or stock: ticker, name or contract address.</p>;
   const quote = quotes[token.symbol.toUpperCase()];
   const up = (quote?.change ?? 0) >= 0;
   const color = up ? "var(--tm-up)" : "var(--tm-down)";

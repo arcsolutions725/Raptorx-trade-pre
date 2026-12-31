@@ -176,12 +176,26 @@ async function loadTokenPrices(tokens: NewsToken[]): Promise<NewsToken[]> {
   }
 }
 
-function brief(item: NewsItem, market: NewsMarket | null): string[] {
-  return [
-    (item.summary ? decode(item.summary) : "") || `${item.source} is reporting this story now.`,
-    market ? `${venueLabel(market.provider)} prices Yes at ${market.yesCents}¢ on “${market.question}”.` : "No liquid prediction market is linked yet.",
-    "Ask Claw for the market read, the coins that move with it, and what would change the odds.",
-  ];
+function brief(item: NewsItem, market: NewsMarket | null, coins: NewsToken[]): string[] {
+  const summary = (item.summary ? decode(item.summary) : "") || `${item.source} is reporting this story now.`;
+  const lines = [summary];
+  if (market) {
+    const no = 100 - market.yesCents;
+    const yesPay = market.yesCents > 0 ? Math.round(((100 - market.yesCents) / market.yesCents) * 100) : 0;
+    lines.push(`${venueLabel(market.provider)} prices Yes at ${market.yesCents}¢ on “${market.question}” (${market.volume}, ends ${market.ends}).`);
+    lines.push(`Yes at ${market.yesCents}¢ returns about ${yesPay}% if it happens. No at ${no}¢ is the other side of the same market.`);
+  } else {
+    lines.push("No liquid prediction market is linked yet, so the trade is the coins and the next headline.");
+  }
+  if (coins.length) {
+    lines.push(
+      `Coins moving with this story: ${coins
+        .map((t) => `${t.symbol}${t.priceUsd != null ? ` $${t.priceUsd.toFixed(2)}` : ""}${t.changePct != null ? ` ${t.changePct >= 0 ? "+" : ""}${t.changePct.toFixed(1)}%` : ""}`)
+        .join(", ")}.`,
+    );
+  }
+  lines.push("Watch the market rules and the next update from the source. The contract settles on its exact wording, not on the headline.");
+  return lines;
 }
 
 function storyId(item: NewsItem, i: number): string {
@@ -268,7 +282,7 @@ export async function loadNewsroomFeed(): Promise<NewsroomFeed> {
       s: summary && summary !== title ? summary : title,
       url: item.url,
       img: item.image || imgOf(text),
-      r: brief(item, lead),
+      r: brief(item, lead, cryptoHits.length ? cryptoHits : tokens.slice(0, 2)),
       m: lead,
       p: extra,
       crypto: cryptoHits.length ? cryptoHits : tokens.slice(0, 2),

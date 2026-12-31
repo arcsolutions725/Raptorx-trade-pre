@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MessageData } from "../chat/Message";
 import type { PaywallLimitCode } from "@/components/ui/modal/PaywallModal";
 import type { PredictionMarketMode } from "../chat/ChatInput";
@@ -20,10 +20,17 @@ export function useNewsroomChat({
   const [messages, setMessages] = useState<MessageData[]>([]);
   const [busy, setBusy] = useState(false);
   const [paywall, setPaywall] = useState<PaywallLimitCode | null>(null);
+  const createdHere = useRef<string | null>(null);
 
   useEffect(() => {
     if (!chatId) {
       setMessages([]);
+      return;
+    }
+    // A chat this panel just created already has the question on screen. Reloading it
+    // from the server would wipe that question before the first reply lands.
+    if (createdHere.current === chatId) {
+      createdHere.current = null;
       return;
     }
     let cancelled = false;
@@ -55,6 +62,7 @@ export function useNewsroomChat({
           const data = await created.json();
           id = data?.chat?.id;
           if (!id) throw new Error("Could not start chat");
+          createdHere.current = id;
           onChatId(id);
         }
         const tempUser = `temp-user-${Date.now()}`;

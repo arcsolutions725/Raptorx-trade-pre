@@ -36,21 +36,21 @@ export const STACK_THEMES: Record<Exclude<StackThemeId, "custom">, { name: strin
   paper: { name: "Paper Desk", note: "Light editorial research desk" },
 };
 
-export const STACK_WIDGETS: { t: StackWidgetType; name: string; w: number; h: number }[] = [
-  { t: "header", name: "Stack header", w: 12, h: 2 },
-  { t: "chart", name: "Price chart", w: 8, h: 4 },
-  { t: "watchlist", name: "Watchlist", w: 4, h: 4 },
-  { t: "markets", name: "Prediction markets", w: 6, h: 4 },
-  { t: "ticket", name: "Order ticket", w: 4, h: 4 },
-  { t: "positions", name: "Positions & PNL", w: 6, h: 4 },
-  { t: "performance", name: "Performance", w: 6, h: 3 },
-  { t: "allocation", name: "Allocation", w: 4, h: 3 },
-  { t: "movers", name: "Movers heatmap", w: 6, h: 3 },
-  { t: "news", name: "News feed", w: 6, h: 4 },
-  { t: "research", name: "Research", w: 6, h: 4 },
-  { t: "claw", name: "Claw insight", w: 6, h: 3 },
-  { t: "text", name: "Text note", w: 4, h: 2 },
-  { t: "image", name: "Image", w: 4, h: 3 },
+export const STACK_WIDGETS: { t: StackWidgetType; name: string; desc: string; w: number; h: number }[] = [
+  { t: "header", name: "Stack header", desc: "Name, thesis and performance", w: 12, h: 2 },
+  { t: "chart", name: "Price chart", desc: "Live chart for one token", w: 8, h: 5 },
+  { t: "watchlist", name: "Watchlist", desc: "Tokens with 1-click Buy/Sell", w: 4, h: 5 },
+  { t: "markets", name: "Prediction markets", desc: "Odds with 1-click Yes/No", w: 6, h: 4 },
+  { t: "ticket", name: "Order ticket", desc: "Buy or sell anything in the Stack", w: 4, h: 5 },
+  { t: "positions", name: "Positions & PNL", desc: "Every position and its PNL", w: 8, h: 4 },
+  { t: "performance", name: "Performance", desc: "PNL curve, today / week / all", w: 6, h: 4 },
+  { t: "allocation", name: "Allocation", desc: "Where the money sits", w: 4, h: 4 },
+  { t: "movers", name: "Movers heatmap", desc: "Tokens coloured by move", w: 6, h: 3 },
+  { t: "news", name: "News feed", desc: "Headlines that move this Stack", w: 6, h: 4 },
+  { t: "research", name: "Research", desc: "Your published articles", w: 6, h: 4 },
+  { t: "claw", name: "Claw insight", desc: "AI read on the Stack today", w: 6, h: 3 },
+  { t: "text", name: "Text note", desc: "A note, rules or disclaimer", w: 6, h: 2 },
+  { t: "image", name: "Image", desc: "Your photo, or one Claw picks", w: 6, h: 3 },
 ];
 
 const w = (t: StackWidgetType, width: number, height: number, i: number): StackWidget => ({
@@ -64,42 +64,49 @@ export const STACK_TEMPLATES: {
   id: string;
   name: string;
   note: string;
+  theme: Exclude<StackThemeId, "custom">;
   layout: StackWidget[];
 }[] = [
   {
     id: "trader",
     name: "Trader Terminal",
-    note: "Chart, ticket, watchlist and positions",
-    layout: [w("header", 12, 2, 1), w("chart", 8, 4, 2), w("ticket", 4, 4, 3), w("watchlist", 4, 4, 4), w("positions", 8, 4, 5)],
+    note: "Chart-first desk with ticket and watchlist",
+    theme: "pro",
+    layout: [w("chart", 8, 6, 1), w("watchlist", 4, 6, 2), w("positions", 8, 4, 3), w("ticket", 4, 5, 4), w("movers", 8, 3, 5), w("markets", 4, 4, 6)],
   },
   {
     id: "research",
     name: "Research Desk",
-    note: "Thesis, news, research and Claw",
-    layout: [w("header", 12, 2, 1), w("research", 7, 4, 2), w("claw", 5, 4, 3), w("news", 12, 4, 4)],
+    note: "Thesis, research and the markets behind it",
+    theme: "paper",
+    layout: [w("header", 12, 2, 1), w("research", 8, 6, 2), w("claw", 4, 3, 3), w("markets", 4, 4, 4), w("news", 6, 4, 5), w("performance", 6, 4, 6)],
   },
   {
     id: "prediction",
     name: "Prediction Desk",
-    note: "Markets, ticket and news",
-    layout: [w("header", 12, 2, 1), w("markets", 8, 5, 2), w("ticket", 4, 5, 3), w("news", 12, 3, 4)],
+    note: "Odds-first board with 1-click Yes/No",
+    theme: "raptor",
+    layout: [w("header", 12, 2, 1), w("markets", 8, 5, 2), w("ticket", 4, 5, 3), w("news", 6, 4, 4), w("performance", 6, 4, 5)],
   },
   {
     id: "meme",
     name: "Memecoin Trenches",
-    note: "Movers, watchlist and chart",
-    layout: [w("header", 12, 2, 1), w("movers", 12, 3, 2), w("chart", 8, 4, 3), w("watchlist", 4, 4, 4)],
+    note: "Movers, fast ticket and live chart",
+    theme: "amber",
+    layout: [w("movers", 8, 3, 1), w("ticket", 4, 5, 2), w("chart", 8, 4, 3), w("watchlist", 4, 4, 4), w("news", 8, 3, 5)],
   },
   {
     id: "portfolio",
     name: "Portfolio Showcase",
     note: "Performance, allocation and positions",
-    layout: [w("header", 12, 2, 1), w("performance", 8, 3, 2), w("allocation", 4, 3, 3), w("positions", 12, 4, 4)],
+    theme: "glass",
+    layout: [w("header", 12, 2, 1), w("performance", 8, 4, 2), w("allocation", 4, 4, 3), w("positions", 12, 4, 4), w("research", 6, 4, 5), w("claw", 6, 3, 6)],
   },
   {
     id: "blank",
     name: "Blank canvas",
-    note: "Start with an empty terminal",
+    note: "Start empty and drag in widgets",
+    theme: "raptor",
     layout: [w("header", 12, 2, 1)],
   },
 ];

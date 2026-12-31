@@ -290,7 +290,6 @@ export default function MarketsData({
     chartData: predictFunMultiChartData,
     marketKeys: predictFunMultiMarketKeys,
     isLoading: predictFunMultiChartLoading,
-    isFetching: predictFunMultiChartFetching,
   } = usePredictFunMultiTimeseries(
     predictFunTopChartMarkets,
     predictFunChartTf,
@@ -300,7 +299,6 @@ export default function MarketsData({
   const {
     series: predictFunSingleSeries,
     isLoading: predictFunSingleChartLoading,
-    isFetching: predictFunSingleChartFetching,
   } = usePredictFunTimeseries(
     predictFunSingleChartMarketId || null,
     predictFunChartTf,
@@ -318,8 +316,8 @@ export default function MarketsData({
   }, [predictFunSingleSeries, predictFunChartTf, marketDetails?.rawEventData]);
 
   const predictFunChartLoading = predictFunCategoryMultiChart
-    ? predictFunMultiChartLoading || predictFunMultiChartFetching
-    : predictFunSingleChartLoading || predictFunSingleChartFetching;
+    ? predictFunMultiChartLoading
+    : predictFunSingleChartLoading;
 
   const { chartData: predictFunChartData, marketKeys: predictFunMarketKeys } =
     useMemo(() => {

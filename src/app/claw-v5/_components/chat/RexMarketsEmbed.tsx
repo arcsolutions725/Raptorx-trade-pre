@@ -483,7 +483,6 @@ function RexMarketsEmbedMarketDataChart({
     chartData: predictFunMultiChartData,
     marketKeys: predictFunMultiMarketKeys,
     isLoading: predictFunMultiChartLoading,
-    isFetching: predictFunMultiChartFetching,
   } = usePredictFunMultiTimeseries(
     predictFunTopChartMarkets,
     predictFunChartTf,
@@ -492,7 +491,6 @@ function RexMarketsEmbedMarketDataChart({
   const {
     series: predictFunSingleSeries,
     isLoading: predictFunSingleChartLoading,
-    isFetching: predictFunSingleChartFetching,
   } = usePredictFunTimeseries(
     predictFunSingleChartMarketId || null,
     predictFunChartTf,
@@ -513,8 +511,8 @@ function RexMarketsEmbedMarketDataChart({
   const predictFunChartLoading = predictFunIsCryptoUpDown
     ? false
     : predictFunCategoryMultiChart
-      ? predictFunMultiChartLoading || predictFunMultiChartFetching
-      : predictFunSingleChartLoading || predictFunSingleChartFetching;
+      ? predictFunMultiChartLoading
+      : predictFunSingleChartLoading;
   const { chartData: predictFunChartData, marketKeys: predictFunMarketKeys } =
     useMemo(() => {
       if (predictFunCategoryMultiChart) {

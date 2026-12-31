@@ -14,7 +14,6 @@
 }
 .rx-claw .nr-shell{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;height:100%}
 .rx-claw .nr{height:100%;max-width:var(--content-max);flex:1 1 auto}
-.rx-claw .nr-mnav{display:none}
 .rx-nr-login,.rx-nr-modal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .rx-nr-login__card,.rx-nr-modal__card{width:min(560px,100%);max-height:min(86dvh,760px);overflow:auto;padding:20px;border-radius:16px;background:#100f0e;border:1px solid var(--rx-line);color:var(--rx-text)}
 .toast-host{z-index:190}
@@ -22,6 +21,14 @@
 .rx-nr-login__card h2,.rx-nr-modal__card h2{margin:0 0 8px;font-size:18px}
 .rx-nr-login__card p,.rx-nr-modal__card p{margin:0 0 16px;color:var(--rx-text-2);font-size:14px;line-height:1.5}
 .rx-nr-modal__card label{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}
+.rx-nr-modal__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.rx-nr-modal__head h2{margin:0}
+.rx-nr-modal__head p{margin:4px 0 0}
+.rx-nr-modal__card.nrm--story,.rx-nr-modal__card.nrm--mp{width:min(640px,100%);display:flex;flex-direction:column;gap:14px;padding:20px 22px}
+.rx-nr-modal__card.nrm--story .st-img{width:calc(100% + 44px);margin:-20px -22px 0}
+.rx-nr-modal__card.nrm--story .st-s,.rx-nr-modal__card.nrm--story .st-brief p,.rx-nr-modal__card.nrm--mp .mp-q h3{margin:0}
+.rx-nr-modal__card.nrm--story .st-brief p{color:var(--rx-text);margin:0}
+.rx-nr-modal__card .nc__rep-acts{display:flex;justify-content:flex-end}
 button.nc__h{display:block;width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
 .rx-stack-page,.rx-studio{min-height:100%;background:var(--rx-bg);color:var(--rx-text)}
 .rx-studio{height:100dvh;overflow:hidden}
@@ -35,9 +42,7 @@ button.nc__h{display:block;width:100%;padding:0;border:0;background:none;color:i
 @media (max-width:1060px){
   .rx-claw .nr{grid-template-columns:minmax(0,1fr);grid-template-areas:"main"}
   .rx-claw .nr-rail,.rx-claw .nr-side{display:none}
-  .rx-claw .nr-mnav{display:flex;gap:6px;overflow:auto;padding:10px 12px;border-bottom:1px solid var(--rx-line)}
 }
 @media (max-width:767px){
   .rx-claw .nr.is-chat{grid-template-columns:minmax(0,1fr);grid-template-areas:"main"}
-  .rx-claw .nr-chat{position:fixed;inset:auto 0 0 0;height:min(88dvh,720px);z-index:40;opacity:1;transform:none}
 }

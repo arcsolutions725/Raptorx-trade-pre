@@ -383,9 +383,9 @@
   .nr.is-chat{--chat:min(380px,42vw);grid-template-columns:minmax(0,1fr) var(--chat);grid-template-areas:"main chat"}
   .nr-rail{display:none}
   .nr-mnav{display:flex;gap:4px;margin:0 0 18px;padding:4px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid var(--rx-line);overflow-x:auto;scrollbar-width:none}
-  .nr-mnav a,.nr-mnav button,.nr-mnav .rx-btn{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border-radius:10px;color:var(--rx-text-2);text-decoration:none;font-size:13px;font-weight:500}
-  .nr-mnav a.is-on{background:var(--rx-surface-3);color:var(--rx-text);box-shadow:inset 0 1px 0 rgba(var(--rx-hair),.08)}
-  .nr-mnav a.is-on svg{color:var(--rx-gold-hi)}
+  .nr-mnav a,.nr-mnav button{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--rx-text-2);text-decoration:none;font-size:13px;font-weight:500;font-family:inherit;cursor:pointer}
+  .nr-mnav a.is-on,.nr-mnav button.is-on{background:var(--rx-surface-3);color:var(--rx-text);box-shadow:inset 0 1px 0 rgba(var(--rx-hair),.08)}
+  .nr-mnav a.is-on svg,.nr-mnav button.is-on svg{color:var(--rx-gold-hi)}
   .nr-chat__wide{display:none}
   .st{grid-template-columns:minmax(0,1fr)}
   .st__prev{position:static;order:-1}
@@ -400,8 +400,8 @@
   /* on phones the strip under the Claw bar is fully opaque, so feed content never shows through between the bar and the ticker */
   .nr-dock{padding:20px 12px 10px;background:linear-gradient(180deg,rgba(var(--rx-bg-rgb),0),rgba(var(--rx-bg-rgb),.94) 36%,rgb(var(--rx-bg-rgb)) 62%)}
   .nr-dock .composer{padding:8px 8px 8px 14px}
-  .nr-dock .composer #sourceBtn #sourceLabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .nr-dock .composer #sourceBtn{padding:0 6px;gap:4px}
+  .nr-dock .composer #sourceBtn #sourceLabel,.nr-dock .composer .composer__src > span:not(.menu__ico){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .nr-dock .composer #sourceBtn,.nr-dock .composer .composer__src{padding:0 6px;gap:4px}
   .nr-dock .composer .menu{width:min(280px,calc(100vw - 32px))}
   .nr-chat{position:fixed;inset:calc(64px + var(--tb)) 0 0 0;z-index:80;margin:0;border-radius:22px 22px 0 0;transform:translateY(24px)}
   .nr.is-chat .nr-scrim{display:block;position:fixed;inset:0;z-index:79;border:0;background:rgba(5,4,3,.6)}
@@ -510,9 +510,9 @@
 /* phone: slim scrolling tab strip, not a second nav bar */
 @media (max-width:1060px){
   .nr-mnav{padding:0;gap:0;border-radius:0;background:transparent;border:0;border-bottom:1px solid rgba(var(--rx-hair),.08);margin:0 -14px 16px;padding:0 10px}
-  .nr-mnav a{flex:0 0 auto;height:40px;border-radius:0;padding:0 12px;position:relative}
-  .nr-mnav a.is-on{background:transparent;box-shadow:none}
-  .nr-mnav a.is-on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--rx-gold)}
+  .nr-mnav a,.nr-mnav button{flex:0 0 auto;height:40px;border-radius:0;padding:0 12px;position:relative}
+  .nr-mnav a.is-on,.nr-mnav button.is-on{background:transparent;box-shadow:none}
+  .nr-mnav a.is-on::after,.nr-mnav button.is-on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--rx-gold)}
 }
 /* rail "Create a Stack": same text size as the nav links */
 .nr-create{flex:0 0 auto;height:40px;min-height:40px;font-size:13px;font-weight:600;gap:6px}
@@ -646,6 +646,10 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
 .composer__hist{margin-left:auto;color:var(--rx-text-2)}
 .composer__hist:hover{color:var(--rx-gold-hi)}
 .nr-dock .composer__hist{order:0}
+.nr-dock .claw-composer,.nr-chat__dock .claw-composer{padding:0;background:transparent}
+.nr-dock .claw-col,.nr-chat__dock .claw-col{max-width:none;padding:0}
+.nr-dock .composer__hint,.nr-chat__dock .composer__hint{display:none}
+.nr-dock .composer textarea{width:auto;flex:1 1 auto;min-width:0}
 
 /* hide / show the left panel */
 .nr-rail__brand{position:relative}
@@ -748,7 +752,7 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
 /* ---------- phone layout clean-up ---------- */
 .nr-sm{display:none}
 @media (max-width:767px){
-  .nr-mnav a{flex:1 1 auto;padding:0 6px;gap:5px;font-size:13px}
+  .nr-mnav a,.nr-mnav button{flex:1 1 auto;padding:0 6px;gap:5px;font-size:13px}
   .nr-tools{flex-direction:column;align-items:stretch;gap:8px}
   .nr-tools .rx-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:100%}
   .nr-tools .rx-seg__item{justify-content:center;padding:0 6px}
@@ -759,7 +763,7 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
   .nc__act{padding:0 7px;gap:5px}
   .nc__hm{display:none}
 }
-@media (max-width:360px){.nr-mnav a svg{display:none}.nc__act{padding:0 5px}}
+@media (max-width:360px){.nr-mnav a svg,.nr-mnav button svg{display:none}.nc__act{padding:0 5px}}
 .nc__act{white-space:nowrap}
 @media (max-width:400px){.nc__act > svg,.nc__act > img{display:none}}
 @media (max-width:480px){
@@ -779,7 +783,7 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
   .nr-tgrp .nr-tok__b,.nr-tgrp .nr-tok__s{height:30px;min-width:48px}
   .nr-tgrp .nr-tok .nr-tok__b{margin-left:2px}
 }
-@media (max-width:767px){.nr-chat__dock .composer #sourceBtn #sourceLabel{position:static;width:auto;height:auto;clip:auto}}
+@media (max-width:767px){.nr-chat__dock .composer #sourceBtn #sourceLabel,.nr-chat__dock .composer .composer__src > span:not(.menu__ico){position:static;width:auto;height:auto;clip:auto;overflow:visible}}
 .nr-sticky.no-anim,.nr-sticky.no-anim *{transition:none!important}
 
 /* Stack card in the graph: close button; on phones a bottom sheet over the graph you can swipe down */
@@ -859,8 +863,8 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
 /* Full report inside the Claw chat */
 .nr-rep h2{margin-top:18px}
 .nr-rep h2.nr-rep__t{margin-top:6px;font-size:20px}
-@media (max-width:480px){.nr-mnav a svg{display:none}}
-@media (max-width:380px){.nc__rmx{display:none}.nr-mnav a{padding:0 4px}}
+@media (max-width:480px){.nr-mnav a svg,.nr-mnav button svg{display:none}}
+@media (max-width:380px){.nc__rmx{display:none}.nr-mnav a,.nr-mnav button{padding:0 4px}}
 
 /* Add markets to a Stack picker */
 .ad-set{border:0;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -890,5 +894,6 @@ button.nc__mq:hover b{color:var(--rx-gold-hi)}
 .nr-amt__in input::-webkit-outer-spin-button,.nr-amt__in input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .nr-amt__in input::placeholder{color:var(--rx-text-3)}
 @media (max-width:767px){.nr-amt{min-width:0}.nr-amt__in{padding:0 4px 0 6px;gap:1px}.nr-amt__in input{width:5.6ch;padding:0}}
+@media (max-width:767px){.nc__acts{min-width:0;max-width:100%}.nc__act--rm{min-width:0;flex-shrink:1}.nc__act--rm .nc__in{min-width:0;overflow:hidden;text-overflow:ellipsis}.nc__act--rm .nc__rmx{display:none}}
 @media (max-width:400px){.nr-amt{gap:0;padding:2px}.nr-amt button,.nr-sticky.is-stuck .nr-amt button{padding:0 7px}.nr-amt__c{min-width:50px}.nr-amt__in{padding:0 3px 0 5px}}
 @media (max-width:340px){.nr-amt > span{display:none}}

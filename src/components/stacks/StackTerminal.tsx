@@ -64,8 +64,8 @@ export function StackTerminal({
       ) : edit ? (
         <button type="button" className="tm-why tm-why--empty" onClick={() => onEditWhy?.()}>
           <span>
-            <b>Why I built this</b>
-            <small>A short paragraph opens your Stack, above every widget.</small>
+            <b>Why did you build this Stack?</b>
+            <small>Write one paragraph about your thinking. It opens your Stack, so visitors get the context before the markets.</small>
           </span>
         </button>
       ) : null}
@@ -114,10 +114,12 @@ function Widget({
   onRemove?: () => void;
   onDropOn?: () => void;
 }) {
-  const title = STACK_WIDGETS.find((w) => w.t === widget.t)?.name ?? widget.t;
+  const spec = STACK_WIDGETS.find((w) => w.t === widget.t);
+  const title = String(widget.o?.title ?? (widget.t === "chart" || widget.t === "header" || widget.t === "claw" || widget.t === "text" || widget.t === "image" ? "" : spec?.name ?? widget.t));
   const items = uniqueStackItems(stack.items);
   const markets = items.filter((i): i is Extract<StackItem, { kind: "m" }> => i.kind === "m");
   const tokens = items.filter((i): i is Extract<StackItem, { kind: "t" }> => i.kind === "t");
+  const note = String(widget.o?.note || "");
   return (
     <section
       className={`tm-w tm-w--${widget.t}${selected ? " is-sel" : ""}`}
@@ -159,44 +161,107 @@ function Widget({
           </button>
         </div>
       ) : null}
-      {widget.t !== "header" ? (
+      {title ? (
         <div className="tm-w__h">
           <h2>{title}</h2>
-          <span className="tm-live">
-            <i />
-            Live
-          </span>
+          {widget.t === "markets" || widget.t === "watchlist" ? (
+            <span className="tm-live">
+              <i />
+              Live
+            </span>
+          ) : widget.t === "ticket" ? (
+            <span className="tm-meta">1-click</span>
+          ) : widget.t === "positions" ? (
+            <span className="tm-meta">{items.length} positions</span>
+          ) : widget.t === "movers" ? (
+            <span className="tm-meta">24h</span>
+          ) : null}
         </div>
       ) : null}
       <div className="tm-w__b">
+        {edit && widget.t !== "header" ? (
+          note ? (
+            <div className="tm-note">
+              <p>{note}</p>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="tm-ed tm-note tm-note--add"
+              onClick={(e) => {
+                e.stopPropagation();
+                const next = window.prompt("Tell readers why this is here", "");
+                if (next == null) return;
+                onPatch?.({ o: { ...(widget.o || {}), note: next } });
+              }}
+            >
+              Add a note for readers
+            </button>
+          )
+        ) : note ? (
+          <div className="tm-note">
+            <p>{note}</p>
+          </div>
+        ) : null}
         {widget.t === "header" ? (
           <div className="tm-hero">
             {stack.coverImg ? <img className="tm-hero__img" src={stack.coverImg} alt="" /> : null}
             <div className="tm-hero__in">
               <div className="tm-hero__t">
-                <h1>{stack.name}</h1>
+                <h1>{stack.name || "Untitled Stack"}</h1>
                 <p>{stack.thesis}</p>
               </div>
             </div>
           </div>
         ) : null}
-        {widget.t === "markets" || widget.t === "watchlist" ? (
-          markets.length || tokens.length ? (
-            <ul>
-              {markets.map((m) => (
-                <li key={m.question}>
-                  {m.href ? <Link href={m.href}>{m.question}</Link> : m.question}
-                  {m.yesCents != null ? <span className="tm-yes"> Yes {m.yesCents}¢</span> : null}
-                </li>
-              ))}
+        {widget.t === "watchlist" ? (
+          tokens.length ? (
+            <ul className="tm-list">
               {tokens.map((t) => (
                 <li key={t.symbol}>
-                  <Link href={tradeHref(t)}>{t.symbol}</Link>
+                  <span className="tm-list__n">
+                    <b>{t.symbol}</b>
+                  </span>
+                  <span className="tm-bs">
+                    <Link className="tm-buy" href={tradeHref(t)}>
+                      Buy
+                    </Link>
+                    <Link className="tm-sell" href={tradeHref(t)}>
+                      Sell
+                    </Link>
+                  </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="tm-empty">Add markets or tokens in Stack Studio.</p>
+            <p className="tm-empty">Add a coin or stock to fill the watchlist.</p>
+          )
+        ) : null}
+        {widget.t === "markets" ? (
+          markets.length ? (
+            <ul className="tm-list">
+              {markets.map((m) => (
+                <li key={m.question}>
+                  <span className="tm-list__n">
+                    {m.href ? <Link href={m.href}>{m.question}</Link> : <b>{m.question}</b>}
+                  </span>
+                  {m.href ? (
+                    <span className="tm-yn">
+                      <Link className="tm-yes" href={m.href}>
+                        Yes {m.yesCents != null ? `${m.yesCents}¢` : ""}
+                      </Link>
+                      <Link className="tm-no" href={m.href}>
+                        No
+                      </Link>
+                    </span>
+                  ) : m.yesCents != null ? (
+                    <span className="tm-yes">Yes {m.yesCents}¢</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="tm-empty">Search trending markets or type your own question.</p>
           )
         ) : null}
         {widget.t === "ticket" ? (

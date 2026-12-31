@@ -10,7 +10,7 @@ import { PaywallModal } from "@/components/ui/modal/PaywallModal";
 import { showErrorNotification, showSuccessNotification } from "@/components/ui/notification";
 import { hrefForExchange, hrefForStack, STACK_STUDIO_HREF } from "@/lib/appRoutes";
 import { consumeClawV5Prefill } from "@/lib/clawV5/scrollIntent";
-import type { NewsMarket, NewsStory, NewsroomFeed, NewsToken } from "@/lib/newsroom/types";
+import { NEWS_TOPICS, type NewsMarket, type NewsStory, type NewsroomFeed, type NewsToken } from "@/lib/newsroom/types";
 import { uniqueStackItems } from "@/lib/stacks/items";
 import type { StackRecord } from "@/lib/stacks/server";
 import { NavIcon } from "./NavIcons";
@@ -31,14 +31,19 @@ function rel(iso: string) {
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
+function topicLabel(cat: string) {
+  return NEWS_TOPICS.find(([id]) => id === cat)?.[1] ?? cat;
+}
+
 function storyPrompt(s: NewsStory, full: boolean) {
   const market = s.m
-    ? `Linked market: ${s.m.question} (${s.m.yesCents}¢ Yes on ${venueName(s.m.provider)}).`
+    ? `Linked market: ${s.m.question} (${s.m.yesCents}¢ Yes on ${venueName(s.m.provider)}, ${s.m.volume}, ends ${s.m.ends}).`
     : "No linked prediction market.";
   const tokens = s.crypto
     .map((t) => `${t.symbol}${t.priceUsd != null ? ` $${t.priceUsd}` : ""}${t.changePct != null ? ` ${t.changePct > 0 ? "+" : ""}${t.changePct.toFixed(2)}%` : ""}`)
     .join(", ");
-  return `${full ? "Full report" : "Give me a full report on this story"}: ${s.h}. ${plainNewsText(s.s)} ${market}${tokens ? ` Live tokens: ${tokens}.` : ""}`;
+  const brief = s.r.map((line) => plainNewsText(line)).filter(Boolean).join(" ");
+  return `${full ? "Full report" : "What does this mean for my trades?"}: ${s.h}. ${plainNewsText(s.s)} ${market}${tokens ? ` Live tokens: ${tokens}.` : ""}${brief ? ` Brief: ${brief}` : ""}`;
 }
 
 function plainNewsText(s: string) {
@@ -346,16 +351,34 @@ export default function NewsroomApp() {
     setLoginNeed(reason);
   };
 
+  const pendingAsk = useRef<{ text: string; about: string } | null>(null);
+
   const ask = useCallback(
     (text: string, about?: string) => {
+      const title = about || "Ask about today's news";
+      if (authenticated && !userId) {
+        pendingAsk.current = { text, about: title };
+        setChatAbout(title);
+        setChatOpen(true);
+        return;
+      }
       needLogin("Log in to ask Claw", () => {
-        setChatAbout(about || "Ask about today's news");
+        setChatAbout(title);
         setChatOpen(true);
         void chat.send(text);
       });
     },
     [authenticated, chat, userId],
   );
+
+  useEffect(() => {
+    if (!userId || !pendingAsk.current) return;
+    const next = pendingAsk.current;
+    pendingAsk.current = null;
+    setChatAbout(next.about);
+    setChatOpen(true);
+    void chat.send(next.text);
+  }, [userId, chat]);
 
   const followSource = async (source: string, on: boolean) => {
     needLogin("Log in to follow this source", async () => {
@@ -373,24 +396,6 @@ export default function NewsroomApp() {
     <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <RexHeader onHistoryClick={() => router.push("/claw-v5/library")} showExchangeButton={false} />
       <div className="nr-shell">
-        <nav className="nr-mnav" aria-label="Newsroom">
-          {[
-            ["news", "Pulse", "globe"],
-            ["stacks", "Stacks", "stack"],
-            ["graph", "Graph", "fork"],
-            ["following", "Following", "eye"],
-            ["mine", "Mine", "wallet"],
-          ].map(([id, label, icon]) => (
-            <button key={id} type="button" className="rx-chip" aria-current={view === id ? "page" : undefined} onClick={() => go(id as View)}>
-              <NavIcon name={icon as "globe" | "stack" | "fork" | "eye" | "wallet"} size={14} />
-              {label}
-            </button>
-          ))}
-          <Link className="rx-btn rx-btn--secondary rx-btn--s" href={STACK_STUDIO_HREF}>
-            <NavIcon name="plus" size={14} />
-            Create
-          </Link>
-        </nav>
         <div className={`nr${chatOpen ? " is-chat" : ""}${chatWide ? " is-wide" : ""}${railHidden ? " is-norail" : ""}`} data-view={view}>
           <aside className="nr-rail" aria-label="Claw AI 5.0">
             <div className="nr-rail__brand">
@@ -486,6 +491,35 @@ export default function NewsroomApp() {
           <main className="nr-main" aria-label="Global Newsroom">
             <div className="nr-scroll" id="nrScroll">
               <div className="nr-view" id="view">
+                <nav className="nr-mnav" aria-label="Newsroom">
+                  {(
+                    [
+                      ["news", "Pulse", "globe"],
+                      ["stacks", "Stacks", "stack"],
+                      ["graph", "Graph", "fork"],
+                      ["following", "Following", "eye"],
+                      ["mine", "Mine", "wallet"],
+                    ] as const
+                  ).map(([id, label, icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={view === id ? "is-on" : undefined}
+                      aria-current={view === id ? "page" : undefined}
+                      onClick={() => go(id)}
+                    >
+                      <NavIcon name={icon} size={14} />
+                      {label}
+                      {id === "following" && following.sources.length + following.stacks.length ? (
+                        <span className="nr-mnav__n rx-num">{following.sources.length + following.stacks.length}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                  <Link href={STACK_STUDIO_HREF}>
+                    <NavIcon name="plus" size={14} />
+                    Create
+                  </Link>
+                </nav>
                 {view === "news" ? (
                   <>
                     <div className={`nr-sticky${stuck ? " is-stuck is-scrolled" : ""}`} id="nrSticky">
@@ -632,8 +666,9 @@ export default function NewsroomApp() {
                                 <b>Claw preview</b>
                                 <span className="rx-small">from the headline, the market and its order book</span>
                               </div>
+                              {s.r[0] ? <p>{plainNewsText(s.r[0])}</p> : null}
                               <ul>
-                                {s.r.map((line) => (
+                                {s.r.slice(1).map((line) => (
                                   <li key={line}>{plainNewsText(line)}</li>
                                 ))}
                               </ul>
@@ -946,6 +981,8 @@ export default function NewsroomApp() {
                     onMarketModeChange={setMarketMode}
                     disabled={!authenticated}
                     disabledPlaceholder="Sign in to chat"
+                    newsroom
+                    onHistory={() => router.push("/claw-v5/library")}
                   />
                 </div>
               </div>
@@ -1148,6 +1185,8 @@ export default function NewsroomApp() {
                   onMarketModeChange={setMarketMode}
                   disabled={!authenticated}
                   disabledPlaceholder="Sign in to chat"
+                  newsroom
+                  onHistory={() => router.push("/claw-v5/library")}
                 />
               </div>
             </section>
@@ -1180,27 +1219,145 @@ export default function NewsroomApp() {
 
       {story ? (
         <div className="rx-nr-modal" onClick={() => setStory(null)}>
-          <div className="rx-nr-modal__card" onClick={(e) => e.stopPropagation()}>
-            <h2>{story.h}</h2>
-            <p>{plainNewsText(story.s)}</p>
-            <ul>
-              {story.r.map((line) => (
-                <li key={line}>{plainNewsText(line)}</li>
-              ))}
-            </ul>
-            <a href={story.url} target="_blank" rel="noreferrer">
-              Open source
-            </a>
-            <button
-              type="button"
-              className="rx-btn rx-btn--claw"
-              onClick={() => {
-                setStory(null);
-                ask(storyPrompt(story, true), story.h);
-              }}
-            >
-              Expand with Claw
-            </button>
+          <div className="rx-nr-modal__card nrm nrm--story" onClick={(e) => e.stopPropagation()}>
+            <div className="rx-nr-modal__head">
+              <div>
+                <h2>Story details</h2>
+              </div>
+              <button type="button" className="rx-icon-btn rx-icon-btn--s" aria-label="Close" onClick={() => setStory(null)}>
+                ✕
+              </button>
+            </div>
+            {story.img ? <img className="st-img" src={story.img} alt="" /> : null}
+            <div className="nc__meta">
+              <button type="button" className="nc__src" onClick={() => { setStory(null); setSrcPop(story.src); }}>
+                {story.src}
+              </button>
+              <button type="button" className={`nc__fol${following.sources.includes(story.src) ? " is-on" : ""}`} onClick={() => followSource(story.src, !following.sources.includes(story.src))}>
+                {following.sources.includes(story.src) ? "Following" : "Follow"}
+              </button>
+              <span>{story.time}</span>
+              <span className="nc__cat">{topicLabel(story.cat)}</span>
+            </div>
+            <h3 className="st-h">{story.h}</h3>
+            <p className="st-s">{plainNewsText(story.s)}</p>
+            <section className="st-brief">
+              <span className="st-brief__h">
+                <img className="claw-ico" src="/images/claw-logo-96.webp" width={18} height={18} alt="" />
+                <b>Claw brief</b>
+                <small>from the story, its markets and order books</small>
+              </span>
+              {story.r[0] ? <p>{plainNewsText(story.r[0])}</p> : null}
+              {story.r.length > 1 ? (
+                <ul>
+                  {story.r.slice(1).map((line) => (
+                    <li key={line}>{plainNewsText(line)}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="nc__rep-acts">
+                <button
+                  type="button"
+                  className="rx-btn rx-btn--claw rx-btn--s"
+                  onClick={() => {
+                    const current = story;
+                    setStory(null);
+                    setChatWide(true);
+                    ask(storyPrompt(current, true), current.h);
+                  }}
+                >
+                  Expand with Claw
+                </button>
+              </div>
+            </section>
+            {story.m ? (
+              <>
+                <span className="rx-eyebrow">Internet Markets in this story</span>
+                <div className="nc__mk">
+                  <button type="button" className="nc__mq" onClick={() => { setStory(null); setMktPop(story.m); }}>
+                    <span className="nr-mk-ico">⏱</span>
+                    <span>
+                      <b>{story.m.question}</b>
+                      <span className="rx-small">
+                        {venueName(story.m.provider)} · {story.m.volume} · {story.m.ends}
+                      </span>
+                    </span>
+                  </button>
+                  <div className="nc__prob">
+                    <i style={{ width: `${story.m.yesCents}%` }} />
+                  </div>
+                  <div className="nr-yn">
+                    <button type="button" className="rx-yes" onClick={() => needLogin("Log in to place this trade", () => router.push(story.m!.href))}>
+                      Yes <span className="rx-num">{story.m.yesCents}¢</span>
+                    </button>
+                    <button type="button" className="rx-no" onClick={() => needLogin("Log in to place this trade", () => router.push(story.m!.href))}>
+                      No <span className="rx-num">{100 - story.m.yesCents}¢</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : null}
+            {story.p.length ? (
+              <div className="nc__more">
+                {story.p.map((m) => (
+                  <div key={`${m.provider}-${m.id}`} className="nc__mx">
+                    <button type="button" className="nc__mxq" onClick={() => { setStory(null); setMktPop(m); }}>
+                      <b>{m.question}</b>
+                      <span className="rx-small">{venueName(m.provider)}</span>
+                    </button>
+                    <span className="rx-num nc__mxy">{m.yesCents}%</span>
+                    <div className="nr-yn">
+                      <button type="button" className="rx-yes" onClick={() => needLogin("Log in to place this trade", () => router.push(m.href))}>
+                        Yes
+                      </button>
+                      <button type="button" className="rx-no" onClick={() => needLogin("Log in to place this trade", () => router.push(m.href))}>
+                        No
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {story.crypto.length || story.stocks.length ? (
+              <div className="nr-toks nr-toks--g">
+                {story.crypto.length ? (
+                  <div className="nr-tgrp">
+                    <span className="nr-tg">Crypto</span>
+                    <div className="nr-tgrp__l">
+                      {story.crypto.map((t) => (
+                        <span key={t.symbol} className="nr-tok">
+                          <button type="button" className="nr-tok__n" onClick={() => { setStory(null); setTokPop(t); }}>
+                            <b>{t.symbol}</b>
+                          </button>
+                          <span className="rx-num">{t.priceUsd != null ? `$${t.priceUsd.toFixed(2)}` : "—"}</span>
+                          {t.changePct != null ? <span className={`rx-num ${t.changePct >= 0 ? "is-up" : "is-down"}`}>{t.changePct.toFixed(1)}%</span> : null}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {story.stocks.length ? (
+                  <div className="nr-tgrp">
+                    <span className="nr-tg">Stocks</span>
+                    <div className="nr-tgrp__l">
+                      {story.stocks.map((t) => (
+                        <span key={t.symbol} className="nr-tok">
+                          <b>{t.symbol}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="nc__acts">
+              <a className="nc__act" href={story.url} target="_blank" rel="noreferrer">
+                Open source
+              </a>
+              <button type="button" className="nc__act" onClick={() => needLogin("Log in to add these markets to a Stack", () => { setStory(null); setAddStory(story); })}>
+                Add markets to a Stack
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1237,22 +1394,70 @@ export default function NewsroomApp() {
 
       {mktPop ? (
         <div className="rx-nr-modal" onClick={() => setMktPop(null)}>
-          <div className="rx-nr-modal__card" onClick={(e) => e.stopPropagation()}>
-            <h2>{mktPop.question}</h2>
-            <p>
-              {venueName(mktPop.provider)} · Yes {mktPop.yesCents}¢ · {mktPop.volume} · {mktPop.ends}
-            </p>
-            <div className="nr-yn">
-              <button type="button" className="rx-yes" onClick={() => needLogin("Log in to place this trade", () => router.push(mktPop.href))}>
-                Yes <span className="rx-num">{mktPop.yesCents}¢</span>
-              </button>
-              <button type="button" className="rx-no" onClick={() => needLogin("Log in to place this trade", () => router.push(mktPop.href))}>
-                No <span className="rx-num">{100 - mktPop.yesCents}¢</span>
+          <div className="rx-nr-modal__card nrm nrm--mp" onClick={(e) => e.stopPropagation()}>
+            <div className="rx-nr-modal__head">
+              <div>
+                <h2>Prediction market</h2>
+                <p>
+                  Vol {mktPop.volume} · ends {mktPop.ends}
+                </p>
+              </div>
+              <button type="button" className="rx-icon-btn rx-icon-btn--s" aria-label="Close" onClick={() => setMktPop(null)}>
+                ✕
               </button>
             </div>
-            <Link className="rx-btn rx-btn--secondary" href={mktPop.href}>
-              Open on {venueName(mktPop.provider)}
-            </Link>
+            <div className="mp-q">
+              <span className="nr-mk-ico nr-mk-ico--l">⏱</span>
+              <h3>{mktPop.question}</h3>
+            </div>
+            <div className="mp-k">
+              <span>
+                <b className="rx-num">{mktPop.yesCents}%</b>
+                <small>chance</small>
+              </span>
+              <span className="rx-small">{venueName(mktPop.provider)}</span>
+            </div>
+            <div className="nc__prob">
+              <i style={{ width: `${mktPop.yesCents}%` }} />
+            </div>
+            <div className="mp-yn">
+              <button type="button" className="rx-yes rx-yes--l" onClick={() => needLogin("Log in to place this trade", () => router.push(mktPop.href))}>
+                Buy Yes <span className="rx-num">{mktPop.yesCents}¢</span>
+              </button>
+              <button type="button" className="rx-no rx-no--l" onClick={() => needLogin("Log in to place this trade", () => router.push(mktPop.href))}>
+                Buy No <span className="rx-num">{100 - mktPop.yesCents}¢</span>
+              </button>
+            </div>
+            <div className="mp-acts">
+              <button
+                type="button"
+                className="nc__act nc__act--claw"
+                onClick={() => {
+                  const q = mktPop.question;
+                  const yes = mktPop.yesCents;
+                  const venue = venueName(mktPop.provider);
+                  setMktPop(null);
+                  ask(`What should I know before trading ${q}? ${venue} prices Yes at ${yes}¢.`, q);
+                }}
+              >
+                Ask Claw
+              </button>
+              <Link className="nc__act" href={mktPop.href}>
+                Open on {venueName(mktPop.provider)}
+              </Link>
+            </div>
+            {(() => {
+              const linked = (feed?.stories ?? []).find((s) => s.m?.id === mktPop.id || s.p.some((m) => m.id === mktPop.id));
+              return linked ? (
+                <button type="button" className="mp-story" onClick={() => { setMktPop(null); setStory(linked); }}>
+                  {linked.img ? <img src={linked.img} alt="" /> : null}
+                  <span>
+                    <small>Linked story · {linked.src}</small>
+                    <b>{linked.h}</b>
+                  </span>
+                </button>
+              ) : null;
+            })()}
           </div>
         </div>
       ) : null}

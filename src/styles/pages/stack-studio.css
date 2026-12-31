@@ -184,7 +184,7 @@
 .ss-wt button{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;width:100%;min-height:74px;padding:10px;border-radius:12px;border:1px solid var(--rx-line);background:var(--rx-surface-1);color:var(--rx-text);text-align:left;cursor:grab;transition:border-color .15s,transform .15s var(--rx-ease),background .15s}
 .ss-wt button:hover{border-color:var(--rx-gold-line);background:var(--rx-surface-2);transform:translateY(-1px)}
 .ss-wt button:active{cursor:grabbing;transform:scale(.98)}
-.ss-wt b{font-size:13px;font-weight:600;line-height:1.25}
+.ss-wt b{display:block;width:100%;font-size:13px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .ss-wt__i{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--rx-surface-3);color:var(--rx-gold-hi)}
 .ss-wt em{position:absolute;right:8px;top:8px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--rx-gold-tint);color:var(--rx-gold-hi);font:600 11px var(--rx-mono);display:inline-flex;align-items:center;justify-content:center;font-style:normal}
 .ss-panel .ss-lbl:first-of-type{margin-top:4px}
@@ -365,3 +365,8 @@ body.ss-resizing,body.ss-resizing *{cursor:nwse-resize!important;user-select:non
 .ss-pubnote small{display:block;font-weight:400;color:var(--rx-text-3);margin-top:2px}
 .ss-pubnote textarea{width:100%;box-sizing:border-box;min-height:64px;padding:10px 12px;border-radius:10px;border:1px solid var(--rx-line);background:rgba(0,0,0,.3);color:var(--rx-text);font:inherit;font-size:14px;font-weight:400;resize:vertical}
 .ss-pubnote textarea:focus{outline:2px solid var(--rx-gold);outline-offset:1px}
+
+/* Designer studio uses a thin neutral scrollbar, so the gold newsroom thumb does not cover the widget tiles. */
+.page-studio,.page-studio *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.page-studio *::-webkit-scrollbar{width:8px;height:8px}
+.page-studio *::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.22);border-radius:999px;border:2px solid transparent;background-clip:content-box}

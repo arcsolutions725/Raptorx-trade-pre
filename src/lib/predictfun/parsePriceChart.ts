@@ -59,7 +59,8 @@ const WINDOW_SECONDS: Record<PredictFunChartTimeframeKey, number> = {
 
 /**
  * Resolution per UI tab — coarser buckets only for longer windows.
- * (Using `1M` on ALL returns a single point and breaks the chart.)
+ * (Using `1M` on ALL returns a single point and breaks the chart.
+ * `1d` can also return a single point; fetchPredictFunTimeseriesSeries retries a finer bucket.)
  */
 export const PREDICT_FUN_CHART_INTERVALS: {
   key: PredictFunChartTimeframeKey;

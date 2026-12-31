@@ -226,7 +226,6 @@ export default function PredictFunTradingInterface({
     chartData: multiChartData,
     marketKeys: multiMarketKeys,
     isLoading: multiChartLoading,
-    isFetching: multiChartFetching,
   } = usePredictFunMultiTimeseries(topChartMarkets, chartTf, isCategoryMultiChart);
 
   const singleChartMarketId = useMemo(() => {
@@ -239,16 +238,14 @@ export default function PredictFunTradingInterface({
     );
   }, [activeMarketRaw, rawAny, marketDetails?.ticker, marketDetails?.rawEventData]);
 
-  const { series, isLoading: singleLoading, isFetching: singleFetching } =
+  const { series, isLoading: singleLoading } =
     usePredictFunTimeseries(
       singleChartMarketId || null,
       chartTf,
       !isCategoryMultiChart && !!singleChartMarketId
     );
 
-  const chartLoading = isCategoryMultiChart
-    ? multiChartLoading || multiChartFetching
-    : singleLoading || singleFetching;
+  const chartLoading = isCategoryMultiChart ? multiChartLoading : singleLoading;
 
   const { chartData, marketKeys } = useMemo(() => {
     if (isCategoryMultiChart) {
